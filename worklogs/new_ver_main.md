@@ -14770,3 +14770,14 @@ Canonical [publication and exact-ID readback](https://github.com/ideal-sol/oripa
 - workflow_run_id: `46023659050`
 
 Client and Testkit alpha.56, Public alpha.52 (101 operations), Admin and Webhook alpha.48. Site Schema references the prior alpha.23 bytes. All 35 predecessor records are preserved. The ledger records alpha.56 as the latest immutable release and clears its candidate. Storefront adoption uses the recorded exact Artifact. Metadata corrections require review and preserve immutable Artifact bytes.
+
+## SECDEB-20261130 — Debian Bookworm runtime package fixes
+
+R3 / Strict Change / Application Runtime Activation deferred / Issue none.
+The recorded AMD64 preview scan and retained ARM64 production-stage inventory both contain the affected versions. Debian Bookworm security APT supplied the specified binaries for both architectures. An isolated APT simulation on the previous preview image selected exactly three upgrades, with zero installs and removals.
+
+- Pin linux-libc-dev 6.1.192-3 for CVE-2026-99362.
+- Pin libzstd1 1.5.4+dfsg2-5+deb12u1 for CVE-2026-124851.
+- Pin zlib1g 1:1.2.13.dfsg-1+deb12u1 for CVE-2026-85091.
+
+Apply the pins in the final preview and production stages. Preserve the PAM pins and build checks. Update the current preview pin expectation and exercise rejection of the superseded version with the production pin intact. The Draft PR records final-head CI and Strict review before the Human merge decision. Operational builds and activations are deferred.

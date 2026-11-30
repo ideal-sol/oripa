@@ -83,6 +83,9 @@ ENV APACHE_RUN_DIR=/tmp/apache2 \
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         curl \
+        linux-libc-dev=6.1.192-3 \
+        libzstd1=1.5.4+dfsg2-5+deb12u1 \
+        zlib1g=1:1.2.13.dfsg-1+deb12u1 \
         libpam0g=1.5.2-6+deb12u3 \
         libpam-modules=1.5.2-6+deb12u3 \
         libpam-modules-bin=1.5.2-6+deb12u3 \
@@ -162,7 +165,9 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         bash \
         curl \
-        linux-libc-dev=6.1.192-2 \
+        linux-libc-dev=6.1.192-3 \
+        libzstd1=1.5.4+dfsg2-5+deb12u1 \
+        zlib1g=1:1.2.13.dfsg-1+deb12u1 \
         libpam0g=1.5.2-6+deb12u3 \
         libpam-modules=1.5.2-6+deb12u3 \
         libpam-modules-bin=1.5.2-6+deb12u3 \
