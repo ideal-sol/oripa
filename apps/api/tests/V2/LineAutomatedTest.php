@@ -20,6 +20,7 @@ use Tests\TestCase;
 final class LineAutomatedTest extends TestCase
 {
     use MemberRankAccountingFixture;
+    use \Tests\Support\TestsLineQuotaClock;
 
     private object $context;
     private object $bot;
@@ -98,6 +99,8 @@ final class LineAutomatedTest extends TestCase
 
     public function test_first_automated_notification_initializes_without_human_baseline(): void
     {
+        $this->freezeWithinQuotaMonth();
+        $this->context = $this->rankAdmin();
         $this->enable('payment'); $user=$this->linked(); $payment=$this->settleRankPayment($user,10000);
         DB::commit();
         Http::fake(function ($request) {

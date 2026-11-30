@@ -6293,7 +6293,8 @@ def validate_release_artifact_foundation(
         encoding="utf-8"
     )
     validate_php_release_stages(api_dockerfile)
-    if " AS build" not in api_dockerfile or "linux-libc-dev=6.1.192-2" not in api_dockerfile:
+    preview_stage = api_dockerfile.partition(" AS preview\n")[2]
+    if " AS build" not in api_dockerfile or "linux-libc-dev=6.1.192-3" not in preview_stage.split():
         raise PolicyFailure(
             "infra/docker/backend/Dockerfile: patched multi-stage runtime is required"
         )

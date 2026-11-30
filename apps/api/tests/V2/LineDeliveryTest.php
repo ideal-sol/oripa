@@ -19,6 +19,7 @@ use Tests\TestCase;
 final class LineDeliveryTest extends TestCase
 {
     use \Tests\Support\TestsDatabaseTimeZones;
+    use \Tests\Support\TestsLineQuotaClock;
 
     private object $bot;
     private string $schema;
@@ -96,14 +97,6 @@ final class LineDeliveryTest extends TestCase
         Http::fake(['*/oauth2/v3/token' => Http::response(['access_token' => 'synthetic-token', 'expires_in' => 900]),
             '*/quota' => Http::response(['type' => 'limited', 'value' => $limit]), '*/consumption' => Http::response(['totalUsage' => $used]),
             '*/push' => Http::response([], $status), '*/multicast' => Http::response([], $status)]);
-    }
-
-    private function clockAt(string $instant): void
-    {
-        // Only this test's throwaway schema shadows the clock; no runtime clock/config changes.
-        $value = \Carbon\CarbonImmutable::parse($instant)->toIso8601String();
-        DB::unprepared("CREATE OR REPLACE FUNCTION {$this->schema}.clock_timestamp() RETURNS timestamptz AS 'SELECT ''{$value}''::timestamptz' LANGUAGE sql;");
-        DB::statement('SET search_path TO '.$this->schema.', pg_catalog');
     }
 
     #[DataProvider('databaseTimeZones')]
@@ -654,6 +647,8 @@ final class LineDeliveryTest extends TestCase
 
     public function test_result_commit_failure_replays_only_committed_request(): void
     {
+        $this->freezeWithinQuotaMonth();
+        $this->newBot(1000);
         $id = $this->batch(); $requests = [];
         DB::unprepared("CREATE OR REPLACE FUNCTION d3_test_commit_failure() RETURNS trigger AS \$\$ BEGIN IF NEW.id = {$id} AND NEW.status = 'accepted' THEN RAISE EXCEPTION 'synthetic commit failure'; END IF; RETURN NEW; END; \$\$ LANGUAGE plpgsql; CREATE CONSTRAINT TRIGGER d3_test_commit_failure AFTER UPDATE ON line_delivery_batches DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION d3_test_commit_failure();");
         $this->fake([200, 409], function ($r) use (&$requests): void { $requests[] = [$r->body(), $r->header('X-Line-Retry-Key')]; });
@@ -832,6 +827,7 @@ final class LineDeliveryTest extends TestCase
 
     public function test_thousand_push_reservations_and_first_middle_last_send_have_bounded_queries(): void
     {
+        $this->freezeWithinQuotaMonth();
         $this->newBot();
         for ($i = 0; $i < 1000; $i++) app(V2LineRecoveredFriendRegistry::class)->record(
             $this->bot->id, 1, 'U'.md5('bounded-push-'.$i), now()->getTimestampMs());
@@ -895,6 +891,7 @@ final class LineDeliveryTest extends TestCase
 
     public function test_quota_get_measurements_for_push_and_multicast_campaigns(): void
     {
+        $this->freezeWithinQuotaMonth();
         // Large 100/500/1000 Push timing diagnostics are recorded separately.
         // Keep normal CI bounded while retaining both actual first/subsequent send paths.
         foreach ([[2, true], [1000, false]] as [$size, $push]) {
