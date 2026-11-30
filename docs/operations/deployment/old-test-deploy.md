@@ -76,6 +76,29 @@ replacement, new workers, destructive or unclassified migrations, database reset
 and real payment/notification tests require separate Human decisions. Production
 uses its own entry and authority. Standalone worker sessions retain individual GO.
 
+For the separately approved Stripe TEST activation, enroll `site.stripe_test_env`
+in the protected registry. Bind the accepted application session in `release`,
+its plan digest in `release_plan`, the exact exception session names to their
+phases in `sessions`, and a pinned site readiness probe in `procedure`.
+The probe's `ready(plan, api, guard)` must verify the operator's TEST settings
+and original worker states. For `workers` require successful signed TEST webhook
+acceptance and unsigned rejection. For `provider` also require actual successful
+scheduled runs from both enrolled timers since worker activation and a TEST API
+read. A busy skip is insufficient. For `stop-new` retain processing of existing
+Stripe payments. Keep private inputs and probe evidence on the OLD Test host.
+
+Run `oldtest-deploy stripe-test-env --prepare --session SESSION` and then the
+same selection without `--prepare`. Each phase reuses the admitted API image.
+Compose resolves all six settings from its existing protected ENV file. Seed
+the two switch lines with `false` and `univapay`. The entry updates just those
+two lines under the deployment lock and fresh receipt. Execute `initial` first,
+check the webhook, execute `workers`, and enable the two preinstalled timers.
+Observe both scheduled results before `provider`. Keep the previous provider's
+worker active for at least 24 hours. `stop-new` routes new cards to the previous
+provider. Reconcile a partial private start under the common lock before retrying.
+Completed sessions return their recorded outcome. Host registration and browser
+acceptance remain separate from source merge.
+
 At installation the administrator provisions root-private `ordinary-policy.json`
 beside the bindings. Its fields are `kind=ordinary-v1`, positive integer
 `revision`, `environment=old-test`, `executor=oripa-old-deployer`, enrolled
