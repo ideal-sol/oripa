@@ -14781,3 +14781,5 @@ The recorded AMD64 preview scan and retained ARM64 production-stage inventory bo
 - Pin zlib1g 1:1.2.13.dfsg-1+deb12u1 for CVE-2026-85091.
 
 Apply the pins in the final preview and production stages. Preserve the PAM pins and build checks. Update the current preview pin expectation and exercise rejection of the superseded version with the production pin intact. The Draft PR records final-head CI and Strict review before the Human merge decision. Operational builds and activations are deferred.
+
+The first PR CI run failed four LINE tests on the last day of the JST month. The unchanged parent image reproduced all four failures on an isolated test database. The 23-hour retry window covered two monthly quota periods, while the tests expected one. Human approved fixing the clocks for those four tests. They use a mid-month application and database time in their disposable schemas. Existing assertions and explicit month-boundary scenarios are preserved.
