@@ -14802,3 +14802,15 @@ with this specific rebind. A gap-time result needs a fresh post-start timer
 invocation. Reconciliation keeps already updated pins and the running successor.
 Both Stripe oneshots address the API by its stable name under the common
 deployment lock. The fixed-head review precedes merge and host installation.
+
+## STRIPE-ENDIVE-HOTFIX-20261130 — Checkout Session作成互換性
+
+R3 / Strict Change / Activation deferred。Base `43eee7f1c84e3e808ee82ba368ecb606530d8c17`。
+
+Stripe Endive は Checkout Session 作成の旧パラメータを HTTP 400 で拒否する。作成時に `allowed_payment_method_types: ["card"]` を送信し、カード入力の準備に進めるようにした。Stripe が適格と判定した集合との積を取り、応答上の決済手段は引き続き `payment_method_types` に返る。
+
+既存の通信失敗・再送・取消テストで、許可リスト、旧キーの不在、API版、金額・JPY、商品、メール、両metadata、購入参照、戻りURL、固定期限、同一attemptの送信内容と冪等キー、requires_actionとnext_actionを検証した。隔離したPostgreSQLでStripeCheckoutTest 24件・253 assertionsが通過。固定PHP SDK v23.1.0と本番コードのV2StripeClientを使い、HTTP transportだけを差し替えた外部通信なしの確認でも、6経路のメソッド・パラメータとEndiveヘッダーが一致した。
+
+反映前に旧形式で送信済みの未終了決済・未確定attempt、Stripe側の照会結果とローカル記録を突合する。未解決の同一キーに新形式を再送せず、解消まで切替を保留する。報告済みの終了3件は保全する。正式Merge後の別承認によるTEST受入で、新規Session応答の `payment_method_types == ["card"]`、カード入力、3DS、成立・単一付与を確認する。
+
+- [Stripe Endiveの作成パラメータ変更](https://docs.stripe.com/changelog/endive/2026-09-30/remove-payment-method-types-checkout-sessions)

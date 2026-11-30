@@ -122,7 +122,7 @@ final class V2StripePaymentService
             }
             $metadata = ['oripa-payment-id' => $payment->public_id, 'oripa-member' => $user->public_id];
             return [$attempt, [
-                'mode' => 'payment', 'ui_mode' => 'elements', 'payment_method_types' => ['card'],
+                'mode' => 'payment', 'ui_mode' => 'elements', 'allowed_payment_method_types' => ['card'],
                 'line_items' => [['quantity' => 1, 'price_data' => ['currency' => 'jpy', 'unit_amount' => (int) $payment->amount,
                     'product_data' => ['name' => $payment->plan_name_snapshot]]]],
                 'customer_email' => Crypt::decryptString($attempt->request_email_ciphertext),
