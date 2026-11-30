@@ -14783,3 +14783,15 @@ The recorded AMD64 preview scan and retained ARM64 production-stage inventory bo
 Apply the pins in the final preview and production stages. Preserve the PAM pins and build checks. Update the current preview pin expectation and exercise rejection of the superseded version with the production pin intact. The Draft PR records final-head CI and Strict review before the Human merge decision. Operational builds and activations are deferred.
 
 The first PR CI run failed four LINE tests on the last day of the JST month. The unchanged parent image reproduced all four failures on an isolated test database. The 23-hour retry window covered two monthly quota periods, while the tests expected one. Human approved fixing the clocks for those four tests. They use a mid-month application and database time in their disposable schemas. Existing assertions and explicit month-boundary scenarios are preserved.
+
+## STRIPEENV-20261130 — OLD Test card provider activation
+
+R3 / Strict Change / Application Runtime Activation deferred / Issue none.
+The existing API switch preserves effective ENV and the UTC maintenance operation
+only admits its timezone change. Add a separately enrolled, six-setting exception
+for the accepted API image and published contract. Pin each phase to the approved
+session and exact before/after configuration. Reuse the native PHP verifier,
+private-network readiness, timer pin writer and existing ENV file. The tests
+cover phase order, credential mode, unrelated Compose changes, native Gate
+denial and recovery across registration publication. Human review precedes
+merge, installation and activation.

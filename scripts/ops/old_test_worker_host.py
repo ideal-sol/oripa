@@ -251,10 +251,21 @@ def write_pin(plan, worker, desired, guard):
     raw, previous = read_pin(spec)
     if kind == "runner" and not ("api" in plan["targets"]):
         require(previous == expected, "shared_f2b_pin_requires_api_plan")
+    def ready():
+        require(observe(plan, "switch", worker, desired, guard) == "ready", "worker_pin_changed_before_write")
+        if worker == "univapay-monitor" and "ordinary_policy" in plan:
+            monitor_preflight(plan, settings, guard)
+
+    replace_pin(worker, spec, expected, raw, previous, ready, guard)
+    require(observe(plan, "switch", worker, desired, guard) == "done", "worker_rebind_not_effective")
+
+
+def replace_pin(worker, spec, expected, raw, previous, ready, guard):
+    kind = spec["kind"]
     path = Path(spec["file"])
     if kind == "identity":
         changed = json.loads(raw)
-        changed.update(id=api["Id"], image=desired, source=plan["sources"][PLATFORM]["sha"])
+        changed.update(zip(("id", "image", "source"), expected))
         new = (json.dumps(changed, sort_keys=True) + "\n").encode()
     else:
         new = raw.replace(previous.encode(), expected.encode())
@@ -270,7 +281,6 @@ def write_pin(plan, worker, desired, guard):
             raise simple.Hold("worker_oneshot_not_drained_" + worker)
     if new != raw:
         guard()
-        require(observe(plan, "switch", worker, desired, guard) == "ready", "worker_pin_changed_before_write")
         fd, name = tempfile.mkstemp(dir=path.parent)
         try:
             with os.fdopen(fd, "wb") as output:
@@ -278,8 +288,7 @@ def write_pin(plan, worker, desired, guard):
                 output.write(new)
                 output.flush()
                 os.fsync(output.fileno())
-            if worker == "univapay-monitor" and "ordinary_policy" in plan:
-                monitor_preflight(plan, settings, guard)
+            ready()
             guard()
             require(host.checked_file(path) == raw, "worker_pin_changed_before_write")
             os.replace(name, path)
@@ -293,7 +302,6 @@ def write_pin(plan, worker, desired, guard):
     if kind == "unit" and expected not in prop(spec["service"], "ExecStart"):
         guard()
         host.run(["/usr/bin/systemctl", "daemon-reload"])
-    require(observe(plan, "switch", worker, desired, guard) == "done", "worker_rebind_not_effective")
 
 
 def exec_binding(plan, worker, data, guard):

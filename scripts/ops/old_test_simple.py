@@ -620,7 +620,7 @@ def storefront_layout(directory, identity, build_id):
             "storefront_dependency_layout")
 
 
-def switch_service(target, identity, session, binding, spec, guard):
+def switch_service(target, identity, session, binding, spec, guard, *, stripe_plan=None):
     if __package__:
         from . import old_test_deploy as canonical
     else:
@@ -678,18 +678,25 @@ def switch_service(target, identity, session, binding, spec, guard):
             "unexpected_network")
     switch = canonical.Deployment({}, SESSIONS / session / "switch")
     switch.runtime[target] = current
-    override = switch.path.with_suffix("." + target + ".json")
-    persist(override, {"services": {service: {"image": identity}}})
-    command += ["-f", str(override)]
-    new_config = canonical.decoded(command + ["config", "--format", "json"], environment=env)
-    service_config = new_config["services"][service]
-    expected = json.loads(config)
-    expected["services"][service]["image"] = identity
-    require(new_config == expected, "compose_scope_changed")
-    metadata = canonical.decoded(["docker", "image", "inspect", identity])[0]
-    effective_env = dict(entry.split("=", 1) for entry in metadata["Config"].get("Env", []))
-    effective_env.update({k: str(v) for k, v in service_config.get("environment", {}).items()})
-    switch.check_image_environment(target, identity, effective_env, current)
+    if stripe_plan is None:
+        override = switch.path.with_suffix("." + target + ".json")
+        persist(override, {"services": {service: {"image": identity}}})
+        command += ["-f", str(override)]
+        new_config = canonical.decoded(command + ["config", "--format", "json"], environment=env)
+        service_config = new_config["services"][service]
+        expected = json.loads(config)
+        expected["services"][service]["image"] = identity
+        require(new_config == expected, "compose_scope_changed")
+        metadata = canonical.decoded(["docker", "image", "inspect", identity])[0]
+        effective_env = dict(entry.split("=", 1) for entry in metadata["Config"].get("Env", []))
+        effective_env.update({k: str(v) for k, v in service_config.get("environment", {}).items()})
+        switch.check_image_environment(target, identity, effective_env, current)
+    else:
+        from old_test_stripe_env import project
+        require(target == "api" and identity == current["Image"] and digest(stripe_plan) == binding
+                and stripe_plan["session"] == session, "stripe_api_binding_changed")
+        command, env, after = project(current, stripe_plan["phase"], SESSIONS / session)
+        require(after == stripe_plan["after"], "stripe_projection_changed")
     # The common lock stays held across private readiness. Recheck the session
     # immediately before each effect, particularly the egress reconnection.
     def execute(argv, environment=None):
@@ -700,7 +707,15 @@ def switch_service(target, identity, session, binding, spec, guard):
     execute(command + ["up", "-d", "--no-build", "--no-deps", "--pull", "never", service], env)
     switch.wait(lambda: switch.readiness(target, identity, private, private=True))
     for net in egress:
-        switch.runtime_identity(target, identity, private, private=True)
+        live = switch.runtime_identity(target, identity, private, private=True)
+        if stripe_plan is not None:
+            import old_test_host as host
+            # Compare the private successor before giving it outbound access.
+            endpoints = dict(live["NetworkSettings"]["Networks"])
+            endpoints[net] = current["NetworkSettings"]["Networks"][net]
+            projected = dict(live, NetworkSettings=dict(live["NetworkSettings"], Networks=endpoints))
+            require(host.stable_container(projected) == stripe_plan["after"]["configuration"],
+                    "stripe_private_successor_changed")
         execute(["docker", "network", "connect", net, name])
     switch.wait(lambda: switch.readiness(target, identity, networks))
 
@@ -1112,7 +1127,8 @@ def main(argv=None):
     parser.add_argument("--migration", action="append", default=[], metavar="FILE.php")
     args = parser.parse_args(argv)
     utc = args.targets == ["db-timezone-utc"]
-    targets = [] if utc else selection(args.targets)
+    stripe = args.targets == ["stripe-test-env"]
+    targets = [] if utc or stripe else selection(args.targets)
     if utc:
         require(not args.migration and not args.storefront_source, "utc_scope_is_fixed")
     require(SESSION.fullmatch(args.session), "invalid_session")
@@ -1122,6 +1138,11 @@ def main(argv=None):
         trusted(directory, private=directory == SESSIONS, directory=True)
     if args.prepare:
         folder.mkdir(mode=0o700, exist_ok=True)
+    if stripe:
+        from old_test_stripe_env import entry
+        require(not any((args.platform_source, args.storefront_source, args.contract, args.migration)),
+                "stripe_scope_is_enrolled")
+        return entry(args, folder)
     if utc:
         # The installed CLI runs standalone with the protected scripts directory on sys.path.
         import old_test_host as host
