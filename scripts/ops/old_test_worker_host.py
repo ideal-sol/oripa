@@ -140,15 +140,21 @@ def invocation_records(state):
     return records
 
 
-def monitor_preflight(plan, settings, guard):
-    name = "univapay-monitor"
-    reader = host.pinned(settings["ordinary_timers"]["reader"])
+def monitor_idle(settings, reader, guard):
     try:
-        reader["idle_oneshots"](settings, guard, [name])
-        return
+        reader["idle_oneshots"](settings, guard, ["univapay-monitor"])
+        return True
     except simple.Hold as error:
         if str(error) != "utc_monitor_no_structured_result":
             raise
+        return False
+
+
+def monitor_preflight(plan, settings, guard):
+    name = "univapay-monitor"
+    reader = host.pinned(settings["ordinary_timers"]["reader"])
+    if monitor_idle(settings, reader, guard):
+        return
     # This exception is unique to a completed API replacement and its exact
     # removed container. Never classify a generic monitor failure as idle.
     folder, _ = host.approved(plan, guard)
@@ -173,9 +179,13 @@ def monitor_preflight(plan, settings, guard):
                          '{{index .Config.Labels "org.opencontainers.image.revision"}}', old[1]]).decode().strip()
     require(revision == old[2] and all(original[w] == old[0] for w in ("d4", "univapay-receipts")
             if w in original), "monitor_previous_api_mismatch")
+    verify_monitor_replacement(plan, settings, reader, api, old[0], guard)
+
+
+def verify_monitor_replacement(plan, settings, reader, api, old_id, guard, *, wait_for_tick=False):
     require(not host.run(["/usr/bin/docker", "container", "ls", "-aq", "--no-trunc",
-                          "--filter", "id=" + old[0]]).strip(), "monitor_old_container_present")
-    reader["monitor_program"](spec)
+                          "--filter", "id=" + old_id]).strip(), "monitor_old_container_present")
+    reader["monitor_program"](settings["worker_specs"]["univapay-monitor"])
     state = reader["monitor_state"]()
     require(reader["monitor_empty"](state) and state["ActiveState"] == state["SubState"] == "failed"
             and state["Result"] == "exit-code" and state["ExecMainCode"] == state["ExecMainStatus"] == "1",
@@ -183,9 +193,21 @@ def monitor_preflight(plan, settings, guard):
     records = invocation_records(state)
     created = datetime.datetime.fromisoformat(api["State"]["StartedAt"][:26] + "+00:00").timestamp()
     age = time.monotonic_ns() // 1000 - int(state["ExecMainExitTimestampMonotonic"])
-    require(0 <= age < 120_000_000 and [r["MESSAGE"] for r in records] == ["UNIVAPAY_MONITOR=READ_ONLY_CHECK_FAILED"]
-            and int(records[0]["__REALTIME_TIMESTAMP"]) >= created * 1_000_000,
+    require(0 <= age < 120_000_000 and [r["MESSAGE"] for r in records] == ["UNIVAPAY_MONITOR=READ_ONLY_CHECK_FAILED"],
             "monitor_transition_result_unknown")
+    if int(records[0]["__REALTIME_TIMESTAMP"]) < created * 1_000_000:
+        # During a same-image recreate the monitor can sample the gap between containers.
+        # Only a new, completed invocation can supply post-start evidence for this pin.
+        require(wait_for_tick, "monitor_transition_result_unknown")
+        deadline = time.monotonic() + 95
+        while time.monotonic() < deadline:
+            guard()
+            latest = reader["monitor_state"]()
+            if (latest["InvocationID"] != state["InvocationID"] and reader["monitor_empty"](latest)
+                    and int(latest["ExecMainExitTimestampMonotonic"]) > int(state["ExecMainExitTimestampMonotonic"])):
+                return verify_monitor_replacement(plan, settings, reader, api, old_id, guard)
+            time.sleep(1)
+        raise simple.Hold("monitor_post_start_evidence_missing")
     route = host.pinned(settings["routes"])["route"](plan, "api", None, guard)
     require(simple.health("api", simple.http_health("api", route)), "monitor_api_not_ready")
     guard()

@@ -14795,3 +14795,10 @@ private-network readiness, timer pin writer and existing ENV file. The tests
 cover phase order, credential mode, unrelated Compose changes, native Gate
 denial and recovery across registration publication. Human review precedes
 merge, installation and activation.
+
+Pre-merge verification reproduced the removed-container monitor HOLD during a
+same-image API recreation. Share the existing ordinary monitor evidence checks
+with this specific rebind. A gap-time result needs a fresh post-start timer
+invocation. Reconciliation keeps already updated pins and the running successor.
+Both Stripe oneshots address the API by its stable name under the common
+deployment lock. The fixed-head review precedes merge and host installation.

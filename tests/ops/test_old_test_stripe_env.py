@@ -102,8 +102,67 @@ class StripeExceptionTests(unittest.TestCase):
                 patch.object(stripe.worker, "replace_pin") as effect:
             with self.assertRaisesRegex(stripe.simple.Hold, "reference_unknown"):
                 stripe.rebind(settings, {"sources": {stripe.simple.PLATFORM: {"sha": "src"}}, "old_id": "old"},
-                              {"Id": "new", "Image": "same"}, Mock())
+                              {}, {"Id": "new", "Image": "same"}, Mock())
             effect.assert_not_called()
+
+    def test_same_image_monitor_rebind_requires_post_start_failure_and_healthy_successor(self):
+        old, new, source = "b"*64, "c"*64, "a"*40
+        image = "sha256:" + "d"*64
+        monitor = "univapay-monitor"
+        spec = {"kind": "identity"}
+        settings = {"ordinary_timers": {"reader": "reader"}, "routes": "route", "worker_specs": {
+            "d4": {"kind": "unit"}, "univapay-receipts": {"kind": "unit"}, monitor: spec}}
+        release = {"targets": ["api"], "sources": {stripe.simple.PLATFORM: {"sha": source}}}
+        plan = dict(old_id=old, image=image, sources=release["sources"])
+        api = {"Id": new, "Image": image, "State": {"Running": True, "StartedAt": "2025-01-01T00:00:00Z"},
+               "Config": {"Labels": {"org.opencontainers.image.revision": source}}}
+        unit = dict(ActiveState="failed", SubState="failed", Result="exit-code", ExecMainCode="1", ExecMainStatus="1",
+                    ExecMainExitTimestampMonotonic="100", InvocationID="first")
+        later = dict(unit, InvocationID="next", ExecMainExitTimestampMonotonic="105")
+        records = [{"MESSAGE": "UNIVAPAY_MONITOR=READ_ONLY_CHECK_FAILED", "__REALTIME_TIMESTAMP": "1760000000000000"}]
+        reader = {"monitor_program": Mock(), "monitor_empty": Mock(return_value=True),
+                  "monitor_state": Mock(return_value=unit),
+                  "idle_oneshots": Mock(side_effect=stripe.simple.Hold("utc_monitor_no_structured_result"))}
+        route = Mock()
+        old_pin, new_pin = (old, image, source), (new, image, source)
+        pins = {"d4": new, "univapay-receipts": new, monitor: old_pin}
+        def replace(name, spec, expected, raw, prior, ready, guard):
+            if prior != expected:
+                ready()
+                pins[name] = expected
+
+        guard = Mock()
+        with ExitStack() as stack:
+            def stub(obj, attr, **kwargs):
+                return stack.enter_context(patch.object(obj, attr, **kwargs))
+            stub(stripe.host, "pinned", side_effect=lambda k: reader if k == "reader" else {"route": route})
+            stub(stripe.worker, "replace_pin", side_effect=replace)
+            stub(stripe.worker, "read_pin", side_effect=lambda s: (b"pin", pins[monitor] if s is spec else new))
+            run = stub(stripe.host, "run", return_value=old.encode())
+            evidence = stub(stripe.worker, "invocation_records", return_value=records)
+            stub(stripe.worker.time, "monotonic_ns", return_value=110000)
+            stub(stripe.simple, "http_health", return_value={})
+            health = stub(stripe.simple, "health", return_value=True)
+            def verify():
+                stripe.rebind(settings, plan, release, api, guard)
+            with self.assertRaisesRegex(stripe.simple.Hold, "old_container_present"):
+                verify()
+            run.return_value = b""
+            health.return_value = False
+            with self.assertRaisesRegex(stripe.simple.Hold, "api_not_ready"):
+                verify()
+            health.return_value = True
+            with patch.dict(records[0], MESSAGE="unrelated"), self.assertRaisesRegex(stripe.simple.Hold, "result_unknown"):
+                verify()
+            self.assertEqual(pins[monitor], old_pin)
+            # A read in the gap is insufficient. A subsequent timer invocation identifies the removed pin.
+            early = [dict(records[0], __REALTIME_TIMESTAMP="1")]
+            evidence.side_effect = [early, records]
+            reader["monitor_state"].side_effect = [unit, later, later, later]
+            verify()
+            self.assertEqual(pins[monitor], new_pin)
+            route.assert_called_with(release, "api", None, guard)
+            verify()  # Already-rebound unit and identity pins are idempotent.
 
     def test_exception_entry_reconciles_publication_without_repeating_the_switch(self):
         with tempfile.TemporaryDirectory() as temp, ExitStack() as stack:
@@ -135,11 +194,11 @@ class StripeExceptionTests(unittest.TestCase):
             stub(stripe, "enroll_context", return_value=("initial", release, asset, {"ready": probe}))
             stub(stripe.canonical, "inspect", return_value=api)
             stub(stripe.host, "container", return_value=api)
-            stub(stripe.host, "stable_container", return_value="before")
+            stub(stripe.host, "stable_container", side_effect=lambda c: "before" if c["Id"] == "old" else "after")
             stub(stripe.host, "compose_binding", return_value="compose")
             stub(stripe, "project", return_value=([], {}, after))
             stub(stripe, "check_pins")
-            stub(stripe, "rebind")
+            rebind = stub(stripe, "rebind", side_effect=[OSError("pin interruption"), None])
             stub(stripe, "publish_switches")
             stub(stripe.host, "pinned", return_value={"idle_oneshots": Mock(), "route": Mock()})
             stub(stripe.simple, "Site")
@@ -155,6 +214,9 @@ class StripeExceptionTests(unittest.TestCase):
             switch.assert_not_called()
             gate.side_effect = lambda p, s, *a: dict(result="PASS", binding=s, measured=0,
                                                       expires=s["deadline"], receipt_digest="receipt")
+            with self.assertRaisesRegex(OSError, "pin interruption"):
+                stripe.entry(args, folder)
+            self.assertEqual(switch.call_count, 1)
             persist = stripe.simple.persist
             def crash(path, value):
                 if path == adoption:
@@ -165,6 +227,7 @@ class StripeExceptionTests(unittest.TestCase):
             stripe.entry(args, folder)
             stripe.entry(args, folder)
             self.assertEqual(switch.call_count, 1)
+            self.assertEqual(rebind.call_count, 2)
             self.assertEqual(json.loads((folder / "journal.json").read_bytes())["terminal"], "PASS")
             self.assertEqual(json.loads(adoption.read_bytes())["current_adoption"]["registry_sha256"],
                              stripe.fingerprint(registry.read_bytes()))

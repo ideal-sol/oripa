@@ -184,7 +184,7 @@ def check_pins(settings, api, source):
             require(api["Id"] in worker.prop(spec["service"], "ExecStart"), "stripe_worker_pin_not_loaded")
 
 
-def rebind(settings, plan, api, guard):
+def rebind(settings, plan, release, api, guard):
     reader = host.pinned(settings["ordinary_timers"]["reader"])
     source = plan["sources"][simple.PLATFORM]["sha"]
     for name in ("d4", "univapay-receipts", "univapay-monitor"):
@@ -194,8 +194,17 @@ def rebind(settings, plan, api, guard):
         if name == "univapay-monitor":
             old, new = (old, api["Image"], source), (new, api["Image"], source)
         require(prior in (old, new), "stripe_worker_reference_unknown")
-        worker.replace_pin(name, spec, new, raw, prior,
-                           lambda: reader["idle_oneshots"](settings, guard, [name]), guard)
+        def ready():
+            if name != "univapay-monitor":
+                reader["idle_oneshots"](settings, guard, [name])
+            elif not worker.monitor_idle(settings, reader, guard):
+                require(spec["kind"] == "identity" and prior == old and old != new
+                        and api["Image"] == plan["image"] and api["State"]["Running"]
+                        and api["Config"]["Labels"]["org.opencontainers.image.revision"] == source,
+                        "stripe_monitor_replacement_changed")
+                worker.verify_monitor_replacement(release, settings, reader, api, plan["old_id"], guard,
+                                                  wait_for_tick=True)
+        worker.replace_pin(name, spec, new, raw, prior, ready, guard)
 
 
 def entry(args, folder):
@@ -302,7 +311,7 @@ def entry(args, folder):
                 simple.switch_service("api", api["Image"], args.session, key, spec, before_effect, stripe_plan=plan)
             api = host.container(intended["site"], "api")
             require(api["Id"] != plan["old_id"] and api["Image"] == plan["image"], "stripe_successor_unknown")
-            rebind(site, plan, api, before_effect)
+            rebind(site, plan, release, api, before_effect)
             check_pins(site, api, source)
             host.compose_binding(api, intended["site"]["containers"]["api"])
             route = host.pinned(site["routes"])["route"](release, "api", None, guard)
