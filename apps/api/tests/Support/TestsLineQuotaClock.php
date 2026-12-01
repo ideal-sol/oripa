@@ -7,9 +7,8 @@ use Illuminate\Support\Facades\DB;
 
 trait TestsLineQuotaClock
 {
-    private function freezeWithinQuotaMonth(): void
+    private function freezeWithinQuotaMonth(string $instant = '2026-11-16T12:00:00+09:00'): void
     {
-        $instant = '2026-11-16T12:00:00+09:00';
         $this->travelTo(CarbonImmutable::parse($instant));
         $this->clockAt($instant);
     }

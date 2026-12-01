@@ -221,7 +221,8 @@ final class LineDeliveryTest extends TestCase
 
     public function test_quota_month_end_campaign_automatically_covers_next_month(): void
     {
-        $this->clockAt('2026-11-30T23:59:50+09:00'); $this->newBot(200);
+        $this->freezeWithinQuotaMonth('2026-11-30T23:59:50+09:00');
+        $this->newBot(200);
         app(V2LineRecoveredFriendRegistry::class)->record($this->bot->id, 1, 'U'.str_repeat('3', 32), now()->getTimestampMs());
         $this->quotaHttp(200, 0); $delivery = $this->scheduled();
         app(V2LineDeliveryService::class)->resolve($delivery);
@@ -287,6 +288,7 @@ final class LineDeliveryTest extends TestCase
 
     public function test_quota_baseline_accepts_stale_mfa_and_does_not_adopt_legacy_attempts(): void
     {
+        $this->freezeWithinQuotaMonth();
         $this->newBot(); $context = $this->admin();
         DB::table('admin_sessions')->where('session_id_hash', $context->sessionIdHash)->update(['mfa_verified_at' => now()->subDay()]);
         app(V2LineDeliveryQuota::class)->confirmBaseline($context, $this->bot->id, 1, '2026-11-01', 0, 200, (string) Str::uuid(),
