@@ -254,6 +254,7 @@ describe("Gacha Publish Preflight", () => {
   });
 
   it("schedules and cancels Publish through server preflight", async () => {
+    vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-11-30T01:00:00Z"));
     mockReads(candidate);
     vi.spyOn(
       AdminApiClient.prototype,

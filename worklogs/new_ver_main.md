@@ -14814,3 +14814,11 @@ Stripe Endive は Checkout Session 作成の旧パラメータを HTTP 400 で�
 反映前に旧形式で送信済みの未終了決済・未確定attempt、Stripe側の照会結果とローカル記録を突合する。未解決の同一キーに新形式を再送せず、解消まで切替を保留する。報告済みの終了3件は保全する。正式Merge後の別承認によるTEST受入で、新規Session応答の `payment_method_types == ["card"]`、カード入力、3DS、成立・単一付与を確認する。
 
 - [Stripe Endiveの作成パラメータ変更](https://docs.stripe.com/changelog/endive/2026-09-30/remove-payment-method-types-checkout-sessions)
+
+## MAIN-CI-TIME-20261201 — Admin予約取消とLINEクォータのテスト時刻
+
+R3 / Strict Change / Application Runtime Activation none。Base `45e9ae6731adc4bc87b103a6560c0520a9cc578e`。
+
+12月1日に隔離環境でmainの3件を再現。Adminでは既に経過した予約の取消ボタンが非表示だった。LINE月末配信ではPHPの予約時刻がDBの11月末より未来になり、Batch取得時にRecordsNotFoundException。過去MFAでは12月のDB時計に11月のbaselineを指定し、Invalid LINE quota monthとなった。
+
+Adminは対象テストのDate.nowを予約の1日前に固定し、既存のafterEachで復元する。LINEは既存ヘルパーでPHPと使い捨てSchemaのDB時計を揃え、月末は11月30日23:59:50 JST、過去MFAは11月16日12:00 JSTとした。12月1日のAdmin対象ファイル8件とLINE対象2件が通過。2027年1月15日を開始時刻とした隔離確認でも対象3件が通過し、月末配信のHTTP測定はresolve 2回・dispatch 4回だった。OLD Test反映は正式Merge後のmainゲート確認待ち。
