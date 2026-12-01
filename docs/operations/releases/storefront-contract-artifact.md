@@ -773,3 +773,23 @@ Canonical [publication and exact-ID readback](https://github.com/ideal-sol/oripa
 - workflow_run_id: `46023659050`
 
 Client and Testkit alpha.56, Public alpha.52 (101 operations), Admin and Webhook alpha.48. Site Schema references the prior alpha.23 bytes. All 35 predecessor records are preserved. The ledger records alpha.56 as the latest immutable release and clears its candidate. Storefront adoption uses the recorded exact Artifact. Metadata corrections require review and preserve immutable Artifact bytes.
+
+## REL-057 Stripe checkout client alpha.57 reconciliation
+
+PR #753 squash `8b0b1aa5b8fba7c0a14155ac34740eba6f1e22ce` and reviewed HEAD `5cf2b4255f893a226b2b2566cef4b50ed5dab82c` share tree `8877ace290e72868032d3f8cf85e0ea173d091b3`. Human confirmed that squash as publication Source. The five Required Checks passed on the merged Source. This change adds no migration. Operational migration applications and Runtime Activations are zero.
+
+Canonical [publication and exact-ID readback](https://github.com/ideal-sol/oripa/actions/runs/46602558674), attempt 1. Independent readback verified the outer digest, five-file inventory, Manifest, SHA256SUMS and packed contracts.
+
+- artifact_id: `15465140137`
+- artifact_name: `oripa-storefront-contract-2.0.0-alpha.57`
+- artifact_version: `2.0.0-alpha.57`
+- client_sha256: `4ffe0e7691ade9a029df3626fd6e29315b61b9b4e09d11bf912c727fc79e080c`
+- manifest_sha256: `cf1b5d0b60877b881e951baa4d88b160d63847af61acb6e60b23272a0190db00`
+- outer_sha256: `883aa730bacfbe5b0905135a7a8fc38becdcb6b94e3912fd3e182016887c8366`
+- public_openapi_sha256: `a880f2fb866b230c39d4781048b87dc81f511360cbdc0104e2bd135d8878d2c5`
+- sha256sums_sha256: `121932bde71db733c6e36ebb4cb3b007f49a6d3f029bbc61feebeece41773948`
+- source_commit: `8b0b1aa5b8fba7c0a14155ac34740eba6f1e22ce`
+- testkit_sha256: `f9c867bfde978fba838d8a663874d441c8aab921e6079188f067c7dfab0e4d45`
+- workflow_run_id: `46602558674`
+
+Client and Testkit alpha.57, Public alpha.52 (101 operations), Admin and Webhook alpha.48. Site Schema references the prior alpha.23 bytes. All 36 predecessor records are preserved. The ledger records alpha.57 as the latest immutable release and clears its candidate. Storefront adoption uses the recorded exact Artifact. Metadata corrections require review and preserve immutable Artifact bytes.
