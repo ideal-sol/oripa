@@ -6,6 +6,7 @@ use App\Domain\Payment\V2\Exceptions\V2FincodeException;
 use App\Domain\Payment\V2\Services\V2FincodePaymentService;
 use App\Domain\Payment\V2\Services\V2PaymentMethodPolicy;
 use App\Domain\Payment\V2\Services\V2StripeClient;
+use App\Domain\Payment\V2\Services\V2StripeConfiguration;
 use App\Domain\Payment\V2\Services\V2StripePaymentService;
 use App\Domain\Payment\V2\Services\V2StripeReconciliationService;
 use App\Domain\Payment\V2\Services\V2StripeWorker;
@@ -65,6 +66,8 @@ final class StripeCheckoutTest extends TestCase
             return [...$this->session, 'status' => 'expired'];
         });
         $start = app(V2StripePaymentService::class);
+        $this->freezeTime();
+        $expectedExpiry = now()->addMinutes(35)->timestamp;
         try {
             $start->start($user, $plan->public_id, 'stripe-create');
             self::fail('Expected uncertain start');
@@ -77,6 +80,23 @@ final class StripeCheckoutTest extends TestCase
         $this->travel(60)->seconds();
         $payment = $start->start($user, $plan->public_id, 'stripe-create');
         self::assertSame($this->calls[0], $this->calls[1]);
+        [$params, $key] = $this->calls[0];
+        self::assertSame('2026-11-18.endive', V2StripeConfiguration::API_VERSION);
+        self::assertSame(['card'], $params['allowed_payment_method_types']);
+        self::assertArrayNotHasKey('payment_method_types', $params);
+        self::assertSame('payment', $params['mode']);
+        self::assertSame('elements', $params['ui_mode']);
+        self::assertSame([['quantity' => 1, 'price_data' => ['currency' => 'jpy', 'unit_amount' => (int) $plan->amount,
+            'product_data' => ['name' => $plan->name]]]], $params['line_items']);
+        self::assertSame($user->email_display, $params['customer_email']);
+        self::assertSame($payment['id'], $params['client_reference_id']);
+        $metadata = ['oripa-payment-id' => $payment['id'], 'oripa-member' => $user->public_id];
+        self::assertSame([...$metadata, 'oripa-attempt' => '1'], $params['metadata']);
+        self::assertSame($metadata, $params['payment_intent_data']['metadata']);
+        self::assertSame('https://example.test/points/purchase/thanks?pid='.$payment['id'], $params['return_url']);
+        self::assertSame($expectedExpiry, $params['expires_at']);
+        self::assertSame('oripoke-checkout-'.$payment['id'].'-1', $key);
+        self::assertSame('requires_action', $payment['status']);
         self::assertSame('stripe_checkout', $payment['next_action']['type']);
         self::assertTrue($payment['provider_sync']);
         $sync = app(V2StripeReconciliationService::class);
