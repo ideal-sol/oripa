@@ -14830,3 +14830,5 @@ R3 / Strict Change / Application Runtime Activation deferred。Base `9ed59f64df8
 カード入力前の失敗はStorefrontのnext_action検証で再現できる。正規のCheckout Sessionに属するclient secretの末尾を英数字に限定しており、Stripe TESTが発行した値の文字種を受理できなかった。第3段階ではモード・戻り先・所有決済の検証を維持して形式判定を直し、準備失敗からの再開とSDKが要求する合計額の表示も検証する。
 
 公開済みalpha.56の同期・再開は本文なしPOSTにContent-Typeが付かず、実ルートで415になる。両操作の明示CSRF・Managed CSRFにJSONヘッダーを追加した。fetch境界と隔離DBを使うHTTPテストで本文・Cookie・CSRF・Origin・所有者・取消入口を照合した。package-onlyのalpha.57候補はClient・Testkitを更新し、Public alpha.52の101操作、Site Schema参照、既存36件の公開履歴を引き継ぐ。
+
+初回CIのsecurity-gateが、ESLintの開発依存cross-spawn 7.0.6に対するGHSA-ghv9-86vm-4v8mをWorkspace・legacyの両方で検出した。Human承認に基づき、同じPRで両lockfileの対象パッケージを互換修正版7.1.2に固定する。依存先の3パッケージと各解決バージョンは同一。
