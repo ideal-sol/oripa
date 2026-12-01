@@ -457,6 +457,52 @@ final class StripeCheckoutTest extends TestCase
         self::assertSame($this->calls[0], $this->calls[1]);
     }
 
+    #[\PHPUnit\Framework\Attributes\TestWith(['user'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['leave'])]
+    public function test_browser_routes_accept_bodyless_stripe_json_requests(string $trigger): void
+    {
+        $user = $this->univapayUser();
+        $plan = $this->univapayPlan();
+        $client = $this->mock(V2StripeClient::class);
+        $client->shouldReceive('create')->once()->andReturnUsing(fn ($params, $key) => $this->created($params, $key));
+        $client->shouldReceive('session')->andReturnUsing(fn () => $this->session);
+        $client->shouldReceive('expire')->once()->andReturnUsing(function () {
+            $this->session['status'] = 'expired';
+        });
+
+        $csrf = str_repeat('a', 64);
+        $headers = ['Origin' => 'https://example.test', 'X-XSRF-TOKEN' => $csrf];
+        $this->withCredentials()->withServerVariables(['HTTPS' => 'on'])
+            ->withUnencryptedCookie('__Host-oripa_user_xsrf', $csrf);
+        $payload = ['point_product_id' => $plan->public_id, 'payment_method' => 'credit_card'];
+        $purchaseHeaders = [...$headers, 'Idempotency-Key' => 'purchase-key'];
+        $this->postJson('/api/v2/payments', $payload, $purchaseHeaders)->assertUnauthorized();
+        $this->actingAs($user, 'v2_user');
+        $payment = $this->postJson('/api/v2/payments', $payload, $purchaseHeaders)->assertCreated()
+            ->assertJsonPath('status', 'requires_action')->assertJsonPath('provider_sync', true)
+            ->assertJsonPath('cancellation_pending', false)->assertJsonPath('next_action.type', 'stripe_checkout')
+            ->assertJsonPath('point_product_id', $plan->public_id)->json();
+        $path = '/api/v2/payments/'.$payment['id'];
+        $this->getJson($path)->assertOk()->assertJsonPath('next_action', $payment['next_action']);
+        foreach (['stripe-sync', 'stripe-checkout-sessions'] as $operation) {
+            $uri = $path.'/'.$operation;
+            $options = $operation === 'stripe-sync' ? $headers : [...$headers, 'Idempotency-Key' => 'resume-key'];
+            $this->post($uri, [], $options)->assertStatus(415)->assertJsonPath('code', 'UNSUPPORTED_MEDIA_TYPE');
+            $json = [...$options, 'Content-Type' => 'application/json'];
+            $this->post($uri, [], [...$json, 'Origin' => 'https://other.example.test'])->assertForbidden();
+            $this->post($uri, [], [...$json, 'X-XSRF-TOKEN' => str_repeat('b', 64)])->assertForbidden();
+            $this->post($uri, [], $json)->assertOk()->assertJsonPath('id', $payment['id'])
+                ->assertJsonPath('next_action', $payment['next_action']);
+        }
+        $this->actingAs($this->univapayUser(), 'v2_user');
+        $this->getJson($path)->assertNotFound();
+        $this->actingAs($user, 'v2_user');
+        $cancel = [...$headers, 'Idempotency-Key' => 'cancel-key', 'Content-Type' => 'application/json'];
+        $this->postJson($path.'/stripe-checkout-cancellations', ['trigger' => $trigger], $cancel)
+            ->assertOk()->assertJsonPath('status', 'canceled');
+        $this->post($path.'/cancellations', [], $cancel)->assertOk()->assertJsonPath('status', 'canceled');
+    }
+
     private function purchase(string $product, string $method, string $key): \Illuminate\Http\JsonResponse
     {
         $request = \Illuminate\Http\Request::create('/api/v2/payments', 'POST', server: [

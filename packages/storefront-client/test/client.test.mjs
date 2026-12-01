@@ -118,6 +118,35 @@ test("Stripe sync, resume and cancellation preserve CSRF, cancellation trigger a
   assert.ok(calls.slice(0, 4).every(call => call.headers["X-XSRF-TOKEN"] === csrfToken));
 });
 
+test("bodyless Stripe sync and resume reach fetch as authenticated JSON POSTs", async () => {
+  const token = "b".repeat(64);
+  const calls = [];
+  const configuration = {
+    ...browserConfig(async (url, init) => {
+      if (url !== "/api/v2/auth/session") calls.push({ url, init });
+      return jsonResponse({ id: "payment-id" });
+    }),
+    cookie_reader: () => token,
+  };
+  const explicit = createStorefrontPaymentClient(createBrowserStorefrontClient(configuration));
+  const managed = createBrowserStorefrontPaymentClient(configuration);
+  const resumeKey = "synthetic-stripe-resume-key";
+  await explicit.syncStripePayment("payment-id", { csrf_token: token });
+  await explicit.resumeStripeCheckout("payment-id", { csrf_token: token, idempotency_key: resumeKey });
+  await managed.syncStripePayment("payment-id");
+  await managed.resumeStripeCheckout("payment-id", { idempotency_key: resumeKey });
+  const paths = ["stripe-sync", "stripe-checkout-sessions"];
+  assert.deepEqual(calls.map(call => call.url), [...paths, ...paths].map(path => "/api/v2/payments/payment-id/" + path));
+  for (const { url, init } of calls) {
+    assert.equal(init.method, "POST");
+    assert.equal(init.credentials, "include");
+    assert.equal(init.body, undefined);
+    assert.equal(init.headers.get("Content-Type"), "application/json");
+    assert.equal(init.headers.get("X-XSRF-TOKEN"), token);
+    assert.equal(init.headers.get("Idempotency-Key"), url.endsWith("/stripe-sync") ? null : resumeKey);
+  }
+});
+
 test("Paidy checkout abandonment uses the same mutation boundary and returns the current payment", async () => {
   const calls = [];
   const transport = {request: async request => { calls.push(request); return { data: { status: "requires_action" } }; }};

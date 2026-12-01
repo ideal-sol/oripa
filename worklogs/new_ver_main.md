@@ -14822,3 +14822,13 @@ R3 / Strict Change / Application Runtime Activation none。Base `45e9ae6731adc4b
 12月1日に隔離環境でmainの3件を再現。Adminでは既に経過した予約の取消ボタンが非表示だった。LINE月末配信ではPHPの予約時刻がDBの11月末より未来になり、Batch取得時にRecordsNotFoundException。過去MFAでは12月のDB時計に11月のbaselineを指定し、Invalid LINE quota monthとなった。
 
 Adminは対象テストのDate.nowを予約の1日前に固定し、既存のafterEachで復元する。LINEは既存ヘルパーでPHPと使い捨てSchemaのDB時計を揃え、月末は11月30日23:59:50 JST、過去MFAは11月16日12:00 JSTとした。12月1日のAdmin対象ファイル8件とLINE対象2件が通過。2027年1月15日を開始時刻とした隔離確認でも対象3件が通過し、月末配信のHTTP測定はresolve 2回・dispatch 4回だった。OLD Test反映は正式Merge後のmainゲート確認待ち。
+
+## STRIPE-CHECKOUT-STABILIZATION-20261201 — Stripe同期・再開のHTTP境界
+
+R3 / Strict Change / Application Runtime Activation deferred。Base `9ed59f64df8905ae02e2e9144728464fe97ee832`。第1段階はPlatform Draft PRまで。
+
+カード入力前の失敗はStorefrontのnext_action検証で再現できる。正規のCheckout Sessionに属するclient secretの末尾を英数字に限定しており、Stripe TESTが発行した値の文字種を受理できなかった。第3段階ではモード・戻り先・所有決済の検証を維持して形式判定を直し、準備失敗からの再開とSDKが要求する合計額の表示も検証する。
+
+公開済みalpha.56の同期・再開は本文なしPOSTにContent-Typeが付かず、実ルートで415になる。両操作の明示CSRF・Managed CSRFにJSONヘッダーを追加した。fetch境界と隔離DBを使うHTTPテストで本文・Cookie・CSRF・Origin・所有者・取消入口を照合した。package-onlyのalpha.57候補はClient・Testkitを更新し、Public alpha.52の101操作、Site Schema参照、既存36件の公開履歴を引き継ぐ。
+
+初回CIのsecurity-gateが、ESLintの開発依存cross-spawn 7.0.6に対するGHSA-ghv9-86vm-4v8mをWorkspace・legacyの両方で検出した。Human承認に基づき、同じPRで両lockfileの対象パッケージを互換修正版7.1.2に固定する。依存先の3パッケージと各解決バージョンは同一。

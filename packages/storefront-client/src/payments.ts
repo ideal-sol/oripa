@@ -203,12 +203,12 @@ export function createStorefrontPaymentClient(
   return {
     syncStripePayment: (id, options) => transport.request({
       path: `/payments/${segment(id, "payment_id")}/stripe-sync`, method: "POST",
-      headers: csrf(options.csrf_token),
+      headers: { ...csrf(options.csrf_token), "Content-Type": "application/json" },
       csrf: "required", retry: false, ...stripeDeadline(options),
     }),
     resumeStripeCheckout: (id, options) => transport.request({
       path: `/payments/${segment(id, "payment_id")}/stripe-checkout-sessions`, method: "POST",
-      headers: csrf(options.csrf_token),
+      headers: { ...csrf(options.csrf_token), "Content-Type": "application/json" },
       idempotency_key: options.idempotency_key,
       csrf: "required", retry: false, signal: options.signal, timeout_ms: options.timeout_ms,
     }),
@@ -347,10 +347,12 @@ export function createCsrfManagedStorefrontPaymentClient(
   return {
     syncStripePayment: (id, options = {}) => transport.request({
       path: `/payments/${segment(id, "payment_id")}/stripe-sync`, method: "POST",
+      headers: { "Content-Type": "application/json" },
       csrf: "required", retry: false, ...stripeDeadline(options),
     }),
     resumeStripeCheckout: (id, options) => transport.request({
       path: `/payments/${segment(id, "payment_id")}/stripe-checkout-sessions`, method: "POST",
+      headers: { "Content-Type": "application/json" },
       idempotency_key: options.idempotency_key,
       csrf: "required", retry: false, signal: options.signal, timeout_ms: options.timeout_ms,
     }),
