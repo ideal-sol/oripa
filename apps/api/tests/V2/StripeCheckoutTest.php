@@ -237,6 +237,101 @@ final class StripeCheckoutTest extends TestCase
         self::assertSame('test', DB::table('payment_commercial_classifications')->value('classification'));
     }
 
+    #[\PHPUnit\Framework\Attributes\TestWith(['auto', 'card', 'link', 0])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['never', 'card', 'link', 1])]
+    #[\PHPUnit\Framework\Attributes\TestWith([null, 'card', 'link', 1])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['auto', 'link', null, 1])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['never', 'link', null, 1])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['auto', 'card', null, 0])]
+    public function test_verified_link_uses_the_adopted_attempt_and_grants_only_once(?string $display, string $method, ?string $wallet, int $reviews): void
+    {
+        $user = $this->univapayUser();
+        $plan = $this->univapayPlan();
+        config(['v2_stripe.link_enabled' => $display === 'auto']);
+        $client = $this->mock(V2StripeClient::class);
+        $client->shouldReceive('create')->once()->andReturnUsing(fn ($params, $key) => $this->created($params, $key));
+        $view = app(V2StripePaymentService::class)->start($user, $plan->public_id, 'link');
+        $row = DB::table('payments')->where('public_id', $view['id'])->first();
+        $attempt = DB::table('stripe_checkout_attempts')->where('payment_id', $row->id);
+        self::assertSame($display ?? 'never', $attempt->value('request_link_display'));
+        if ($display === null) $attempt->update(['request_link_display' => null]);
+        config(['v2_stripe.link_enabled' => false]);
+        $paid = $this->paidSession();
+        $paid['payment_intent']['latest_charge']['payment_method_details'] = ['type' => $method];
+        if ($wallet !== null) $paid['payment_intent']['latest_charge']['payment_method_details']['card'] = ['wallet' => ['type' => $wallet]];
+        $client->shouldReceive('session')->twice()->andReturn($paid);
+        $sync = app(V2StripeReconciliationService::class);
+        self::assertTrue($sync->lookup($this->session['id']));
+        self::assertTrue($sync->lookup($this->session['id']));
+        $session = DB::table('stripe_checkout_sessions')->where('payment_id', $row->id)->first();
+        self::assertSame($method, $session->actual_method_type);
+        self::assertSame($method === 'link' ? 'link' : $wallet, $session->wallet_type);
+        self::assertSame('succeeded', DB::table('payments')->where('id', $row->id)->value('status'));
+        self::assertSame(1, DB::table('payment_point_grants')->where('payment_id', $row->id)->count());
+        self::assertSame($reviews, DB::table('payment_progress_events')->where('payment_id', $row->id)
+            ->where('type', 'provider_api_called')->where('detail->match', 'source_mismatch')
+            ->where('detail->provider', 'stripe')->where('detail->operation', 'lookup')->where('detail->payment_intent_id', 'pi_Synthetic')->count());
+    }
+
+    public function test_legacy_attempt_keeps_its_original_create_request_after_upgrade(): void
+    {
+        $user = $this->univapayUser();
+        $plan = $this->univapayPlan();
+        $client = $this->mock(V2StripeClient::class);
+        $client->shouldReceive('create')->twice()->andReturnUsing(function ($params, $key) {
+            $response = $this->created($params, $key);
+            if (count($this->calls) === 1) throw ApiConnectionException::factory('Synthetic timeout');
+            return $response;
+        });
+        $checkout = app(V2StripePaymentService::class);
+        try {
+            $checkout->start($user, $plan->public_id, 'legacy-attempt');
+            self::fail('Expected uncertain start');
+        } catch (V2FincodeException $failure) {
+            self::assertSame(503, $failure->status);
+        }
+        [$legacyParams, $key] = $this->calls[0];
+        unset($legacyParams['wallet_options']);
+        // Recreate the pre-upgrade shape around the existing pending row in the test transaction.
+        DB::statement('ALTER TABLE stripe_checkout_attempts DROP COLUMN request_link_display');
+        (require database_path('migrations-v2/2026_12_02_000121_add_stripe_attempt_link_display.php'))->up();
+        self::assertNull(DB::table('stripe_checkout_attempts')->sole()->request_link_display);
+        config(['v2_stripe.link_enabled' => true]);
+        self::assertSame('requires_action', $checkout->start($user, $plan->public_id, 'legacy-attempt')['status']);
+        self::assertSame([$legacyParams, $key], $this->calls[1]);
+    }
+
+    public function test_link_does_not_override_financial_mismatches_or_accept_another_method(): void
+    {
+        $user = $this->univapayUser();
+        $client = $this->mock(V2StripeClient::class);
+        $client->shouldReceive('create')->once()->andReturnUsing(fn ($p, $k) => $this->created($p, $k));
+        $payment = app(V2StripePaymentService::class)->start($user, $this->univapayPlan()->public_id, 'link-mismatch');
+        $paid = $this->paidSession();
+        $paid['payment_intent']['latest_charge']['payment_method_details'] = ['type' => 'link'];
+        $invalid = [
+            'payment_intent.amount_received' => 1,
+            'payment_intent.currency' => 'usd',
+            'payment_intent.livemode' => true,
+            'payment_intent.metadata.oripa-member' => 'other',
+            'payment_intent.metadata.oripa-payment-id' => 'other',
+            'payment_intent.latest_charge.payment_intent' => 'pi_Other',
+            'payment_intent.latest_charge.payment_method_details.type' => 'unapproved',
+        ];
+        $responses = [];
+        foreach ($invalid as $field => $value) {
+            $response = $paid;
+            data_set($response, $field, $value);
+            $responses[] = $response;
+        }
+        $client->shouldReceive('session')->times(count($responses))->andReturn(...$responses);
+        $sync = app(V2StripeReconciliationService::class);
+        foreach ($responses as $response) self::assertTrue($sync->lookup($response['id']));
+        self::assertSame('requires_action', DB::table('payments')->where('public_id', $payment['id'])->value('status'));
+        self::assertSame(0, DB::table('payment_point_grants')->count());
+        self::assertNull(DB::table('stripe_checkout_sessions')->sole()->wallet_type);
+    }
+
     private function paidSession(): array
     {
         $intent = [
@@ -388,6 +483,7 @@ final class StripeCheckoutTest extends TestCase
         });
         $service = app(V2StripePaymentService::class);
         foreach ([0, 240] as $seconds) {
+            config(['v2_stripe.link_enabled' => $seconds > 0]);
             $this->travel($seconds)->seconds();
             try {
                 $service->start($user, $plan->public_id, 'boundary');
@@ -400,6 +496,8 @@ final class StripeCheckoutTest extends TestCase
         $this->travel(1)->seconds();
         self::assertSame('requires_action', $service->start($user, $plan->public_id, 'boundary')['status']);
         self::assertNotSame($this->calls[1][1], $this->calls[2][1]);
+        self::assertSame(['link' => ['display' => 'never']], $this->calls[0][0]['wallet_options']);
+        self::assertSame(['link' => ['display' => 'auto']], $this->calls[2][0]['wallet_options']);
         self::assertSame(['abandoned', 'created'], DB::table('stripe_checkout_attempts')->orderBy('attempt_no')->pluck('state')->all());
     }
 

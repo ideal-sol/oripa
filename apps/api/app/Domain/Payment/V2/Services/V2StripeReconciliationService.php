@@ -67,13 +67,15 @@ final class V2StripeReconciliationService
             $intentId = $intent['id'] ?? null;
             $terminal = in_array($payment->status, ['failed','succeeded','canceled','expired'], true);
             if ($paid) {
+                $method = $charge['payment_method_details']['type'] ?? null;
                 if (! is_string($intentId) || ! preg_match('/\Api_[a-zA-Z0-9]+\z/', $intentId)
                     || ($intent['amount_received'] ?? null) !== (int) $payment->amount || ($intent['currency'] ?? null) !== 'jpy'
                     || ($intent['livemode'] ?? null) !== $object['livemode'] || ($intent['status'] ?? null) !== 'succeeded'
                     || ($intent['metadata']['oripa-payment-id'] ?? null) !== $payment->public_id
                     || ($intent['metadata']['oripa-member'] ?? null) !== $user->public_id
                     || ! is_int($charge['created'] ?? null) || ($charge['payment_intent'] ?? null) !== $intentId
-                    || ($charge['payment_method_details']['type'] ?? null) !== 'card'
+                    || ! in_array($method, ['card', 'link'], true)
+                    || $attempt->state !== 'created' || $attempt->session_id !== $id
                     || ($session->payment_intent_id !== null && $session->payment_intent_id !== $intentId)
                     || DB::table('stripe_checkout_sessions')->where('payment_intent_id', $intentId)->where('id', '<>', $session->id)->exists()) {
                     $this->checkout->review($payment);
@@ -105,8 +107,17 @@ final class V2StripeReconciliationService
             }
             $update = ['session_status' => $status, 'payment_status' => $paymentStatus, 'updated_at' => V2DatabaseTimestamp::format(now())];
             if ($paid) {
-                $update += ['payment_intent_id' => $intentId, 'actual_method_type' => 'card',
-                    'wallet_type' => $charge['payment_method_details']['card']['wallet']['type'] ?? null];
+                $wallet = $method === 'link' ? 'link' : ($charge['payment_method_details']['card']['wallet']['type'] ?? null);
+                $update += ['payment_intent_id' => $intentId, 'actual_method_type' => $method, 'wallet_type' => $wallet];
+                if ($method === 'link' || ($wallet === 'link' && $attempt->request_link_display !== 'auto')) {
+                    $prior = DB::table('payment_progress_events')->where('payment_id', $payment->id)
+                        ->where('type', 'provider_api_called')->where('detail->match', 'source_mismatch')
+                        ->where('detail->payment_intent_id', $intentId)->exists();
+                    if (! $prior) {
+                        $this->progress->append($payment->id, 'provider_api_called', ['operation' => 'lookup',
+                            'match' => 'source_mismatch', 'provider' => 'stripe', 'payment_intent_id' => $intentId]);
+                    }
+                }
                 DB::table('payments')->where('id', $payment->id)->update(['provider_payment_id' => $intentId]);
             }
             DB::table('stripe_checkout_sessions')->where('id', $session->id)->update($update);

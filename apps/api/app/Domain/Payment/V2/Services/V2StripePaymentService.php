@@ -68,6 +68,7 @@ final class V2StripePaymentService
             'payment_id' => $payment->id, 'attempt_no' => $number, 'state' => 'pending',
             'idempotency_key' => 'oripoke-checkout-'.$payment->public_id.'-'.$number,
             'request_email_ciphertext' => Crypt::encryptString($user->email_display),
+            'request_link_display' => $payment->payment_method === 'credit_card' && config('v2_stripe.link_enabled') === true ? 'auto' : 'never',
             'request_expires_at' => V2DatabaseTimestamp::format($now->addMinutes((int) config('v2_stripe.checkout_expires_minutes'))),
             'request_return_url' => app(V2FincodeReturnUrl::class)->storefrontNormalForPayment($payment->public_id),
             'created_at' => V2DatabaseTimestamp::format($now), 'updated_at' => V2DatabaseTimestamp::format($now),
@@ -121,7 +122,7 @@ final class V2StripePaymentService
                 $attempt = $this->newAttempt($payment, $user, ($attempt->attempt_no ?? 0) + 1);
             }
             $metadata = ['oripa-payment-id' => $payment->public_id, 'oripa-member' => $user->public_id];
-            return [$attempt, [
+            $params = [
                 'mode' => 'payment', 'ui_mode' => 'elements', 'allowed_payment_method_types' => ['card'],
                 'line_items' => [['quantity' => 1, 'price_data' => ['currency' => 'jpy', 'unit_amount' => (int) $payment->amount,
                     'product_data' => ['name' => $payment->plan_name_snapshot]]]],
@@ -131,7 +132,11 @@ final class V2StripePaymentService
                 'payment_intent_data' => ['metadata' => $metadata],
                 'expires_at' => CarbonImmutable::parse($attempt->request_expires_at)->timestamp,
                 'return_url' => $attempt->request_return_url,
-            ]];
+            ];
+            if ($attempt->request_link_display !== null) {
+                $params['wallet_options'] = ['link' => ['display' => $attempt->request_link_display]];
+            }
+            return [$attempt, $params];
         });
         if ($request === null) return;
         [$sent, $params] = $request;

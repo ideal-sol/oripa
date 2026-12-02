@@ -1,5 +1,5 @@
 // Generated from openapi/bundled/admin.openapi.json.
-// Contract SHA-256: a06a0b957c3fcf774735b2853b6b63a8659e1f4fadf68ab6a3e534edc2df825b
+// Contract SHA-256: 793f16559295922ef791af4fc2bec926525c43b0dfef08971b652982065bb50a
 // Do not edit manually.
 
 export const ADMIN_API_BASE_PATH = "/admin/api/v2" as const;
@@ -383,7 +383,7 @@ export interface AdminPayment {
 
 export type PaymentProgressEvent = { type: string; source: "client" | "server"; detail: { result?: string; amount?: number; method?: string; provider?: string; charge_id?: string; stripe_charge_id?: string; session_id?: string; payment_intent_id?: string; event_id?: string; dispute_id?: string; dispute_status?: string; dispute_reason?: string; refund_ids?: Array<string>; trigger?: "user" | "leave"; match?: "ok" | "amount_mismatch" | "member_mismatch" | "source_mismatch" | "mode_mismatch" | "expired" | "duplicate_charge"; operation?: "lookup" | "capture" | "cancel" | "refund"; http_status?: number; error_code?: number; reason?: "provider_event" | "provider_api" | "system" | "user" | "timeout" | "reconciliation_failed" | "capture_grant_failed" | "provider_reversed"; }; recorded_at: string; };
 export type PaymentProviderSales = { method: string | null; provider: string; method_label: string; provider_label: string; count: number; gross_amount: number; refund_amount: number; chargeback_amount: number; net_amount: number; };
-export type AdminStripeCheckout = { session_id: string | null; payment_intent_id: string | null; livemode: boolean | null; actual_method_type: string | null; wallet_type: string | null; attempts: Array<{ attempt_no: number; state: string; error_code: string | null; session_id: string | null; }>; };
+export type AdminStripeCheckout = { session_id: string | null; payment_intent_id: string | null; livemode: boolean | null; actual_method_type: string | null; wallet_type: string | null; attempts: Array<{ attempt_no: number; request_link_display?: "auto" | "never" | null; state: string; error_code: string | null; session_id: string | null; }>; };
 export type AdminPaymentPurchaseBonusImpact = { required_amount: number; reversed_amount: number; shortfall_amount: number; };
 export type AdminPaymentRankRecovery = { rank: AdminMemberRankCode; requested_amount: number; recovered_amount: number; shortfall_amount: number; };
 export type AdminPaymentRankAdjustment = { month: string; effect: "none" | "current_month" | "past_month"; requested_points: number; applied_points: number; before_rank: string | null; after_rank: string | null; recoveries: Array<AdminPaymentRankRecovery>; };

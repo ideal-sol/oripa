@@ -14852,3 +14852,27 @@ Canonical [publication and exact-ID readback](https://github.com/ideal-sol/oripa
 - workflow_run_id: `46602558674`
 
 Client and Testkit alpha.57, Public alpha.52 (101 operations), Admin and Webhook alpha.48. Site Schema references the prior alpha.23 bytes. All 36 predecessor records are preserved. The ledger records alpha.57 as the latest immutable release and clears its candidate. Storefront adoption uses the recorded exact Artifact. Metadata corrections require review and preserve immutable Artifact bytes.
+
+## STRIPE-LINK-20261125 — Stripe Link
+
+R3 / Strict Change / Application Runtime Activation deferred. Base `a59ffd2f4dad0ee88ab6b7b931873109c084b6bc`.
+
+- Phase A verified all six preconditions in Stripe TEST, including the disabled Dashboard with a fresh auto Session. The operator subsequently re-enabled Link in the sandbox.
+- Reserved 000121 under the shared Migration Allocation Lock after checking 34 remote branches, 23 open PRs, local refs, worktrees and existing reservations. Added one nullable request snapshot column. Applied only in isolated PostgreSQL. Existing migration 000120 is intact.
+- The create request reuses the stored wallet option per attempt. Legacy null attempts omit the option. Verified Link settlements retain the existing single grant and store the observed wallet. Admin history separates the provider and the actual method.
+- Local Stripe suite and two additional focused regressions passed (34 tests, 392 assertions). Admin history and detail suites passed across runs (25 cases). The history table test initially exceeded its five-second limit. Scoping its queries to the table region preserved the assertions and the original timeout. OpenAPI generation and existing alpha.57 source validation passed. Published artifacts, Public and Webhook contracts are unchanged.
+- Phase F is pending a protected TEST credential binding for the isolated Site application. The existing stripe-test-env entry binds an accepted release and the current OLD Test API image. No deployment, operational migration, publication or Draft PR at this checkpoint.
+
+After credential registration, the isolated product checkout accepted three 500 JPY payments in Stripe TEST. Ordinary card had no wallet. First Link enrollment and saved Link repurchase used the Link wallet. Each paid Session had one successful PaymentIntent, a paid Charge and exactly one 500-coin grant. Three canceled trials granted zero coins. Setting Link to false in the isolated API produced a new never attempt and a card form without Link. Existing auto attempts retained their snapshots.
+
+Using an authenticated browser, the Admin payment list and member detail showed Stripe and the expected method for all three payments. Payment details showed the stored Link setting and the 500-coin grant. The existing refund preparation dialog opened for each. The authenticated member history endpoint returned all three purchases as credit card payments.
+
+After the sandbox Dashboard disabled Link, an already open independent auto Session still settled with the Link wallet for JPY 500. A second pre-existing Session showed only card input after reload, as did a fresh auto Session. Both stayed unpaid. Treat Dashboard disablement as insufficient to revoke a checkout already open.
+
+Two additional saved-card browser trials followed sandbox re-enablement. One settled through product sync and one ended by manual cancellation. Final product totals were four successful payments, one 500-coin grant per success, and four canceled payments with zero grants. The isolated services were stopped and the temporary Stripe credential reference was removed.
+
+The first PR CI run found one member detail test expecting the previous combined PayPay and fincode label. It now checks both cells on the same payment row while retaining the permission and selected-member assertions. The correction is limited to test expectations.
+
+Human approved resolving the Admin optional-field version in #755. Admin OpenAPI advances to 2.0.0-alpha.49. The package-only alpha.58 candidate follows alpha.57 with breaking_change=false and Client/Testkit alpha.58. Public alpha.52 (101 operations), Webhook alpha.48, referenced Site Schema alpha.23 and the 37 published records are retained. Storefront #271 continues using published Artifact 15465140137. Publication requires separate approval after merge. Existing Phase A/F and payment regression evidence applies.
+
+Human approved the minimal workspace and legacy development-tool update in PR #755 for GHSA-c859-jr93-m5j4 and GHSA-cf2h-pxjq-68xw. Both minimatch pins advance from 11.0.1 to 11.0.8, with its required @isaacs/nonrecursive-glob-match dependency from 1.0.3 to 1.1.0. Unrelated lock resolutions are retained. The policy pin and its fixture enforce the new exact version. The Admin OpenAPI test now expects the approved alpha.49; its legacy-auth assertions are intact. Both pnpm audits returned zero findings. The targeted policy checks and Admin contract regression passed. No payment runtime, artifact, or migration changes in this follow-up.

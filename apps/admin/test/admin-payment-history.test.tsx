@@ -45,9 +45,10 @@ describe("Admin Payment History", () => {
 
     render(<AdminPaymentHistory initialStatus="all" />);
 
-    const rows = (await screen.findAllByRole("row")).slice(1);
+    const list = within(await screen.findByRole("region", { name: "決済履歴一覧" }));
+    const rows = list.getAllByRole("row").slice(1);
     expect(rows).toHaveLength(7);
-    expect(rows.map((row) => within(row).getByText(statusLabel(row)).textContent)).toEqual([
+    expect(rows.map(statusLabel)).toEqual([
       "作成済み",
       "支払操作待ち",
       "未払い",
@@ -57,13 +58,13 @@ describe("Admin Payment History", () => {
       "期限切れ",
     ]);
     for (const label of ["クレジットカード", "PayPay", "コンビニ決済", "銀行振込"]) {
-      expect(screen.getAllByText(label).length).toBeGreaterThan(0);
+      expect(list.getAllByText(label).length).toBeGreaterThan(0);
     }
-    expect(screen.getAllByText("運営確認ユーザー")).toHaveLength(7);
-    expect(screen.getAllByText(/1,00[1-7]/u)).toHaveLength(7);
-    expect(screen.getAllByText("2026/08/25 0:00").length).toBeGreaterThan(0);
-    const userLinks = screen.getAllByRole("link", { name: /^01910191/u });
-    expect(screen.getAllByRole("link", { name: /^決済詳細 /u })).toHaveLength(7);
+    expect(list.getAllByText("運営確認ユーザー")).toHaveLength(7);
+    expect(list.getAllByText(/1,00[1-7]/u)).toHaveLength(7);
+    expect(list.getAllByText("2026/08/25 0:00").length).toBeGreaterThan(0);
+    const userLinks = list.getAllByRole("link", { name: /^01910191/u });
+    expect(list.getAllByRole("link", { name: /^決済詳細 /u })).toHaveLength(7);
     expect(userLinks).toHaveLength(7);
     for (const userLink of userLinks) {
       expect(userLink).toHaveAttribute("href", `/users/${uuid("9")}`);
@@ -77,6 +78,8 @@ describe("Admin Payment History", () => {
     render(<AdminPaymentHistory />);
 
     expect(await screen.findByText("決済成功")).toBeVisible();
+    const headings = screen.getAllByRole("columnheader").map(header => header.textContent);
+    expect(headings[headings.indexOf("支払方法") - 1]).toBe("決済会社");
     expect(screen.getByLabelText("決済状態")).toHaveValue("succeeded");
     expect(screen.getByLabelText("支払方法")).toHaveValue("all");
     expect(reader).toHaveBeenCalledWith(

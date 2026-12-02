@@ -63,7 +63,7 @@ final class V2AdminPaymentAdjustmentService
                 'livemode' => $session?->livemode, 'actual_method_type' => $session?->actual_method_type,
                 'wallet_type' => $session?->wallet_type, 'attempts' => DB::table('stripe_checkout_attempts')
                     ->where('payment_id', $payment->id)->orderBy('attempt_no')
-                    ->get(['attempt_no', 'state', 'error_code', 'session_id'])->all(),
+                    ->get(['attempt_no', 'state', 'error_code', 'session_id', 'request_link_display'])->all(),
             ];
         }
         $this->audit->record('admin.payment.detail.viewed', $this->auditContext($context, $payment->public_id));
