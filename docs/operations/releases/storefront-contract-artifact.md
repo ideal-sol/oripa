@@ -793,3 +793,9 @@ Canonical [publication and exact-ID readback](https://github.com/ideal-sol/oripa
 - workflow_run_id: `46602558674`
 
 Client and Testkit alpha.57, Public alpha.52 (101 operations), Admin and Webhook alpha.48. Site Schema references the prior alpha.23 bytes. All 36 predecessor records are preserved. The ledger records alpha.57 as the latest immutable release and clears its candidate. Storefront adoption uses the recorded exact Artifact. Metadata corrections require review and preserve immutable Artifact bytes.
+
+## REL-058 Stripe Link Admin contract alpha.58 reconciliation
+
+The package-only release from PR #755 uses source `305e96ab565aa61d6e36fffb6ad0cd870d726b20` and tree `7462a8eb746f8bbad7bce1fe507bdac85657ee86`. [Publication run 46910146712, attempt 1](https://github.com/ideal-sol/oripa/actions/runs/46910146712) published `oripa-storefront-contract-2.0.0-alpha.58`. Independent readback of Artifact ID `15621835745` verified the GitHub digest, Manifest, SHA256SUMS, Client, Testkit and Public OpenAPI checksums recorded in the [release ledger](../../../manifests/storefront-contract-releases.json).
+
+The ledger appends alpha.58 after the original 37 entries and clears the pending candidate. Client and Testkit are alpha.58, Public is alpha.52 (101 operations), Admin is alpha.49, Webhook is alpha.48 and Site Schema references alpha.23. Storefront continues to use alpha.57.
