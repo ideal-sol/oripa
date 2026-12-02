@@ -128,11 +128,13 @@ final class V2AdminPaymentReadService
         }
         $query = DB::table('payments')
             ->join('users', 'users.id', '=', 'payments.user_id')
+            ->leftJoin('stripe_checkout_sessions as stripe', 'stripe.payment_id', '=', 'payments.id')
             ->orderByDesc('payments.id')
             ->select([
                 'payments.*',
                 'users.public_id as user_public_id',
                 'users.display_name as user_display_name',
+                'stripe.wallet_type as stripe_wallet_type',
             ]);
         if ($status !== null) {
             $query->where('payments.status', $status);
@@ -185,7 +187,8 @@ final class V2AdminPaymentReadService
             ],
             'provider' => $payment->provider_code,
             'provider_label' => V2PaymentMethodPolicy::providerLabel($payment->provider_code),
-            'method_label' => V2PaymentMethodPolicy::methodLabel($payment->payment_method),
+            'method_label' => $payment->provider_code === 'stripe' && $payment->payment_method === 'credit_card'
+                && $payment->stripe_wallet_type === 'link' ? 'クレジットカード（Link）' : V2PaymentMethodPolicy::methodLabel($payment->payment_method),
             'adjustments' => $this->adjustmentSummary($payment),
             'provider_payment_reference' => $payment->provider_payment_id,
             'method' => $payment->payment_method,

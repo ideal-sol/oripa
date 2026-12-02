@@ -284,6 +284,7 @@ function PaymentCollection({
             <tr>
               <th scope="col">Payment</th>
               {includeUser ? <th scope="col">User</th> : null}
+              <th scope="col">決済会社</th>
               <th scope="col">支払方法</th>
               <th scope="col">金額</th>
               <th scope="col">状態</th>
@@ -303,7 +304,8 @@ function PaymentCollection({
                     </Link>
                   </td>
                 ) : null}
-                <td>{payment.method_label ?? paymentMethodLabel(payment.method)}（{payment.provider_label ?? payment.provider}）</td>
+                <td>{payment.provider_label ?? payment.provider}</td>
+                <td>{payment.method_label ?? paymentMethodLabel(payment.method)}</td>
                 <td>{formatAmount(payment)}</td>
                 <td>
                   <PaymentStatusBadge status={payment.status} />

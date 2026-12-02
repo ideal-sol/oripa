@@ -7631,6 +7631,7 @@ components:
             required: [attempt_no, state, error_code, session_id]
             properties:
               attempt_no: {type: integer}
+              request_link_display: {type: [string, 'null'], enum: [auto, never, null]}
               state: {type: string}
               error_code: {type: [string, 'null']}
               session_id: {type: [string, 'null']}

@@ -35,13 +35,20 @@ describe("Admin manual payment adjustments", () => {
     value.stripe_checkout = {
       session_id: "cs_test_Synthetic", payment_intent_id: "pi_Synthetic", livemode: false,
       actual_method_type: "card", wallet_type: null,
-      attempts: [{ attempt_no: 1, state: "created", error_code: null, session_id: "cs_test_Synthetic" }],
+      attempts: [
+        { attempt_no: 1, state: "abandoned", error_code: null, session_id: null, request_link_display: null },
+        { attempt_no: 2, state: "failed", error_code: null, session_id: null, request_link_display: "never" },
+        { attempt_no: 3, state: "created", error_code: null, session_id: "cs_test_Synthetic", request_link_display: "auto" },
+      ],
     };
     vi.mocked(AdminApiClient.prototype.getAdminPayment).mockResolvedValue({ data: value, request_id: paymentId });
     render(<AdminPaymentDetail paymentId={paymentId} />);
     const panel = await screen.findByRole("region", { name: "Stripe 決済" });
     expect(panel).toHaveTextContent("cs_test_Synthetic");
     expect(panel).toHaveTextContent("created");
+    expect(panel).toHaveTextContent("Linkの指定：指定なし（Link対応前）");
+    expect(panel).toHaveTextContent("Linkの指定：出さない");
+    expect(panel).toHaveTextContent("Linkの指定：出す");
     expect(screen.getByRole("link", { name: "pi_Synthetic" })).toHaveAttribute(
       "href", "https://dashboard.stripe.com/test/payments/pi_Synthetic",
     );

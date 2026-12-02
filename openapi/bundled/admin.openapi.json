@@ -18033,6 +18033,17 @@
                 "attempt_no": {
                   "type": "integer"
                 },
+                "request_link_display": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "enum": [
+                    "auto",
+                    "never",
+                    null
+                  ]
+                },
                 "state": {
                   "type": "string"
                 },
