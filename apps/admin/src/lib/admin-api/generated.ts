@@ -1,5 +1,5 @@
 // Generated from openapi/bundled/admin.openapi.json.
-// Contract SHA-256: 3d68355331320dd5edadf0a9897beca72a6910812c340f47f4d5ff02acd2e1ec
+// Contract SHA-256: 793f16559295922ef791af4fc2bec926525c43b0dfef08971b652982065bb50a
 // Do not edit manually.
 
 export const ADMIN_API_BASE_PATH = "/admin/api/v2" as const;
