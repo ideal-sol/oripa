@@ -14870,3 +14870,5 @@ Using an authenticated browser, the Admin payment list and member detail showed 
 After the sandbox Dashboard disabled Link, an already open independent auto Session still settled with the Link wallet for JPY 500. A second pre-existing Session showed only card input after reload, as did a fresh auto Session. Both stayed unpaid. Treat Dashboard disablement as insufficient to revoke a checkout already open.
 
 Two additional saved-card browser trials followed sandbox re-enablement. One settled through product sync and one ended by manual cancellation. Final product totals were four successful payments, one 500-coin grant per success, and four canceled payments with zero grants. The isolated services were stopped and the temporary Stripe credential reference was removed.
+
+The first PR CI run found one member detail test expecting the previous combined PayPay and fincode label. It now checks both cells on the same payment row while retaining the permission and selected-member assertions. The correction is limited to test expectations.

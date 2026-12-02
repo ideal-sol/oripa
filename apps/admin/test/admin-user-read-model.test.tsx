@@ -222,7 +222,9 @@ describe("Admin User Read workspace", () => {
 
     expect(await screen.findByRole("heading", { name: "決済履歴" })).toBeVisible();
     expect(screen.getByText("決済成功")).toBeVisible();
-    expect(screen.getByText("PayPay（fincode）")).toBeVisible();
+    const paymentRow = within(screen.getByRole("row", { name: /fincode/u }));
+    expect(paymentRow.getByRole("cell", { name: "fincode" })).toBeVisible();
+    expect(paymentRow.getByRole("cell", { name: "PayPay" })).toBeVisible();
     expect(screen.getByText(/2,000/u)).toBeVisible();
     expect(reader).toHaveBeenCalledWith(
       uuid("1"),
