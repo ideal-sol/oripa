@@ -77,16 +77,29 @@ def publish_switches(api, phase, guard):
     path = env_path(api["Config"]["Labels"])
     raw = host.checked_file(path, True)
     after = switch_values(raw, phase)
+    replace_private(path, raw, after, guard)
+
+
+def replace_private(path, raw, after, guard):
+    if raw is not None:
+        require(host.checked_file(path, True) == raw, "env_file_changed")
     if raw == after:
         return
     with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as stream:
         tmp = Path(stream.name)
         try:
+            if raw is not None:
+                previous = path.stat()
+                os.fchown(stream.fileno(), previous.st_uid, previous.st_gid)
+                os.fchmod(stream.fileno(), previous.st_mode & 0o777)
             stream.write(after)
             stream.flush()
             os.fsync(stream.fileno())
             guard()
-            require(host.checked_file(path, True) == raw, "stripe_env_file_changed")
+            if raw is None:
+                require(not path.exists(), "env_file_already_exists")
+            else:
+                require(host.checked_file(path, True) == raw, "env_file_changed")
             os.replace(tmp, path)
             fd = os.open(path.parent, os.O_DIRECTORY)
             try:
@@ -127,13 +140,22 @@ def project(current, phase, folder):
     return command, env, {"configuration": host.stable_container(target), "compose": simple.digest(model)}
 
 
-def enroll_context(reg, session):
+def enroll_context(reg, session, operation="stripe-test-env"):
     site = reg["site"]
     require(reg["environment"] == "old-test" and site["machine"] ==
             hashlib.sha256(Path("/etc/machine-id").read_bytes()).hexdigest(), "stripe_wrong_site")
-    profile = site.get("stripe_test_env", {})
-    phase = profile.get("sessions", {}).get(session)
-    require(phase in PHASES and simple.SESSION.fullmatch(profile["release"]), "stripe_exception_not_enrolled")
+    if operation == "api-env":
+        from old_test_api_env import approval
+        profile = site.get("api_env", {}).get("sessions", {}).get(session, {})
+        phase = approval(profile.get("approval"))
+        procedure = None
+    else:
+        require(operation == "stripe-test-env", "unknown_env_operation")
+        profile = site.get("stripe_test_env", {})
+        phase = profile.get("sessions", {}).get(session)
+        require(phase in PHASES, "stripe_exception_not_enrolled")
+        procedure = host.pinned(profile["procedure"])
+    require(simple.SESSION.fullmatch(profile["release"]), "env_release_not_enrolled")
     prior = simple.SESSIONS / profile["release"]
     release = read(prior / "plan.json")
     journal = read(prior / "journal.json")
@@ -144,12 +166,13 @@ def enroll_context(reg, session):
     asset = host.cached(release, "api")
     require(journal["assets"]["api"] == asset and simple.asset(release, "api", asset) == asset["identity"],
             "stripe_asset_changed")
-    return phase, release, asset, host.pinned(profile["procedure"])
+    return phase, release, asset, procedure
 
 
 def measurement_scope(plan, asset, deadline):
+    phase = simple.digest(plan["phase"]) if plan["operation"] == "api-env" else plan["phase"]
     return dict(plan=simple.digest(plan), target="api", source=asset["source"], identity=asset["identity"],
-                operation="stripe-test-env", phase=plan["phase"], configuration=plan["after"]["configuration"],
+                operation=plan["operation"], phase=phase, configuration=plan["after"]["configuration"],
                 contract=plan["contract"], artifact_id=asset["artifact_id"], artifact_digest=asset["artifact_digest"],
                 deadline=deadline)
 
@@ -160,7 +183,7 @@ def authority_inputs(plan, target, scope, guard):
     folder = simple.SESSIONS / plan["session"]
     raw = host.checked_file(simple.BINDINGS, True)
     reg = json.loads(raw)
-    phase, release, asset, _ = enroll_context(reg, plan["session"])
+    phase, release, asset, _ = enroll_context(reg, plan["session"], plan["operation"])
     log = read(folder / "journal.json")
     deadline = log["request_deadline"]
     require(read(folder / "plan.json") == plan and log["plan"] == simple.digest(plan) and not log.get("terminal")
@@ -207,14 +230,23 @@ def rebind(settings, plan, release, api, guard):
         worker.replace_pin(name, spec, new, raw, prior, ready, guard)
 
 
-def entry(args, folder):
+def entry(args, folder, operation="stripe-test-env"):
+    app = operation == "api-env"
+    if app:
+        import old_test_api_env as settings_env
+
+    def projected(api, phase, baseline):
+        if app:
+            return settings_env.project(api, phase, folder, prewrite=baseline)[2]
+        return project(api, phase, folder)[2]
+
     with simple.runtime_lock(folder, session_directory=True), simple.runtime_lock(simple.SESSIONS, session_directory=True), \
             simple.runtime_lock() as lock, simple.runtime_lock(canonical.F2B_LOCK) as f2b:
         simple.canonical_idle()
         raw = host.checked_file(simple.BINDINGS, True)
         reg = json.loads(raw)
         site = reg["site"]
-        phase, release, asset, procedure = enroll_context(reg, args.session)
+        phase, release, asset, procedure = enroll_context(reg, args.session, operation)
         definition = folder / "plan.json"
         journal = folder / "journal.json"
         adoption = simple.SESSIONS / "adoption.json"
@@ -234,17 +266,21 @@ def entry(args, folder):
             host.container(site, "api")
             compose = host.compose_binding(api, site["containers"]["api"])
             check_pins(site, api, source)
-            simple.persist(folder / "stripe.compose.json", override(phase))
-            _, _, after = project(api, phase, folder)
-            plan = dict(environment="old-test", operation="stripe-test-env", session=args.session, phase=phase,
+            if app:
+                extra = settings_env.stage(api, phase, folder, site)
+            else:
+                extra = {}
+                simple.persist(folder / "stripe.compose.json", override(phase))
+            after = projected(api, phase, {"compose": compose, **extra})
+            plan = dict(environment="old-test", operation=operation, session=args.session, phase=phase,
                         site_policy=fingerprint(raw), release=simple.digest(release), sources=release["sources"],
                         contract=release["contract"], artifact=asset["artifact_id"], image=asset["identity"],
-                        old_id=api["Id"], before=host.stable_container(api), compose=compose, after=after)
+                        old_id=api["Id"], before=host.stable_container(api), compose=compose, after=after, **extra)
             guard()
             simple.persist(definition, plan)
         plan = read(definition)
         key = simple.digest(plan)
-        require(plan["environment"] == "old-test" and plan["operation"] == "stripe-test-env" and
+        require(plan["environment"] == "old-test" and plan["operation"] == operation and
                 plan["session"] == args.session and phase == plan["phase"] and plan["release"] == simple.digest(release)
                 and plan["image"] == api["Image"] and plan["sources"] == release["sources"]
                 and plan["contract"] == release["contract"] and plan["artifact"] == asset["artifact_id"],
@@ -272,23 +308,34 @@ def entry(args, folder):
                 ad["current_adoption"]["registry_sha256"] in (plan["site_policy"], accepted) and
                 (active_digest != plan["site_policy"] or ad["current_adoption"]["registry_sha256"] == active_digest),
                 "stripe_adoption_changed")
+        if app:
+            file_digest = settings_env.file_state(api, plan)[2]
+            if accepted or api["Id"] != plan["old_id"]:
+                require(log.get("intent") == key, "api_env_successor_without_intent")
+                settings_env.successor(api, plan, folder, log)
+            elif log.get("intent") != key:
+                require(file_digest == plan["env_before"], "api_env_file_without_intent")
+            require(settings_env.worker_states(site) == plan["workers"], "api_env_workers_changed")
+            if log.get("intent") == key:
+                api = settings_env.complete_network(api, plan)
         if accepted is None:
             require(active_digest == plan["site_policy"], "stripe_baseline_changed")
             previous = api["Id"] == plan["old_id"] and host.stable_container(api) == plan["before"]
             if previous:
                 require(host.compose_binding(api, site["containers"]["api"]) == plan["compose"]
-                        and project(api, phase, folder)[2] == plan["after"], "stripe_baseline_changed")
+                        and projected(api, phase, plan) == plan["after"], "stripe_baseline_changed")
                 check_pins(site, api, source)
                 names = [name for name in (*simple.PIN_ACCEPTANCE, "d4", "univapay-receipts",
                                            "prize-exchange", "scheduled-publish")
-                         if release["workers"].get(name) == "active"]
+                         if plan.get("workers", release["workers"]).get(name) == "active"]
                 host.pinned(site["ordinary_timers"]["reader"])["idle_oneshots"](site, guard, names)
             else:
                 require(log.get("intent") == key and host.stable_container(api) == plan["after"]["configuration"],
                         "stripe_reconcile_api_before_retry")
             # Site-specific prerequisites include signed webhook acceptance before enabling the worker,
             # and successful scheduled invocations of both existing timers before selecting Stripe.
-            require(procedure["ready"](plan, api, guard) is True, "stripe_phase_prerequisites")
+            if not app:
+                require(procedure["ready"](plan, api, guard) is True, "stripe_phase_prerequisites")
             log["request_deadline"] = int(time.time()) + 600
             simple.persist(journal, log)
             scope = measurement_scope(plan, asset, log["request_deadline"])
@@ -304,13 +351,22 @@ def entry(args, folder):
             before_effect()
             log.update(intent=key, receipt=receipt["receipt_digest"])
             simple.persist(journal, log)
+            if app:
+                api = settings_env.complete_network(canonical.inspect(canonical.API), plan, before_effect)
             if previous:
-                publish_switches(api, phase, before_effect)
+                if app:
+                    settings_env.publish(api, plan, before_effect)
+                else:
+                    publish_switches(api, phase, before_effect)
                 spec = dict(environment="old-test", target="api", plan=key, identity=api["Image"],
                             previous=api["Image"], container=api["Id"], compose_digest=plan["compose"])
-                simple.switch_service("api", api["Image"], args.session, key, spec, before_effect, stripe_plan=plan)
+                simple.switch_service("api", api["Image"], args.session, key, spec, before_effect, env_plan=plan)
             api = host.container(intended["site"], "api")
             require(api["Id"] != plan["old_id"] and api["Image"] == plan["image"], "stripe_successor_unknown")
+            if app:
+                settings_env.successor(api, plan, folder, log)
+                log["successor"] = api["Id"]
+                simple.persist(journal, log)
             rebind(site, plan, release, api, before_effect)
             check_pins(site, api, source)
             host.compose_binding(api, intended["site"]["containers"]["api"])
@@ -324,14 +380,20 @@ def entry(args, folder):
         require(api["Id"] != plan["old_id"], "stripe_successor_unknown")
         host.compose_binding(api, intended["site"]["containers"]["api"])
         check_pins(site, api, source)
+        if app:
+            settings_env.successor(api, plan, folder, log)
+            require(settings_env.worker_states(site) == plan["workers"], "api_env_final_state_changed")
         guard()
         if active_digest != next_digest:
             simple.persist(simple.BINDINGS, intended)
         require(fingerprint(host.checked_file(simple.BINDINGS, True)) == next_digest, "stripe_registration_failed")
         if ad["current_adoption"]["registry_sha256"] != next_digest:
             ad.setdefault("ordinary_adoption_history", []).append(ad["current_adoption"].copy())
-            ad["current_adoption"].update(registry_sha256=next_digest,
-                                         stripe_env_activation={"session": args.session, "phase": phase, "plan": key})
+            record = {"session": args.session, "plan": key}
+            if not app:
+                record["phase"] = phase
+            ad["current_adoption"]["api_env_activation" if app else "stripe_env_activation"] = record
+            ad["current_adoption"]["registry_sha256"] = next_digest
             simple.persist(adoption, ad)
         require(read(adoption)["current_adoption"]["registry_sha256"] == next_digest, "stripe_adoption_failed")
         log.update(terminal="PASS")
