@@ -27,7 +27,9 @@ class FencedReleaseTest(unittest.TestCase):
         self.addCleanup(stack.close)
         self.root = Path(stack.enter_context(tempfile.TemporaryDirectory()))
         self.plan = {"session": "TEST-FENCE"}
-        self.journal = {}
+        self.journal = {"assets": {}}
+        stack.enter_context(patch.object(release, "fence_evidence",
+                                         return_value=contextlib.nullcontext(lambda: None)))
         stack.enter_context(patch.object(release.simple, "trusted"))
         self.verify = stack.enter_context(patch("old_test_ingress_check.check", return_value=True))
         self.guard = self.root / "deploy-open"

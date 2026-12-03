@@ -38,7 +38,7 @@ class ImageEvidenceTest(unittest.TestCase):
         stack.enter_context(patch.object(reports.simple, "SESSIONS", root))
         stack.enter_context(patch.object(reports.simple, "trusted"))
         stack.enter_context(patch.object(reports.shutil, "disk_usage", return_value=Mock(free=10*1024**3)))
-        stack.enter_context(patch.object(reports, "database", side_effect=lambda _: self.db))
+        stack.enter_context(patch.object(reports, "database", side_effect=lambda _: dict(self.db) if self.db is not None else None))
         stack.enter_context(patch.object(subprocess, "run", side_effect=self.scan))
         stack.enter_context(timing.session(self.folder))
 
@@ -105,6 +105,86 @@ class ImageEvidenceTest(unittest.TestCase):
             with self.assertRaisesRegex(reports.simple.Hold,"restage_scan_required"):
                 self.run_reports()
         self.assertEqual(self.commands,["scan","sbom"])
+
+    def test_generation_change_before_fence_restages_only_stale_scan(self):
+        import old_test_fenced_release as release
+        self.plan["targets"] = ["api", "admin"]
+        assets = {"api": self.item, "admin": dict(self.item, role="admin", identity="sha256:" + "d"*64)}
+        permit = self.root / "deploy-open"
+        permit.touch(mode=0o600)
+        (self.root / "human-open").touch(mode=0o600)
+        journal = {"assets": assets, "completed": {}, "results": {}}
+        fence = release.WriterFence(self.plan, {"permit_directory": str(self.root)}, journal, Mock(), lambda: None)
+        fence.verify = Mock(return_value=True)
+        def prepare(role):
+            self.item = assets[role]
+            self.run_reports()
+        with patch.object(reports.host, "config", return_value={"admin_gate": self.policy}):
+            for epoch, stale in enumerate(({"api", "admin"}, {"admin"}, {"api"})):
+                with self.subTest(stale=stale):
+                    self.db["updated"] = str(epoch) + "-prepared"
+                    for role in assets:
+                        prepare(role)
+                    self.db["updated"] = str(epoch) + "-at-lock"
+                    for role in assets.keys() - stale:
+                        prepare(role)
+                    before = list(self.commands)
+                    with self.assertRaisesRegex(reports.simple.Hold, "restage_scan_required"):
+                        fence.enter()
+                    self.assertTrue(permit.exists())
+                    self.assertFalse(fence.held.exists())
+                    self.assertNotIn("writer_fence", journal)
+                    self.assertEqual(journal["completed"], {})
+                    self.assertEqual(self.commands, before)
+                    for role in assets:
+                        prepare(role)
+                    self.assertEqual(self.commands, before + ["scan"] * len(stale))
+                    fence.enter()
+                    self.assertFalse(permit.exists())
+                    fence.cancel_if_untouched()
+                    self.assertTrue(permit.exists())
+                    self.assertEqual(self.commands, before + ["scan"] * len(stale))
+
+    def test_expiry_at_rename_and_after_a_live_intent(self):
+        import old_test_fenced_release as release
+        self.plan["targets"] = ["api"]
+        self.run_reports()
+        journal = {"assets": {"api": self.item}, "completed": {}}
+        permit = self.root / "deploy-open"
+        permit.touch(mode=0o600)
+        (self.root / "human-open").touch(mode=0o600)
+        def expire_after_intent(saved):
+            self.db["updated"] = "at-rename"
+        fence = release.WriterFence(self.plan, {"permit_directory": str(self.root)}, journal,
+                                    expire_after_intent, lambda: None)
+        fence.verify = Mock(return_value=True)
+        with patch.object(reports.host, "config", return_value={"admin_gate": self.policy}):
+            with self.assertRaisesRegex(reports.simple.Hold, "restage_scan_required"):
+                fence.enter()
+            self.assertTrue(permit.is_file())
+            self.assertEqual(self.commands, ["scan", "sbom"])
+            self.run_reports()
+            rename = release.os.rename
+            def publish(source, destination):
+                with self.assertRaisesRegex(reports.simple.Hold, "session_lock_busy"):
+                    with reports.simple.runtime_lock(self.root, session_directory=True):
+                        self.fail("concurrent DB update acquired the scanner lock")
+                rename(source, destination)
+            with patch.object(release.os, "rename", side_effect=publish):
+                fence.enter()
+            journal["completed"]["migrate/example"] = "STARTED"
+            self.db["updated"] = "after-migration-intent"
+            with timing.session(self.folder, require_cache=True):
+                with self.assertRaisesRegex(reports.simple.Hold, "restage_scan_required"):
+                    self.run_reports()
+            fence.cancel_if_untouched()
+            self.assertFalse(permit.exists())
+            self.assertEqual(self.commands, ["scan", "sbom", "scan"])
+            self.run_reports()
+            fence.enter()
+            fence.release()
+            self.assertTrue(permit.is_file())
+            self.assertEqual(self.commands, ["scan", "sbom", "scan", "scan"])
 
     def test_db_error_and_policy_coverage(self):
         self.run_reports()

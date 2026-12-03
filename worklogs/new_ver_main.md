@@ -14930,3 +14930,8 @@ OLD proxy can maintain closure across API replacement and resume while preservin
 operator maintenance. The Draft PR covers isolated validation. The independently managed OLD
 PHP Gate candidate has a separate private review diff and measurement. Host enrollment and
 runtime activation require a later decision.
+
+Fixed-head review reproduced a scanner DB generation change after staging and before ingress closure.
+The executor now validates the selected API and Admin cached evidence under one scanner-cache lock
+and rechecks DB freshness immediately before publishing the fence. The isolated regression covers
+either or both roles expiring, loss of freshness at publication, and recovery after a live intent.

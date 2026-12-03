@@ -1,4 +1,5 @@
 """OLD Test static image evidence. Operations still obtain their own fresh runtime receipts."""
+import contextlib
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -112,7 +113,33 @@ def archive(folder, item, work, guard):
     return target
 
 
-def reports(plan, item, policy, guard, *, legacy_sbom=None):
+@contextlib.contextmanager
+def fence_evidence(plan, assets, guard):
+    """Keep the enrolled scanner cache locked through the permit rename."""
+    policy = host.config(plan)["admin_gate"]
+    cache = Path(policy["scanner_cache"])
+    folder = simple.SESSIONS / plan["session"]
+    require("api" in plan["targets"], "writer_fence_api_required")
+    with simple.runtime_lock(cache, session_directory=True) as locked:
+        generation = database(cache)
+        require(generation is not None, "restage_database_update_required")
+        for role in ("api", "admin"):
+            if role in plan["targets"]:
+                decision = json.loads(host.checked_file(folder / (role + "-scan-decision.json"), True))
+                require(decision["result"] == "PASS" and decision["selection"]["database"] == generation,
+                        "restage_scan_required")
+                scan, _ = reports(plan, assets[role], policy, guard, cache_check=locked)
+                require(scan == decision["scan"], "staged_scan_binding_changed")
+
+        def check():
+            guard()
+            locked()
+            require(database(cache) == generation, "restage_scan_required")
+
+        yield check
+
+
+def reports(plan, item, policy, guard, *, legacy_sbom=None, cache_check=None):
     root = simple.SESSIONS / "security"
     folder = simple.SESSIONS / plan["session"]
     cache = Path(policy["scanner_cache"])
@@ -120,7 +147,7 @@ def reports(plan, item, policy, guard, *, legacy_sbom=None):
     scanner = policy["scanner"]
     require(re.fullmatch(r"aquasec/trivy:[\w.-]+@sha256:[a-f0-9]{64}", scanner), "unregistered_admin_scanner")
     common = dict(image=item["identity"], source=item["source"], recipe=item["recipe"], scanner=scanner)
-    allow_work = not timing.cached_only.get()
+    allow_work = cache_check is None and not timing.cached_only.get()
     docker = ["/usr/bin/docker", "run", "--rm", "--pull=never", "--cap-drop=ALL",
               "--security-opt=no-new-privileges", "--cpus=1", "--memory=1g"]
     def failure(reason, db=None, *, status=None, output=None, kind="scan"):
@@ -134,7 +161,9 @@ def reports(plan, item, policy, guard, *, legacy_sbom=None):
                        evidence)
         raise simple.Hold(reason)
 
-    with simple.runtime_lock(cache, session_directory=True) as check, tempfile.TemporaryDirectory(dir=root) as temp:
+    lock = (simple.runtime_lock(cache, session_directory=True) if cache_check is None
+            else contextlib.nullcontext(cache_check))
+    with lock as check, tempfile.TemporaryDirectory(dir=root) as temp:
         work = Path(temp)
         def checked():
             guard()
