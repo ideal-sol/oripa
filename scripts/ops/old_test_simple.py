@@ -1036,11 +1036,15 @@ def deploy(plan, targets, approval, journal, save, site, lock_check, now=time.ti
             from old_test_fenced_release import select
             fence = select(plan, journal, save, guard)
 
-        def enter_fence():
+        def enter_fence(needed=True):
             nonlocal fence_active
-            if fence:
+            if fence and needed:
                 fence.enter()
                 fence_active = "release_started_ns" not in journal["writer_fence"]
+            elif prepare_evidence and {"api", "admin"}.intersection(roles):
+                from old_test_image_reports import prepared_image_evidence
+                with prepared_image_evidence(plan, acquired, guard) as check_security:
+                    check_security()
 
         def secure(role, operation, subject):
             nonlocal security_role, security_details, valid_until
@@ -1068,8 +1072,10 @@ def deploy(plan, targets, approval, journal, save, site, lock_check, now=time.ti
                         completed["migrate/" + applied] = "PASS"
                 return remaining
             remaining = pending()
-            if remaining or "writer_fence" in journal or (fence and preflight["identities"]["api"] != acquired["api"]["identity"]):
-                enter_fence()
+            needs_fence = (remaining or "writer_fence" in journal or
+                           (fence and preflight["identities"]["api"] != acquired["api"]["identity"]))
+            enter_fence(needs_fence)
+            if needs_fence:
                 require(pending() == remaining, "ledger_changed_at_fence")
             if remaining:
                 for writer in migration["writers"]:

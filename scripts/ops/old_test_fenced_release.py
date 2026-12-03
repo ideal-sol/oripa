@@ -6,7 +6,7 @@ from pathlib import Path
 import time
 
 import old_test_host as host
-from old_test_image_reports import fence_evidence
+from old_test_image_reports import prepared_image_evidence
 import old_test_simple as simple
 from old_test_simple_source import require
 
@@ -62,7 +62,7 @@ class WriterFence:
             self.check("before")
             info = self.permit.stat()
             identity = [info.st_dev, info.st_ino]
-            with fence_evidence(self.plan, self.journal["assets"], self.guard) as check_security:
+            with prepared_image_evidence(self.plan, self.journal["assets"], self.guard) as check_security:
                 if state is None:
                     state = {"plan": self.binding, "permit": identity, "start_ns": time.time_ns()}
                     self.journal["writer_fence"] = state

@@ -28,7 +28,7 @@ class FencedReleaseTest(unittest.TestCase):
         self.root = Path(stack.enter_context(tempfile.TemporaryDirectory()))
         self.plan = {"session": "TEST-FENCE"}
         self.journal = {"assets": {}}
-        stack.enter_context(patch.object(release, "fence_evidence",
+        stack.enter_context(patch.object(release, "prepared_image_evidence",
                                          return_value=contextlib.nullcontext(lambda: None)))
         stack.enter_context(patch.object(release.simple, "trusted"))
         self.verify = stack.enter_context(patch("old_test_ingress_check.check", return_value=True))

@@ -567,7 +567,7 @@ class SimpleDeploymentTest(unittest.TestCase):
                 self.assertNotIn(("github-read", True), operations)
 
     def test_preparation_and_fence_surround_only_live_effects(self):
-        for denial in ("admin", "api", None):
+        for denial in ("admin", "api", "stale-online", None):
             with self.subTest(denial=denial), tempfile.TemporaryDirectory() as temp:
                 f = Fixture(["api", "admin"], migrations=[FILE])
                 f.items.clear()
@@ -599,13 +599,15 @@ class SimpleDeploymentTest(unittest.TestCase):
                 import sys
                 with mock.patch.object(sys, "path", [str(Path(deploy.__file__).parent), *sys.path]), \
                         mock.patch.object(deploy, "BINDINGS", bindings), mock.patch(
-                        "old_test_fenced_release.select", return_value=fence):
+                        "old_test_fenced_release.select", return_value=None if denial == "stale-online" else fence), mock.patch(
+                        "old_test_image_reports.prepared_image_evidence", side_effect=deploy.Hold("restage_scan_required")):
                     def run():
                         deploy.deploy(f.plan, f.targets, f.approval, f.journal, lambda _: None,
                                       site, lambda: None, lambda: f.clock, f.sleeps.append,
                                       enter_runtime=lambda: (lambda: None))
                     if denial:
-                        with self.assertRaisesRegex(deploy.Hold, "fixable_high_critical"):
+                        reason = "restage_scan_required" if denial == "stale-online" else "fixable_high_critical"
+                        with self.assertRaisesRegex(deploy.Hold, reason):
                             run()
                         self.assertNotIn("fence", operations)
                         self.assertFalse(f.ledger)

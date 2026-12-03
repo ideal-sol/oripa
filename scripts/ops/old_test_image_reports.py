@@ -114,17 +114,17 @@ def archive(folder, item, work, guard):
 
 
 @contextlib.contextmanager
-def fence_evidence(plan, assets, guard):
-    """Keep the enrolled scanner cache locked through the permit rename."""
+def prepared_image_evidence(plan, assets, guard):
+    """Validate prepared reports while holding the scanner lock across the caller's boundary."""
     policy = host.config(plan)["admin_gate"]
     cache = Path(policy["scanner_cache"])
     folder = simple.SESSIONS / plan["session"]
-    require("api" in plan["targets"], "writer_fence_api_required")
+    roles = {simple.asset_role(target) for target in plan["targets"]}
     with simple.runtime_lock(cache, session_directory=True) as locked:
         generation = database(cache)
         require(generation is not None, "restage_database_update_required")
         for role in ("api", "admin"):
-            if role in plan["targets"]:
+            if role in roles:
                 decision = json.loads(host.checked_file(folder / (role + "-scan-decision.json"), True))
                 require(decision["result"] == "PASS" and decision["selection"]["database"] == generation,
                         "restage_scan_required")
