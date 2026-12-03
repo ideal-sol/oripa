@@ -14920,3 +14920,13 @@ After the Platform Authority merge, bind its real protected-main merge SHA in St
 | STRIPE-LINK-ON-20261203/verified-runtime.json | SHA-256 `369803bb9cf76dee357ec1c573f2febca8776a298aa69af33399cf1f4f640a8b` |
 
 The security fixes carried in the approved runtime are Debian PAM 1.5.2-6+deb12u3. Debian linux-libc-dev 6.1.192-3, libzstd1 1.5.4+dfsg2-5+deb12u1, zlib1g 1:1.2.13.dfsg-1+deb12u1. Admin Alpine busybox, busybox-binsh, ssl_client 1.37.0-r32 and libcrypto3, libssl3 3.5.10-r0.
+
+## OLDTEST-SECURITY-SIMPLIFICATION-20261203 — OLD Test security preparation and ingress
+
+R3, Strict Change, deferred activation. Base `741d2b750e47bfec8f183d386d5efce90c0b23d1`.
+Prepare and verify both selected images before the writer fence. Bind scan reuse to scanner,
+DB generation, image and recipe. Keep findings and stage timings in protected evidence. The
+OLD proxy can maintain closure across API replacement and resume while preserving independent
+operator maintenance. The Draft PR covers isolated validation. The independently managed OLD
+PHP Gate candidate has a separate private review diff and measurement. Host enrollment and
+runtime activation require a later decision.

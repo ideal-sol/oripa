@@ -5,12 +5,11 @@ import base64
 import json
 import os
 import re
-import shutil
 import subprocess
-import tempfile
 import time
 from pathlib import Path
 
+import old_test_timing as timing
 import old_test_host as host
 import old_test_simple as simple
 from old_test_simple_source import PLATFORM, require
@@ -143,105 +142,8 @@ def measure_image(item, policy, guard):
 
 
 def reports(plan, item, policy, guard):
-    identity = item["identity"]
-    retained = policy.get("retained", {}).get(identity)
-    if retained:
-        values = []
-        for name in ("scan", "sbom"):
-            ref = retained[name]
-            raw = host.checked_file(Path(ref["path"]), True)
-            require(hashlib.sha256(raw).hexdigest() == ref["sha256"], "admin_retained_report_changed")
-            values.append(json.loads(raw))
-        validate_reports(*values, identity, item["source"])
-        return [retained[n] for n in ("scan", "sbom")]
-    root = simple.SESSIONS / "security"
-    simple.trusted(root, directory=True, private=True)
-    cache_key = simple.digest([identity, item["recipe"], policy["scanner"], policy["node"], policy["next"]])[
-        7:
-    ]
-    report_dir = root / (item["role"] + "-" + cache_key)
-    if not report_dir.exists():
-        require(shutil.disk_usage(root).free > 4 * 1024**3, "admin_scan_needs_4gib_space")
-        scanner = policy["scanner"]
-        require(
-            re.fullmatch(r"aquasec/trivy:[a-zA-Z0-9.-]+@sha256:[a-f0-9]{64}", scanner),
-            "unregistered_admin_scanner",
-        )
-        with tempfile.TemporaryDirectory(dir=root) as temp:
-            work = Path(temp)
-            output = work / "reports"
-            output.mkdir(mode=0o700)
-            image_tar = work / "image.tar"
-            guard()
-            host.run(["/usr/bin/docker", "image", "save", "-o", str(image_tar), identity], timeout=300)
-            # Dedicated scanner cache. No Docker socket, application network or application filesystem.
-            cache = Path(policy["scanner_cache"])
-            simple.trusted(cache, directory=True, private=True)
-            args = [
-                "/usr/bin/docker",
-                "run",
-                "--rm",
-                "--pull=never",
-                "--cap-drop=ALL",
-                "--security-opt=no-new-privileges",
-                "--cpus=1",
-                "--memory=1g",
-                "-v",
-                str(image_tar) + ":/image.tar:ro",
-                "-v",
-                str(output) + ":/reports",
-                "-v",
-                str(cache) + ":/root/.cache",
-                scanner,
-                "image",
-                "--skip-version-check",
-            ]
-            guard()
-            host.run(
-                args
-                + [
-                    "--scanners",
-                    "vuln",
-                    "--severity",
-                    "CRITICAL,HIGH",
-                    "--ignore-unfixed",
-                    "--exit-code",
-                    "1",
-                    "--format",
-                    "json",
-                    "--output",
-                    "/reports/scan.json",
-                    "--input",
-                    "/image.tar",
-                ],
-                timeout=600,
-            )
-            guard()
-            host.run(
-                args + ["--format", "cyclonedx", "--output", "/reports/sbom.json", "--input", "/image.tar"],
-                timeout=300,
-            )
-            validate_reports(
-                *(json.loads((output / n).read_bytes()) for n in ("scan.json", "sbom.json")),
-                identity,
-                item["source"],
-            )
-            for path in output.iterdir():
-                os.chmod(path, 0o600)
-            if not report_dir.exists():
-                os.rename(output, report_dir)
-    validate_reports(
-        *(json.loads(host.checked_file(report_dir / n, True)) for n in ("scan.json", "sbom.json")),
-        identity,
-        item["source"],
-    )
-    return [
-        {
-            "path": str(report_dir / n),
-            "sha256": hashlib.sha256(host.checked_file(report_dir / n, True)).hexdigest(),
-        }
-        for n in ("scan.json", "sbom.json")
-    ]
+    from old_test_image_reports import reports as current_reports
+    return current_reports(plan, item, policy, guard)
 
 
 def verify(plan, target, scope, guard):
@@ -285,7 +187,8 @@ def verify(plan, target, scope, guard):
         "admin_recipe_baseline_changed",
     )
     reports(plan, item, policy, guard)
-    measure_image(item, policy, guard)
+    with timing.measure("isolated-probe", "admin"):
+        measure_image(item, policy, guard)
     host.approved(plan, guard)
     now = time.time()
     return dict(

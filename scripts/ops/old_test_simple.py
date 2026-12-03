@@ -19,8 +19,10 @@ import time
 import traceback
 
 if __package__:
+    from . import old_test_timing as timing
     from .old_test_simple_source import Hold, PLATFORM, SHA, SITE, ROOT, merged_source, require, validate_download
 else:
+    import old_test_timing as timing
     from old_test_simple_source import Hold, PLATFORM, SHA, SITE, ROOT, merged_source, require, validate_download
 
 
@@ -228,7 +230,8 @@ def runtime_lock(path=LOCK, *, session_directory=False):
             trusted(path, directory=session_directory, private=session_directory)
             require(os.path.samestat(os.fstat(fd), path.lstat()), "deployment_lock_replaced")
         check()
-        yield check
+        with timing.measure("runtime-lock") if path == LOCK else contextlib.nullcontext():
+            yield check
     finally:
         os.close(fd)
 
@@ -245,10 +248,21 @@ def installed_entry():
     trusted(BINDINGS, private=True)
 
 
-def canonical_idle():
+def canonical_idle(session=None):
     entry = Path("/etc/oripa-old-safe-deploy/entry.json")
     trusted(entry)
     require(json.loads(entry.read_bytes())["execution"] == "disabled", "canonical_entry_active")
+
+    if session is not None:
+        trusted(BINDINGS, private=True)
+        spec = json.loads(BINDINGS.read_bytes()).get("site", {}).get("database", {}).get("writer_fence")
+        if spec:
+            root = Path(spec["permit_directory"])
+            for path in (*root.parents, root):
+                trusted(path, directory=True)
+            markers = list(root.glob("held-*"))
+            require(all(path.name == "held-" + session for path in markers)
+                    and (markers or (root / "deploy-open").is_file()), "another_writer_fence_active")
 
 
 def persist(path, data):
@@ -270,6 +284,7 @@ def persist(path, data):
         Path(name).unlink(missing_ok=True)
 
 
+@timing.measure("php-receipt")
 def php_measurement(plan, scope, material, directory, guard, authorize_request):
     """Project one authorized effect into the native verification-only Gate ABI."""
     def pinned(ref):
@@ -327,7 +342,12 @@ def php_measurement(plan, scope, material, directory, guard, authorize_request):
                 "gate_request_not_authorized")
         gate = gate_module["Gate"](grant["path"])
         guard()
-        receipt = gate.verify(req["path"])
+        try:
+            receipt = gate.verify(req["path"])
+        finally:
+            for start, end, elapsed in getattr(getattr(gate, "probe", None), "timings", ()):
+                timing.record(dict(operation="isolated-probe", detail="php", start_ns=start,
+                                   end_ns=end, duration_ns=elapsed))
         gate.validate_receipt(req["path"], receipt)
         require(receipt["runtime"][role]["image_id"] == scope["identity"] and
                 receipt["runtime_authorized"] is False and receipt["operation"] == native_op,
@@ -532,6 +552,7 @@ class Site:
                 {"api": "Oripa V2 API", "admin": "Oripa V2 Admin"}[role], "image_role_mismatch")
         return metadata["image_id"]
 
+    @timing.measure("artifact-admission")
     def admit_download(self, role, identifier):
         """Inspect a formally fetched ZIP, then load only the selected image."""
         require(type(identifier) is int and identifier > 0, "artifact_id_invalid")
@@ -563,17 +584,18 @@ class Site:
                                                 source_sha=src["sha"], artifact_kind="old-test", architecture="amd64")
             # Only the approved bytes actually used by this run are acceptable.
             # For historical overrides the formal provenance supplies their hash.
-            recipe = folder / (role + ".Dockerfile")
-            trusted(recipe, private=True)
-            raw = recipe.read_bytes()
-            override = provenance.get("build_recipe") if role == "api" else None
-            if override:
-                require(hashlib.sha256(raw).hexdigest() == override["recipe_sha256"], "build_recipe_mismatch")
-            else:
-                path = "infra/docker/backend/Dockerfile" if role == "api" else "apps/admin/Dockerfile"
-                content = get(f"/repos/{PLATFORM}/contents/{path}?ref={src['sha']}")
-                require(content["encoding"] == "base64" and base64.b64decode(content["content"]) == raw,
-                        "build_recipe_mismatch")
+            with timing.measure("recipe-check", role):
+                recipe = folder / (role + ".Dockerfile")
+                trusted(recipe, private=True)
+                raw = recipe.read_bytes()
+                override = provenance.get("build_recipe") if role == "api" else None
+                if override:
+                    require(hashlib.sha256(raw).hexdigest() == override["recipe_sha256"], "build_recipe_mismatch")
+                else:
+                    path = "infra/docker/backend/Dockerfile" if role == "api" else "apps/admin/Dockerfile"
+                    content = get(f"/repos/{PLATFORM}/contents/{path}?ref={src['sha']}")
+                    require(content["encoding"] == "base64" and base64.b64decode(content["content"]) == raw,
+                            "build_recipe_mismatch")
             control = provenance["control_sha"]
             require(SHA.fullmatch(control) and run["head_sha"] == control, "control_mismatch")
             paths = [WORKFLOW, "scripts/ops/preview_image_artifact.py", "scripts/ops/old_test_source_authority.py"]
@@ -805,6 +827,8 @@ def deploy(plan, targets, approval, journal, save, site, lock_check, now=time.ti
     security_role, security_details, valid_until = "", {}, 0
     measuring = False
     runtime_check = None
+    fence = None
+    fence_active = False
 
     def guard():
         lock_check()
@@ -820,6 +844,8 @@ def deploy(plan, targets, approval, journal, save, site, lock_check, now=time.ti
             require(now() - max(started, journal["progress_at"]) < IDLE_LIMIT, "session_idle_resume_required")
         else:
             require(approval["issued"] <= now() < approval["expires"], "session_expired")
+        if fence_active:
+            fence.owned()
         if security_role and not measuring and now() >= valid_until:
             measure()
 
@@ -851,6 +877,9 @@ def deploy(plan, targets, approval, journal, save, site, lock_check, now=time.ti
 
     def call(op, target="", data=None):
         guard()
+        if op in ("find-asset", "switch", "health", "verify-retained"):
+            with timing.measure(op, target):
+                return site.call(op, target, data)
         return site.call(op, target, data)
 
     def wait_health(target):
@@ -962,6 +991,8 @@ def deploy(plan, targets, approval, journal, save, site, lock_check, now=time.ti
                 step = "prepare-evidence"
                 call(step, role, item)
             acquired[role] = item
+        runtime_intent = bool(journal.get("writer_fence")) or any(not key.startswith("prepare-build/") for key in completed)
+        require(not (missing and (timing.cached_only.get() or runtime_intent)), "staged_asset_missing")
         if missing:
             # Combine missing API/Admin into one formal AMD64 workflow dispatch.
             for group in ([r for r in ("api", "admin") if r in missing],
@@ -989,6 +1020,16 @@ def deploy(plan, targets, approval, journal, save, site, lock_check, now=time.ti
                 require(call("verify-retained", role, acquired[role]) == acquired[role],
                         "verified_asset_changed_before_switch")
 
+        if enter_runtime is not None and isinstance(site, Site) and (plan["migration"]["files"] or prepare_evidence):
+            from old_test_fenced_release import select
+            fence = select(plan, journal, save, guard)
+
+        def enter_fence():
+            nonlocal fence_active
+            if fence:
+                fence.enter()
+                fence_active = "release_started_ns" not in journal["writer_fence"]
+
         def secure(role, operation, subject):
             nonlocal security_role, security_details, valid_until
             security_role, valid_until = role, 0
@@ -1015,6 +1056,9 @@ def deploy(plan, targets, approval, journal, save, site, lock_check, now=time.ti
                         completed["migrate/" + applied] = "PASS"
                 return remaining
             remaining = pending()
+            if remaining or "writer_fence" in journal or (fence and preflight["identities"]["api"] != acquired["api"]["identity"]):
+                enter_fence()
+                require(pending() == remaining, "ledger_changed_at_fence")
             if remaining:
                 for writer in migration["writers"]:
                     secure("api", "drain", writer)
@@ -1027,6 +1071,8 @@ def deploy(plan, targets, approval, journal, save, site, lock_check, now=time.ti
                 effect("migrate", name, acquired["api"]["identity"])
                 require(name not in pending(), "migration_outcome_unknown")
             require(not pending(), "migration_incomplete")
+        if not migration["files"]:
+            enter_fence()
         for target in affected:
             role = asset_role(target)
             if results.get(target) == "PASS":
@@ -1037,6 +1083,8 @@ def deploy(plan, targets, approval, journal, save, site, lock_check, now=time.ti
                 continue
             step = "security"
             secure(role, "switch", target)
+            if fence_active and target == "api":
+                fence.check("pre-switch")
             effect("switch", target, acquired[role]["identity"])
             for writer in migration["writers"]:
                 resume_after = writer if writer in affected else "api"
@@ -1059,6 +1107,9 @@ def deploy(plan, targets, approval, journal, save, site, lock_check, now=time.ti
         if plan["workers"]:
             step, target = "worker-states", ""
             require(call("worker-states") == plan["workers"], "retained_worker_changed")
+        if fence and "writer_fence" in journal:
+            fence_active = False
+            fence.release()
         scheduled = [w for w in PIN_ACCEPTANCE if delegated and "api" in targets and w in affected]
         if scheduled and leave_runtime is not None:
             # Keep the session lock. F2B must acquire its own lock to produce
@@ -1090,6 +1141,15 @@ def deploy(plan, targets, approval, journal, save, site, lock_check, now=time.ti
             journal["terminal"] = "Technical PASS"
         save(journal)
     except Exception as exc:
+        if fence and runtime_check and "writer_fence" in journal:
+            # On failure before a live effect, release only our own marker after
+            # rechecking the baseline. Ambiguity leaves the durable fence closed.
+            fence_active = False
+            security_role = ""
+            try:
+                fence.cancel_if_untouched()
+            except (OSError, ValueError, KeyError, subprocess.SubprocessError):
+                journal["fence_recovery"] = "reconcile_same_session"
         if (target in affected or target in plan["workers"]) and results.get(target) != "PASS":
             results[target] = "FAIL"
         frames = traceback.extract_tb(exc.__traceback__)
@@ -1146,7 +1206,8 @@ def main(argv=None):
         from old_test_stripe_env import entry
         require(not any((args.platform_source, args.storefront_source, args.contract, args.migration)),
                 "stripe_scope_is_enrolled")
-        return entry(args, folder, args.targets[0])
+        with timing.session(folder):
+            return entry(args, folder, args.targets[0])
     if utc:
         # The installed CLI runs standalone with the protected scripts directory on sys.path.
         import old_test_host as host
@@ -1166,7 +1227,8 @@ def main(argv=None):
                     raise
             operator_check()
             locked = runtime.enter_context(runtime_lock())
-            canonical_idle()
+            runtime.enter_context(timing.session(folder, require_cache=True))
+            canonical_idle(args.session)
             if not args.prepare and "api" in targets and any(plan["workers"].get(w)=="active"
                     for w in ("f2b-worker","f2b-purge")):
                 if __package__:
@@ -1242,8 +1304,9 @@ def main(argv=None):
             approval = read("go.json")
         canonical_idle()
         try:
-            deploy(plan, targets, approval, journal, lambda data: persist(path, data),
-                   Site(plan), check, enter_runtime=enter_runtime, leave_runtime=runtime.close)
+            with timing.session(folder), runtime:
+                deploy(plan, targets, approval, journal, lambda data: persist(path, data),
+                       Site(plan), check, enter_runtime=enter_runtime, leave_runtime=runtime.close)
         except (Hold, FileNotFoundError) as exc:
             revoked = (str(exc) in ("ordinary_policy_changed", "ordinary_policy_denied") or
                        isinstance(exc, FileNotFoundError) and exc.filename == str(ORDINARY_POLICY))

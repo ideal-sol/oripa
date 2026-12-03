@@ -242,7 +242,7 @@ def entry(args, folder, operation="stripe-test-env"):
 
     with simple.runtime_lock(folder, session_directory=True), simple.runtime_lock(simple.SESSIONS, session_directory=True), \
             simple.runtime_lock() as lock, simple.runtime_lock(canonical.F2B_LOCK) as f2b:
-        simple.canonical_idle()
+        simple.canonical_idle(args.session)
         raw = host.checked_file(simple.BINDINGS, True)
         reg = json.loads(raw)
         site = reg["site"]

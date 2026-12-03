@@ -566,6 +566,58 @@ class SimpleDeploymentTest(unittest.TestCase):
                 self.assertIn(("prepare-build", False), operations)
                 self.assertNotIn(("github-read", True), operations)
 
+    def test_preparation_and_fence_surround_only_live_effects(self):
+        for denial in ("admin", "api", None):
+            with self.subTest(denial=denial), tempfile.TemporaryDirectory() as temp:
+                f = Fixture(["api", "admin"], migrations=[FILE])
+                f.items.clear()
+                operations = []
+                folder = Path(temp)
+                bindings = folder / "bindings.json"
+                bindings.write_text('{"operations":{"prepare-evidence":{}}}')
+                fence = mock.Mock()
+
+                def close():
+                    operations.append("fence")
+                    f.journal["writer_fence"] = {}
+
+                def open_fence():
+                    operations.append("open")
+
+                def invoke(op, target="", data=None):
+                    operations.append(op + "/" + target)
+                    if op == "prepare-evidence":
+                        if target == denial:
+                            raise deploy.Hold("fixable_high_critical_findings")
+                        return
+                    return f.call(op, target, data)
+
+                fence.enter.side_effect = close
+                fence.release.side_effect = open_fence
+                site = deploy.Site(f.plan)
+                site.call = invoke
+                import sys
+                with mock.patch.object(sys, "path", [str(Path(deploy.__file__).parent), *sys.path]), \
+                        mock.patch.object(deploy, "BINDINGS", bindings), mock.patch(
+                        "old_test_fenced_release.select", return_value=fence):
+                    def run():
+                        deploy.deploy(f.plan, f.targets, f.approval, f.journal, lambda _: None,
+                                      site, lambda: None, lambda: f.clock, f.sleeps.append,
+                                      enter_runtime=lambda: (lambda: None))
+                    if denial:
+                        with self.assertRaisesRegex(deploy.Hold, "fixable_high_critical"):
+                            run()
+                        self.assertNotIn("fence", operations)
+                        self.assertFalse(f.ledger)
+                        self.assertEqual(f.live, f.plan["previous"])
+                    else:
+                        run()
+                        for role in ("api", "admin"):
+                            self.assertLess(operations.index("prepare-evidence/" + role), operations.index("fence"))
+                        self.assertLess(operations.index("fence"), operations.index("migrate/" + FILE))
+                        self.assertLess(operations.index("health/api"), operations.index("open"))
+                        self.assertLess(operations.index("worker-states/"), operations.index("open"))
+
     def test_ledger_and_ambiguous_failure(self):
         f = Fixture(["api"], migrations=[FILE])
         f.timeout = True
