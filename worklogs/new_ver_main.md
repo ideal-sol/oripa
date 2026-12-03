@@ -14891,3 +14891,5 @@ The Node 22.23.5 Alpine 3.24 registry tags still reference the current base dige
 
 R3 / Strict Change / Application Runtime Activation deferred. Base `5a0d742a92e5da1bcf43c6722af82092fc9ef81a`.
 Ordinary feature deployment preserves ENV, and the previous Stripe exception only admits its original phases. Add a session-scoped application-setting selection to the same protected deployment path. Reuse accepted images, the native Gate, worker and monitor reconciliation and registry/adoption publication. The runbook covers additions, changes, restoration and interrupted sessions. The Draft PR records isolated validation and fixed-head review. Host installation and live activation require a later decision.
+
+Pre-merge review reproduced a file-only HOLD with an unset Compose passthrough and a service reading the same ENV file. Preview both Compose models using the proposed bytes before publication and reject a changed pre-switch digest. The original file and switch gate retain their enrolled baseline.

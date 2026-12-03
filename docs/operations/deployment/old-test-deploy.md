@@ -144,6 +144,12 @@ oldtest-deploy api-env --session SESSION
 ```
 
 The projection checks the whole Compose model and effective image environment.
+Prepare and pre-switch verification also render the existing Compose files with
+the proposed ENV bytes at their original path in a private mount namespace.
+If this changes the exact pre-switch Compose digest, the session stops with
+`api_env_write_changes_base_compose` before publishing the protected file.
+This includes an unset service passthrough or direct service `env_file` whose
+resolved model changes. An unavailable preview also stops the operation.
 The switch uses the admitted image and enrolled PHP evidence with a fresh
 operation-bound receipt. It edits only the approved ENV assignments, recreates
 the API privately, restores egress, reconciles the existing pins, checks API

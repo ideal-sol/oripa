@@ -234,7 +234,12 @@ def entry(args, folder, operation="stripe-test-env"):
     app = operation == "api-env"
     if app:
         import old_test_api_env as settings_env
-    projection = settings_env.project if app else project
+
+    def projected(api, phase, baseline):
+        if app:
+            return settings_env.project(api, phase, folder, prewrite=baseline)[2]
+        return project(api, phase, folder)[2]
+
     with simple.runtime_lock(folder, session_directory=True), simple.runtime_lock(simple.SESSIONS, session_directory=True), \
             simple.runtime_lock() as lock, simple.runtime_lock(canonical.F2B_LOCK) as f2b:
         simple.canonical_idle()
@@ -266,7 +271,7 @@ def entry(args, folder, operation="stripe-test-env"):
             else:
                 extra = {}
                 simple.persist(folder / "stripe.compose.json", override(phase))
-            _, _, after = projection(api, phase, folder)
+            after = projected(api, phase, {"compose": compose, **extra})
             plan = dict(environment="old-test", operation=operation, session=args.session, phase=phase,
                         site_policy=fingerprint(raw), release=simple.digest(release), sources=release["sources"],
                         contract=release["contract"], artifact=asset["artifact_id"], image=asset["identity"],
@@ -318,7 +323,7 @@ def entry(args, folder, operation="stripe-test-env"):
             previous = api["Id"] == plan["old_id"] and host.stable_container(api) == plan["before"]
             if previous:
                 require(host.compose_binding(api, site["containers"]["api"]) == plan["compose"]
-                        and projection(api, phase, folder)[2] == plan["after"], "stripe_baseline_changed")
+                        and projected(api, phase, plan) == plan["after"], "stripe_baseline_changed")
                 check_pins(site, api, source)
                 names = [name for name in (*simple.PIN_ACCEPTANCE, "d4", "univapay-receipts",
                                            "prize-exchange", "scheduled-publish")

@@ -76,6 +76,53 @@ class ApplicationSettingsTests(unittest.TestCase):
                 with self.assertRaisesRegex(settings.simple.Hold, "scope_changed"):
                     settings.project(current, selection, folder)
 
+    def test_changed_base_digest_stops_before_overlay_or_write(self):
+        original = b"FEATURE_OTHER=keep\n"
+        selection = change(None, "true")
+        with tempfile.TemporaryDirectory() as tmp, ExitStack() as mocks:
+            folder = Path(tmp)
+            path = folder / "fixture.env"
+            path.write_bytes(original)
+            current = {"Config": {"Labels": {"com.docker.compose.project.environment_file": str(path)}}}
+            mocks.enter_context(patch.object(settings.canonical, "compose", return_value=([], {})))
+            mocks.enter_context(patch.object(settings.canonical, "decoded", return_value={}))
+            mocks.enter_context(patch.object(settings.host, "checked_file", side_effect=lambda p, *a: p.read_bytes()))
+            preview = mocks.enter_context(patch.object(settings, "preview_config", return_value=b"changed"))
+            desired = settings.edited(original, selection)
+            plan = {"env_after": settings.fingerprint(desired), "compose": settings.fingerprint(b"original")}
+            with self.assertRaisesRegex(settings.simple.Hold, "api_env_write_changes_base_compose"):
+                settings.project(current, selection, folder, prewrite=plan)
+            preview.assert_called_once_with([], {}, path, desired)
+            self.assertEqual(path.read_bytes(), original)
+
+    @unittest.skipUnless(os.environ.get("OLD_TEST_ISOLATED_IMAGE"), "requires a local admitted API fixture image")
+    def test_unset_existing_compose_input_is_refused_before_publication(self):
+        with tempfile.TemporaryDirectory() as tmp, ExitStack() as checks:
+            folder = Path(tmp)
+            env_file = folder / "fixture.env"
+            original = b"FEATURE_OTHER=keep\n"
+            env_file.write_bytes(original)
+            base = folder / "base.json"
+            api = {"Config": {"Env": [], "Labels": {"com.docker.compose.project": "env-preview-fixture",
+                   "com.docker.compose.project.config_files": str(base),
+                   "com.docker.compose.project.environment_file": str(env_file)}}}
+            checks.enter_context(patch.object(settings.host, "checked_file", side_effect=lambda p, *args: p.read_bytes()))
+            publication = checks.enter_context(patch.object(settings, "replace_private"))
+            changes = change(None, "true")
+            new = settings.edited(original, changes)
+            for fields in ({"environment": [LINK]}, {"env_file": [str(env_file)]}):
+                with self.subTest(fields=fields):
+                    base.write_text(json.dumps({"services": {"test-api": {"image": "fixture", **fields}}}))
+                    command, env = settings.canonical.compose(api)
+                    before = settings.canonical.run(command + ["config", "--format", "json"], environment=env)
+                    binding = {"compose": settings.fingerprint(before), "env_after": settings.fingerprint(new)}
+                    with self.assertRaisesRegex(settings.simple.Hold, "api_env_write_changes_base_compose"):
+                        settings.project(api, changes, folder, prewrite=binding)
+                    self.assertEqual(env_file.read_bytes(), original)
+                    self.assertEqual(settings.canonical.run(command + ["config", "--format", "json"], environment=env),
+                                     before)
+                    publication.assert_not_called()
+
     @unittest.skipUnless(os.environ.get("OLD_TEST_ISOLATED_IMAGE"), "requires a local admitted API fixture image")
     def test_isolated_compose_and_laravel_round_trip(self):
         image = os.environ["OLD_TEST_ISOLATED_IMAGE"]
@@ -117,12 +164,17 @@ class ApplicationSettingsTests(unittest.TestCase):
                 session = folder / ("FIXTURE-" + str(index + 1))
                 session.mkdir()
                 (session / settings.OVERLAY).write_bytes(settings.overlay(settings.layers(prior)[2], selection))
-                command, env, bound = settings.project(prior, selection, session)
                 raw = env_file.read_bytes()
                 new = settings.edited(raw, selection)
+                base_cmd, base_env = settings.canonical.compose(prior)
+                config = base_cmd + ["config", "--format", "json"]
+                baseline = settings.canonical.run(config, environment=base_env)
                 plan = {"env_before": settings.fingerprint(raw), "env_after": settings.fingerprint(new),
-                        "phase": selection}
+                        "phase": selection, "compose": settings.fingerprint(baseline)}
+                command, env, bound = settings.project(prior, selection, session, prewrite=plan)
                 settings.publish(prior, plan, lambda: None)
+                self.assertEqual(settings.canonical.run(config, environment=base_env), baseline)
+                self.assertEqual(settings.project(prior, selection, session, prewrite=plan)[2], bound)
                 settings.publish(prior, plan, lambda: None)  # Interrupted after file publication.
                 docker(command + ["up", "-d", "--no-build", "--no-deps", "--pull", "never", "test-api"], env)
                 current = live()

@@ -3,6 +3,8 @@ import copy
 import json
 from pathlib import Path
 import re
+import subprocess
+import tempfile
 
 import old_test_deploy as canonical
 import old_test_host as host
@@ -162,9 +164,48 @@ def publish(api, plan, guard):
         replace_private(path, raw, new, guard)
 
 
-def project(current, changes, folder):
+def preview_config(command, environment, path, contents):
+    # Compose can open the same absolute file through --env-file, service
+    # env_file or included files. Preserve its path and interpolation precedence.
+    # The scratch directory on the host stays empty, including on interruption.
+    # Keep application ENV out of the mount utilities. Only Compose receives
+    # its exact original process environment, including absent and empty keys.
+    script = """\
+import json, os, shutil, subprocess, sys
+scratch, target, *command = sys.argv[1:]
+subprocess.run(["/usr/bin/mount", "-n", "-t", "tmpfs", "-o", "mode=0700,nodev,nosuid,noexec",
+                "tmpfs", scratch], check=True)
+os.umask(0o077)
+environment = json.loads(sys.stdin.buffer.readline())
+with open(scratch + "/env", "xb") as stream:
+    shutil.copyfileobj(sys.stdin.buffer, stream)
+subprocess.run(["/usr/bin/mount", "-n", "--bind", scratch + "/env", target], check=True)
+os.execvpe(command[0], command, environment)
+"""
+    with tempfile.TemporaryDirectory() as scratch:
+        args = ["/usr/bin/unshare", "--mount", "--propagation", "private", "--", "/usr/bin/python3",
+                "-I", "-S", "-B", "-c", script, scratch, str(path), *command, "config", "--format", "json"]
+        try:
+            result = subprocess.run(args, env={"PATH": "/usr/bin:/bin"}, capture_output=True, timeout=60,
+                                    input=json.dumps(environment).encode() + b"\n" + contents)
+        except (OSError, subprocess.SubprocessError):
+            raise simple.Hold("api_env_compose_preview_failed") from None
+    require(result.returncode == 0, "api_env_compose_preview_failed")
+    return result.stdout
+
+
+def project(current, changes, folder, *, prewrite=None):
     command, env = canonical.compose(current)
     before = canonical.decoded(command + ["config", "--format", "json"], environment=env)
+    pending = None
+    if prewrite is not None:
+        env_file = env_path(current["Config"]["Labels"])
+        raw = host.checked_file(env_file, True)
+        if fingerprint(raw) != prewrite["env_after"]:
+            pending = edited(raw, changes)
+            require(fingerprint(pending) == prewrite["env_after"], "api_env_file_projection_changed")
+            require(fingerprint(preview_config(command, env, env_file, pending)) == prewrite["compose"],
+                    "api_env_write_changes_base_compose")
     old_env = dict(item.split("=", 1) for item in current["Config"]["Env"])
     expected = old_env.copy()
     path = folder / OVERLAY
@@ -184,7 +225,10 @@ def project(current, changes, folder):
             env.pop(key, None)
         else:
             env[key] = value
-    model = canonical.decoded(command + ["config", "--format", "json"], environment=env)
+    if pending is None:
+        model = canonical.decoded(command + ["config", "--format", "json"], environment=env)
+    else:
+        model = json.loads(preview_config(command, env, env_file, pending))
     service = model["services"]["test-api"]
     require(service["image"] == current["Image"], "api_env_image_changed")
     projected = copy.deepcopy(before)
