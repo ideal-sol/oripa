@@ -1,9 +1,116 @@
 {
   "schema_version": "1.0",
   "repository": "ideal-sol/oripa",
-  "source_sha": "40dd90ff14e692b697ad53df34100a8ae6b3911a",
-  "change_id": "TIMEZONE-FIX-20261126",
-  "pr_number": 740,
-  "authority": "Human-approved exact Runtime Source: PR #740 selected for NEWPROD-20261127 preparation. Reviewed HEAD 21444c0e82efb923a59b9a3614649c3ad8a306c6, tree 622ea7fe3ba0c7d14a8a8d1ef3dcd3b994aac9fc, Required CI 45780167198. Reuse immutable Contract alpha.54, artifact 14926246450. Canonical linux/arm64 agency mode. Release scope API, Admin and affected workers. Preserve worker and feature states, Agency, Storefront and DB settings. No migrations. Verify new image security. Activation requires separate release GO.",
-  "activation_authorized": false
+  "source_sha": "5a0d742a92e5da1bcf43c6722af82092fc9ef81a",
+  "change_id": "ADMIN-SECURITY-20261203",
+  "pr_number": 757,
+  "authority": "Human-approved exact Runtime Source: PR #757 selected for NEWPROD-20261204-STRIPE formal artifact preparation. Protected-main workflow reads this authority and checks the reviewed source. Activation requires a separate production GO.",
+  "activation_authorized": false,
+  "reviewed_head": "6ab41650d0bce05102e3041ad0d8c4d339a7b3a5",
+  "reviewed_tree": "12e84e68a71a08b9ca007e80b1a3a4c3a7dd155b",
+  "required_checks": [
+    "policy-gate",
+    "quality-gate",
+    "security-gate",
+    "integration-gate",
+    "ci-gate"
+  ],
+  "pr_ci_run_id": 47009953348,
+  "merge_ci_run_id": 47013190445,
+  "old_test": {
+    "platform": "Technical PASS",
+    "storefront": "Technical PASS",
+    "storefront_source": "fa4f0818fa24b3f1ffd3575734978d96e991766b",
+    "link_enabled_test": "Technical PASS",
+    "stripe_scheduled_exit_codes": {
+      "stripe-reconcile": 0,
+      "stripe-work": 0
+    },
+    "applied_ledger": 121,
+    "human_acceptance": [
+      "Ordinary card payment succeeded",
+      "Link browser confirmation completed"
+    ],
+    "human_acceptance_source": "Human handoff, 2026-12-03",
+    "remaining_acceptance": [
+      "Different registered Link email and Link email/SMS delivery",
+      "iOS Safari and Android Chrome app switching and unintended cancellation",
+      "Issuer 3DS completion, interruption and return",
+      "Old-tab exit",
+      "Target payment-method domain and live GTM delivery"
+    ],
+    "handoff_records": [
+      {
+        "record": "STRIPE-LINK-20261125/phase-f.md",
+        "sha256": "32f1da15d3ff223776a985237cfb07d2c4c4231ea1b4506e4577d2119711e581"
+      },
+      {
+        "record": "REL-058/closed.json",
+        "sha256": "bfce3fb7e99f806ff44195b65907ab66ea5a583b56b5a8ac9629a52ac0c8eee8"
+      },
+      {
+        "record": "STRIPE-LINK-757-20261203/final.json",
+        "sha256": "7ba8eb9be56e3c0278c52ac79e025ab960ebdcbb8550cc4c59d4afde34290640"
+      },
+      {
+        "record": "STRIPE-LINK-ON-20261203/technical-pass.json",
+        "sha256": "174d087489de9108d1bd3dbd50428c147935a1a95ee3a82f609889a0796655b9"
+      },
+      {
+        "record": "STRIPE-LINK-ON-20261203/verified-runtime.json",
+        "sha256": "369803bb9cf76dee357ec1c573f2febca8776a298aa69af33399cf1f4f640a8b"
+      }
+    ]
+  },
+  "contract": {
+    "bundle": "2.0.0-alpha.58",
+    "artifact_id": 15621835745,
+    "manifest_sha256": "744988df7d8f201df0ec472916f515f17cfe00f3e29f8feaa135f40f038359f7",
+    "publication_source": "305e96ab565aa61d6e36fffb6ad0cd870d726b20",
+    "public": "2.0.0-alpha.52",
+    "public_operations": 101,
+    "public_openapi_sha256": "a880f2fb866b230c39d4781048b87dc81f511360cbdc0104e2bd135d8878d2c5",
+    "admin": "2.0.0-alpha.49",
+    "webhook": "2.0.0-alpha.48",
+    "storefront_client_testkit": "2.0.0-alpha.57",
+    "storefront_artifact_id": 15465140137,
+    "site_schema": "2.0.0-alpha.23"
+  },
+  "migrations": [
+    {
+      "file": "2026_11_27_000120_add_v2_stripe_checkout.php",
+      "sha256": "04b44cd225587aa28b96c1aeab2873b5c8774bf8803b09db3ab639cea22f3a9a"
+    },
+    {
+      "file": "2026_12_02_000121_add_stripe_attempt_link_display.php",
+      "sha256": "80869686455e4e251f7b0910829110e0e63e189ac0ba62a8ef8e7cca37d60d48"
+    }
+  ],
+  "migration_ledger": [
+    119,
+    120,
+    121
+  ],
+  "image_security_fixes": [
+    "Debian PAM 1.5.2-6+deb12u3",
+    "Debian linux-libc-dev 6.1.192-3, libzstd1 1.5.4+dfsg2-5+deb12u1, zlib1g 1:1.2.13.dfsg-1+deb12u1",
+    "Admin Alpine busybox, busybox-binsh, ssl_client 1.37.0-r32 and libcrypto3, libssl3 3.5.10-r0"
+  ],
+  "release_scope": {
+    "platform": [
+      "API",
+      "Admin",
+      "Stripe work and reconciliation consumers",
+      "Affected consumers of the updated API image, including the existing prize auto-exchange worker"
+    ],
+    "worker_policy": "Retain existing timer and unrelated feature states. Reconcile target image references and scheduled results at readiness.",
+    "storefront_pr": 271,
+    "image_mode": "agency",
+    "packaged": [
+      "api",
+      "admin",
+      "agency"
+    ],
+    "agency_activation": false
+  }
 }
