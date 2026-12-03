@@ -1,9 +1,9 @@
 {
   "schema_version": "1.0",
   "repository": "ideal-sol/oripa",
-  "source_sha": "40dd90ff14e692b697ad53df34100a8ae6b3911a",
-  "change_id": "TIMEZONE-FIX-20261126",
-  "pr_number": 740,
-  "authority": "Human-approved exact Runtime Source: PR #740 selected for NEWPROD-20261127 preparation. Reviewed HEAD 21444c0e82efb923a59b9a3614649c3ad8a306c6, tree 622ea7fe3ba0c7d14a8a8d1ef3dcd3b994aac9fc, Required CI 45780167198. Reuse immutable Contract alpha.54, artifact 14926246450. Canonical linux/arm64 agency mode. Release scope API, Admin and affected workers. Preserve worker and feature states, Agency, Storefront and DB settings. No migrations. Verify new image security. Activation requires separate release GO.",
+  "source_sha": "5a0d742a92e5da1bcf43c6722af82092fc9ef81a",
+  "change_id": "ADMIN-SECURITY-20261203",
+  "pr_number": 757,
+  "authority": "Human-approved exact Runtime Source: PR #757 selected for NEWPROD-20261204-STRIPE artifact preparation. Reviewed HEAD 6ab41650d0bce05102e3041ad0d8c4d339a7b3a5, common tree 12e84e68a71a08b9ca007e80b1a3a4c3a7dd155b. Required five checks passed on PR 47009953348 and merge 47013190445. OLD Test Platform #757 and Storefront #271 Technical PASS; Human accepted ordinary card payment and confirmed Link in browser. Platform bundle alpha.58 artifact 15621835745 (Public alpha.52/101, Admin alpha.49, Webhook alpha.48); Site Client/Testkit alpha.57 artifact 15465140137, Site Schema alpha.23. Migrations 120 then 121; PAM, Debian and Admin Alpine fixes. API, Admin and affected workers including Stripe work/reconcile. Agency packaged only. See the release worklog for file digests, checks and outstanding acceptance. Activation requires separate Human GO.",
   "activation_authorized": false
 }
