@@ -14896,12 +14896,27 @@ Pre-merge review reproduced a file-only HOLD with an unset Compose passthrough a
 
 ## NEWPROD-20261204-STRIPE — Stripe Production Authority preparation
 
-Runbook v1.1 steps 1–2, R3 / Strict Change / deferred activation. Protected main includes #758. The runtime checkout is the #757 squash; the OLD Test control changes and ongoing security-gate work have no runtime authority. The manifest records both source checks, reviewed tree, immutable contracts, migration file hashes and release scope.
+Runbook v1.1 steps 1–2, R3 / Strict Change / deferred activation. Protected main includes #758. The runtime checkout is the #757 squash; the OLD Test control changes and ongoing security-gate work have no runtime authority. The manifest pins the reviewed source, its checks, contracts, migration order and release scope.
 
-OLD Test handoff: REL-058 closed the published ledger. Both services reached Technical PASS on #757/#271. OLD Test ledger 121, health, Stripe test webhook, worker references and subsequent scheduled Stripe work/reconciliation passed. Human reported the ordinary card payment succeeded and confirmed Link in the browser. The remaining device, issuer, Link delivery, old-tab, payment-domain and live GTM checks are recorded in the manifest. Existing Phase F isolated results are retained.
+OLD Test handoff: REL-058 closed the published ledger. Both services reached Technical PASS on #757/#271. OLD Test ledger 121, health, Stripe test webhook, worker references and subsequent scheduled Stripe work/reconciliation passed. Human reported the ordinary card payment succeeded and confirmed Link in the browser. The remaining acceptance covers a different registered Link email and Link email/SMS delivery, iOS Safari and Android Chrome app switching and unintended cancellation, issuer 3DS completion/interruption/return, old-tab exit, the target payment-method domain and live GTM delivery. Existing Phase F isolated results are retained.
 
 Release scope includes Stripe card, Link and pending-payment guidance/cancel, Admin display and the Storefront authentication form correction. The previous NEW handoff recorded ledger 119. The release requires the financial drain, writer fence and snapshot before 120 then 121. Reconcile the real ledger, current recovery images and worker states at separately authorized readiness. Keep additional columns on recovery; disabling Link on the compatible Platform is the first recovery action. Reconcile outstanding sessions and external results before any incompatible image rollback.
 
 Preserve approved public build inputs, Storefront GTM ON and existing CDN settings. Runtime settings to reconcile at readiness include V2_PAYMENT_CREDIT_CARD_PROVIDER, V2_STRIPE_MODE, V2_STRIPE_WORKER_ENABLED, V2_STRIPE_LINK_ENABLED and protected Stripe key references. Link starts disabled until the separate provider-domain and Human activation decision. The agency-mode ARM64 workflow packages Agency alongside API/Admin. Only API, Admin and affected workers are in the Platform update scope. Require fresh image-specific security results; the previous PAM HOLD and any prior exceptions convey no clearance.
 
 After the Platform Authority merge, bind its real protected-main merge SHA in Storefront Authority. The last formal Platform and Site builds predate both runtime sources. Plan one formal ARM64 dispatch per repository after its authority and issuance decision. Confirm the approved source, workflow authority, five checks, build inputs and artifact availability again immediately before issuing. Activation remains a separate Human decision.
+
+| Record | Verified value |
+|---|---|
+| Storefront #271 | Source `fa4f0818fa24b3f1ffd3575734978d96e991766b`, reviewed `6945cc0b223b1b555638b9cbce7cb7c75a3e822b`, common tree `b1daa1a74df165699de9c99f3e1c448d3c777561`; required five checks at PR run 46878885590 and merged run 46905763613 |
+| Platform contract | Immutable alpha.58, publication source `305e96ab565aa61d6e36fffb6ad0cd870d726b20`, manifest SHA-256 `744988df7d8f201df0ec472916f515f17cfe00f3e29f8feaa135f40f038359f7` |
+| Site contract | Vendored immutable alpha.57 manifest SHA-256 `cf1b5d0b60877b881e951baa4d88b160d63847af61acb6e60b23272a0190db00`; same public OpenAPI SHA-256 `a880f2fb866b230c39d4781048b87dc81f511360cbdc0104e2bd135d8878d2c5` |
+| 2026_11_27_000120_add_v2_stripe_checkout.php | SHA-256 `04b44cd225587aa28b96c1aeab2873b5c8774bf8803b09db3ab639cea22f3a9a` |
+| 2026_12_02_000121_add_stripe_attempt_link_display.php | SHA-256 `80869686455e4e251f7b0910829110e0e63e189ac0ba62a8ef8e7cca37d60d48` |
+| STRIPE-LINK-20261125/phase-f.md | SHA-256 `32f1da15d3ff223776a985237cfb07d2c4c4231ea1b4506e4577d2119711e581` |
+| REL-058/closed.json | SHA-256 `bfce3fb7e99f806ff44195b65907ab66ea5a583b56b5a8ac9629a52ac0c8eee8` |
+| STRIPE-LINK-757-20261203/final.json | SHA-256 `7ba8eb9be56e3c0278c52ac79e025ab960ebdcbb8550cc4c59d4afde34290640` |
+| STRIPE-LINK-ON-20261203/technical-pass.json | SHA-256 `174d087489de9108d1bd3dbd50428c147935a1a95ee3a82f609889a0796655b9` |
+| STRIPE-LINK-ON-20261203/verified-runtime.json | SHA-256 `369803bb9cf76dee357ec1c573f2febca8776a298aa69af33399cf1f4f640a8b` |
+
+The security fixes carried in the approved runtime are Debian PAM 1.5.2-6+deb12u3. Debian linux-libc-dev 6.1.192-3, libzstd1 1.5.4+dfsg2-5+deb12u1, zlib1g 1:1.2.13.dfsg-1+deb12u1. Admin Alpine busybox, busybox-binsh, ssl_client 1.37.0-r32 and libcrypto3, libssl3 3.5.10-r0.
