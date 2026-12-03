@@ -14880,3 +14880,9 @@ Human approved the minimal workspace and legacy development-tool update in PR #7
 ## REL-058 — Bundle alpha.58 publication ledger
 
 R3 / Strict Change / Runtime Activation none. Reconciled Artifact 15621835745 against its exact-ID readback, preserving all 37 predecessors and clearing the candidate. Storefront remains on alpha.57. Artifact Release Lock stays held through ledger merge and closeout. [Release record](../docs/operations/releases/storefront-contract-artifact.md#rel-058-stripe-link-admin-contract-alpha58-reconciliation).
+
+## ADMIN-SECURITY-20261203 — Admin runtime Alpine security updates
+
+R3 / Strict Change / Application Runtime Activation deferred. Base `bfbd9419673f623f0aeffd84738ff18ac0a1acc7`.
+
+The Node 22.23.5 Alpine 3.24 registry tags still reference the current base digest. Pin busybox, busybox-binsh and ssl_client to 1.37.0-r32 and libcrypto3 and libssl3 to 3.5.10-r0 in the Admin runtime stage. An isolated AMD64 package transaction upgraded exactly those five packages. The aarch64 index lists the same versions. The Draft PR records the fixed-head CI, image verification and Strict review.
