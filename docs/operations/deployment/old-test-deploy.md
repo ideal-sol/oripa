@@ -99,6 +99,25 @@ provider. Reconcile a partial private start under the common lock before retryin
 Completed sessions return their recorded outcome. Host registration and browser
 acceptance remain separate from source merge.
 
+### One temporary Stripe LIVE browser check and TEST restoration
+
+The administrator can enroll exactly the two dated sessions in `old_test_stripe_window.py` for the accepted PR #757 API release. Preserve the root-only four-value TEST backup beside the protected ENV. Compare its contents with the running TEST API before enrollment. The four entries are the Stripe mode, publishable key, secret key and webhook signing secret. Keep all four values inside the protected boundary.
+
+1. After code adoption, register `site.stripe_window` using the existing bindings/adoption procedure. Its fields are `release`, `release_plan`, `account`, `test_values` and `live_values`. Use the fixed accepted release and plan, the expected Stripe account ID and the existing canonical object digest of each four-key dictionary. Values, digests and provider identifiers belong in the private registration. Install the reviewed module and update the existing PHP authority adapter registration. Restrict the sudo selection to the literal operation below, optional prepare flag and the two exact session IDs.
+2. In the Dashboard, verify the LIVE key pair belongs to the expected account, the enabled OLD Test HTTPS endpoint, its signing secret, and its seven subscribed events as listed in `EVENTS`. Verify old-mode deliveries have settled and that a responsible operator can track refunds and disputes after restoration. Stripe delivers these event types account-wide. A separate endpoint URL or signing secret on a shared merchant account does not establish site isolation. Hold if another site's events can reach the endpoint, or delivery provenance is unknown.
+3. Record that verification in the root-only session's `dashboard.json`. Bind `session`, `account`, `release_plan`, `live_values`, `endpoint`, sorted `events` and the end of the observed window as a Unix timestamp in `valid_until`. Set `dedicated_live_account`, `endpoint_enabled`, `signature_verified`, `keys_match_account`, `dashboard_followup_assigned` and `outgoing_mode_deliveries_drained` only after checking each fact. Keep credential material out of this record. Freeze Dashboard edits and restrict browser access to the designated tester during the window.
+4. Execute the LIVE selection below. A completed, closed Session of the opposite mode can remain inside the reconciliation horizon. The Worker may issue a read that fails on the other mode's key. Unsettled payments, attempts, Sessions, receipts, jobs or inconsistent terminal state hold the switch. Immediately before file publication and API recreation the executor uses a PostgreSQL transaction and nonwaiting table locks to keep the checked financial state stable. Writes to the affected tables can wait briefly during the switch. Workers and timers continue running. A busy writer holds the operation before cutover. An interrupted database connection releases its locks. Reuse the same session to resume.
+5. After Human browser completion, record the LIVE payment's platform and provider references in the protected operations record. Check settlement, deliveries, worker processing and post-payment follow-up ownership. Enroll the restore session's Dashboard evidence with `browser_finished` and `deliveries_settled` as true. Use the second selection. Verify Laravel configuration, API health, worker references, scheduled runs and the accepted registry. Retire this narrow sudo registration after restoration and retain the session journals and payment history.
+6. The Dashboard owner monitors subsequent LIVE refunds, dispute opening and closure for those payment references. Record the event ID, provider object ID, amount, currency, outcome and platform payment reference in the protected record; reconcile discrepancies using the approved financial adjustment process. Deduplicate by provider event ID. The TEST worker uses its TEST key and signing secret after restoration. Keep the Dashboard follow-up independent of that worker.
+
+```sh
+oldtest-deploy stripe-window-env --prepare --session STRIPE-WINDOW-LIVE-20261203
+oldtest-deploy stripe-window-env --session STRIPE-WINDOW-LIVE-20261203
+# After the Human browser check and LIVE delivery reconciliation
+oldtest-deploy stripe-window-env --prepare --session STRIPE-WINDOW-TEST-20261203
+oldtest-deploy stripe-window-env --session STRIPE-WINDOW-TEST-20261203
+```
+
 ### Approved API application settings
 
 For an OLD Test API setting the Human specifies the service, names and desired

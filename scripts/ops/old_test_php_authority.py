@@ -23,7 +23,7 @@ def checked(ref_value, private=False):
 
 
 def bound(plan, target, scope, guard):
-    if plan.get("operation") in ("stripe-test-env", "api-env"):
+    if plan.get("operation") in ("stripe-test-env", "api-env", "stripe-window-env"):
         from old_test_stripe_env import authority_inputs
         folder, material = authority_inputs(plan, target, scope, guard)
         return folder, refresh(plan, host.cached(plan, "api"), material, guard)

@@ -723,14 +723,19 @@ def switch_service(target, identity, session, binding, spec, guard, *, env_plan=
         effective_env.update({k: str(v) for k, v in service_config.get("environment", {}).items()})
         switch.check_image_environment(target, identity, effective_env, current)
     else:
-        if env_plan["operation"] == "api-env":
+        phase = env_plan["phase"]
+        if env_plan["operation"] in ("api-env", "stripe-window-env"):
+            if env_plan["operation"] == "stripe-window-env":
+                import old_test_stripe_window as window
+                require(window.SESSIONS.get(session) == phase, "stripe_window_session_changed")
+                phase = window.changes(current, phase)
             from old_test_api_env import project
         else:
             require(env_plan["operation"] == "stripe-test-env", "unknown_env_operation")
             from old_test_stripe_env import project
         require(target == "api" and identity == current["Image"] and digest(env_plan) == binding
                 and env_plan["session"] == session, "stripe_api_binding_changed")
-        command, env, after = project(current, env_plan["phase"], SESSIONS / session)
+        command, env, after = project(current, phase, SESSIONS / session)
         require(after == env_plan["after"], "stripe_projection_changed")
     # The common lock stays held across private readiness. Recheck the session
     # immediately before each effect, particularly the egress reconnection.
@@ -1211,11 +1216,14 @@ def main(argv=None):
     parser.add_argument("--migration", action="append", default=[], metavar="FILE.php")
     args = parser.parse_args(argv)
     utc = args.targets == ["db-timezone-utc"]
-    env_change = args.targets in (["stripe-test-env"], ["api-env"])
+    env_change = args.targets in (["stripe-test-env"], ["api-env"], ["stripe-window-env"])
     targets = [] if utc or env_change else selection(args.targets)
     if utc:
         require(not args.migration and not args.storefront_source, "utc_scope_is_fixed")
     require(SESSION.fullmatch(args.session), "invalid_session")
+    if args.targets == ["stripe-window-env"]:
+        from old_test_stripe_window import SESSIONS as window_sessions
+        require(args.session in window_sessions, "stripe_window_not_enrolled")
     installed_entry()
     folder = SESSIONS / args.session
     for directory in reversed(folder.parents):

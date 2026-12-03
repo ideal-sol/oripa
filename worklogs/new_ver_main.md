@@ -14935,3 +14935,7 @@ After the Platform Authority merge, bind its real protected-main merge SHA in St
 | STRIPE-LINK-ON-20261203/verified-runtime.json | SHA-256 `369803bb9cf76dee357ec1c573f2febca8776a298aa69af33399cf1f4f640a8b` |
 
 The security fixes carried in the approved runtime are Debian PAM 1.5.2-6+deb12u3. Debian linux-libc-dev 6.1.192-3, libzstd1 1.5.4+dfsg2-5+deb12u1, zlib1g 1:1.2.13.dfsg-1+deb12u1. Admin Alpine busybox, busybox-binsh, ssl_client 1.37.0-r32 and libcrypto3, libssl3 3.5.10-r0.
+
+## STRIPEWINDOW-20261203 — Temporary OLD Test Stripe mode and restoration
+
+R3 / Strict Change / Application Runtime Activation deferred. Dedicated worktree based on `741d2b750e47bfec8f183d386d5efce90c0b23d1`. Two fixed sessions reuse the accepted release, four administrator-bound setting values, retained TEST backup, native receipt, API-only switch and journal. Require dedicated-account Dashboard evidence, financial quiescence and completed browser/delivery checks for restoration. Exercise the deployed reconciliation behavior with synthetic provider failures in both directions. Deployment, credentials, browser acceptance and post-payment follow-up stay in the protected operational process.

@@ -1,4 +1,5 @@
 """Single-site, same-image Stripe TEST configuration exception to the ordinary ENV fence."""
+from contextlib import nullcontext
 import copy
 import hashlib
 import json
@@ -149,6 +150,10 @@ def enroll_context(reg, session, operation="stripe-test-env"):
         profile = site.get("api_env", {}).get("sessions", {}).get(session, {})
         phase = approval(profile.get("approval"))
         procedure = None
+    elif operation == "stripe-window-env":
+        import old_test_stripe_window as window
+        profile, phase = window.enrollment(site, session)
+        procedure = None
     else:
         require(operation == "stripe-test-env", "unknown_env_operation")
         profile = site.get("stripe_test_env", {})
@@ -166,6 +171,8 @@ def enroll_context(reg, session, operation="stripe-test-env"):
     asset = host.cached(release, "api")
     require(journal["assets"]["api"] == asset and simple.asset(release, "api", asset) == asset["identity"],
             "stripe_asset_changed")
+    if operation == "stripe-window-env":
+        require(asset["source"] == window.SOURCE and asset["identity"] == window.IMAGE, "stripe_window_release_changed")
     return phase, release, asset, procedure
 
 
@@ -231,12 +238,17 @@ def rebind(settings, plan, release, api, guard):
 
 
 def entry(args, folder, operation="stripe-test-env"):
-    app = operation == "api-env"
+    windowed = operation == "stripe-window-env"
+    app = operation == "api-env" or windowed
+    if windowed:
+        import old_test_stripe_window as window
     if app:
         import old_test_api_env as settings_env
 
     def projected(api, phase, baseline):
         if app:
+            if windowed:
+                phase = window.changes(api, phase)
             return settings_env.project(api, phase, folder, prewrite=baseline)[2]
         return project(api, phase, folder)[2]
 
@@ -267,7 +279,11 @@ def entry(args, folder, operation="stripe-test-env"):
             compose = host.compose_binding(api, site["containers"]["api"])
             check_pins(site, api, source)
             if app:
-                extra = settings_env.stage(api, phase, folder, site)
+                if windowed:
+                    window.dashboard(site, args.session)
+                    window.predecessor(api, args.session)
+                changes = window.changes(api, phase) if windowed else phase
+                extra = settings_env.stage(api, changes, folder, site)
             else:
                 extra = {}
                 simple.persist(folder / "stripe.compose.json", override(phase))
@@ -351,22 +367,33 @@ def entry(args, folder, operation="stripe-test-env"):
             before_effect()
             log.update(intent=key, receipt=receipt["receipt_digest"])
             simple.persist(journal, log)
-            if app:
-                api = settings_env.complete_network(canonical.inspect(canonical.API), plan, before_effect)
-            if previous:
+            # On recovery, the API may already be private. Check fresh financial state before reconnecting it.
+            private_api = windowed and plan["egress"][0] not in canonical.inspect(canonical.API)["NetworkSettings"]["Networks"]
+            fence = window.financial_window(site, args.session) if windowed and (previous or private_api) else nullcontext()
+            with fence as financial_guard:
+                def cutover_guard():
+                    before_effect()
+                    if financial_guard:
+                        financial_guard()
                 if app:
-                    settings_env.publish(api, plan, before_effect)
-                else:
-                    publish_switches(api, phase, before_effect)
-                spec = dict(environment="old-test", target="api", plan=key, identity=api["Image"],
-                            previous=api["Image"], container=api["Id"], compose_digest=plan["compose"])
-                simple.switch_service("api", api["Image"], args.session, key, spec, before_effect, env_plan=plan)
+                    api = settings_env.complete_network(canonical.inspect(canonical.API), plan, cutover_guard)
+                if previous:
+                    if app:
+                        changes = window.changes(api, phase) if windowed else phase
+                        settings_env.publish(api, dict(plan, phase=changes), cutover_guard)
+                    else:
+                        publish_switches(api, phase, cutover_guard)
+                    spec = dict(environment="old-test", target="api", plan=key, identity=api["Image"],
+                                previous=api["Image"], container=api["Id"], compose_digest=plan["compose"])
+                    simple.switch_service("api", api["Image"], args.session, key, spec, cutover_guard, env_plan=plan)
             api = host.container(intended["site"], "api")
             require(api["Id"] != plan["old_id"] and api["Image"] == plan["image"], "stripe_successor_unknown")
             if app:
                 settings_env.successor(api, plan, folder, log)
                 log["successor"] = api["Id"]
                 simple.persist(journal, log)
+            if windowed:
+                window.verify_laravel(api, site, phase)
             rebind(site, plan, release, api, before_effect)
             check_pins(site, api, source)
             host.compose_binding(api, intended["site"]["containers"]["api"])

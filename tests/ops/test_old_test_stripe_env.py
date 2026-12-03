@@ -2,6 +2,9 @@ import copy
 from contextlib import ExitStack, nullcontext
 import importlib
 import json
+import os
+import subprocess
+import time
 from pathlib import Path
 import sys
 import tempfile
@@ -12,6 +15,7 @@ from unittest.mock import Mock, patch
 # The installed standalone entry imports its sibling modules by name.
 with patch.object(sys, "path", [str(Path(__file__).resolve().parents[2] / "scripts/ops"), *sys.path]):
     stripe = importlib.import_module("old_test_stripe_env")
+    window = importlib.import_module("old_test_stripe_window")
 
 
 class StripeExceptionTests(unittest.TestCase):
@@ -170,6 +174,111 @@ class StripeExceptionTests(unittest.TestCase):
     def test_application_entry_resumes_each_effect_once(self):
         self.reconcile("api-env")
 
+    def test_window_recovers_at_file_worker_and_registry_boundaries(self):
+        self.reconcile(window.OPERATION)
+
+    def test_window_binds_the_four_protected_values_and_refuses_other_accounts_or_unverified_delivery(self):
+        test = {stripe.MODE: "test", stripe.PUBLIC: "pk_" + "test_example", stripe.SECRET: "rk_" + "test_example",
+                stripe.WEBHOOK: "whsec_" + "before"}
+        live = {stripe.MODE: "live", stripe.PUBLIC: "pk_" + "live_example", stripe.SECRET: "rk_" + "live_example",
+                stripe.WEBHOOK: "whsec_" + "after"}
+        profile = dict(release=window.RELEASE, release_plan=window.PLAN, account="acct_example",
+                       test_values=stripe.simple.digest(test), live_values=stripe.simple.digest(live))
+        site = {"stripe_window": profile}
+        session = next(k for k, v in window.SESSIONS.items() if v == "test")
+        proof = dict(session=session, account=profile["account"], live_values=profile["live_values"],
+                     release_plan=window.PLAN, valid_until=200, endpoint="https://test.luxe-pack.biz/webhooks/v2/stripe",
+                     events=sorted(window.EVENTS), dedicated_live_account=True, endpoint_enabled=True,
+                     signature_verified=True, keys_match_account=True, dashboard_followup_assigned=True,
+                     browser_finished=True, deliveries_settled=True, outgoing_mode_deliveries_drained=True)
+        with patch.object(stripe, "read", return_value=proof), patch.object(window.time, "time", return_value=100):
+            window.dashboard(site, session)
+            for key, bad in (("session", "other"), ("account", "acct_other"), ("live_values", "other"),
+                             ("dedicated_live_account", False), ("signature_verified", False), ("events", ["*"]),
+                             ("browser_finished", False), ("deliveries_settled", False), ("valid_until", 100)):
+                with patch.dict(proof, {key: bad}), self.assertRaises(stripe.simple.Hold):
+                    window.dashboard(site, session)
+        with tempfile.TemporaryDirectory() as root, patch.object(stripe.host, "checked_file", side_effect=lambda p, *a: p.read_bytes()):
+            root = Path(root)
+            path = root / "fixture.env"
+            registry = root / "registry.json"
+            stripe.simple.persist(registry, {"site": site})
+            backup = path.with_name("stripe-test-rollback-20261203.json")
+            stripe.simple.persist(backup, test)
+            raw = b"EXAMPLE=keep\n" + "".join(k + "=" + v + "\n" for k, v in live.items()).encode()
+            path.write_bytes(raw)
+            labels = {"org.opencontainers.image.revision": window.SOURCE,
+                      "com.docker.compose.project.environment_file": str(path)}
+            def api(material):
+                env = material | {stripe.WORKER: "true", stripe.PROVIDER: "stripe", "V2_STRIPE_LINK_ENABLED": "true"}
+                return {"Image": window.IMAGE, "Config": {"Labels": labels, "Env": [k + "=" + v for k, v in env.items()]}}
+            with patch.object(stripe.simple, "BINDINGS", registry):
+                pending = window.changes(api(test), "live")
+                self.assertEqual(set(pending), set(stripe.FILES))
+                self.assertEqual(window.app.edited(raw, pending), raw)
+                for secret in live.values():
+                    if secret != "live":
+                        self.assertNotIn(secret.encode(), window.app.overlay({}, pending))
+                restore = window.changes(api(live), "test")
+                reset = window.app.edited(raw, restore)
+                self.assertTrue(reset.startswith(b"EXAMPLE=keep\n"))
+                path.write_bytes(reset)
+                self.assertEqual(window.app.edited(reset, window.changes(api(live), "test")), reset)
+                stripe.simple.persist(backup, {**test, stripe.WEBHOOK: live[stripe.WEBHOOK]})
+                with self.assertRaises(stripe.simple.Hold):
+                    window.changes(api(live), "test")
+
+    @unittest.skipUnless(os.environ.get("OLD_TEST_ISOLATED_IMAGE"), "requires isolated local Docker fixtures")
+    def test_financial_window_checks_and_serializes_against_postgres_writers(self):
+        def run(args):
+            return subprocess.run(args, capture_output=True, timeout=30)
+        with ExitStack() as stack:
+            start = run(["docker", "run", "--pull", "never", "--rm", "-d", "--network", "none", "--tmpfs",
+                         "/var/lib/postgresql/data", "-e", "POSTGRES_HOST_AUTH_METHOD=trust", "postgres:17-alpine"])
+            self.assertEqual(start.returncode, 0)
+            pg = start.stdout.decode().strip()
+            stack.callback(run, ["docker", "stop", pg])
+            cmd = ["docker", "exec", pg, "psql", "-XqAt", "-v", "ON_ERROR_STOP=1", "-U", "postgres", "-c"]
+            for _ in range(60):
+                if run(cmd + ["SELECT 1"]).returncode == 0:
+                    break
+                time.sleep(0.25)
+            schema = """CREATE TABLE payments(id int,provider_code text,status text);
+                CREATE TABLE stripe_checkout_attempts(payment_id int,session_id text,state text);
+                CREATE TABLE stripe_checkout_sessions(id int,payment_id int,session_id text,session_status text,payment_status text,livemode bool);
+                CREATE TABLE payment_commercial_classifications(payment_id int,classification text);
+                CREATE TABLE payment_provider_events(provider_code text,external_event_id text,event_type text);
+                CREATE TABLE outbox_messages(topic text,status text,deduplication_key text);
+                INSERT INTO payments SELECT n,'stripe','succeeded' FROM generate_series(1,6)n;
+                INSERT INTO stripe_checkout_sessions SELECT n,n,n::text,'complete','paid',false FROM generate_series(1,6)n;
+                INSERT INTO payment_commercial_classifications SELECT n,'test' FROM generate_series(1,6)n;"""
+            self.assertEqual(run(cmd + [schema]).returncode, 0)
+            network = {"Networks": {"private": {"NetworkID": "fixture", "IPAddress": "127.0.0.1"}}}
+            db = {"State": {"Running": True}, "Id": pg, "Config": {"Env": ["POSTGRES_USER=postgres", "POSTGRES_DB=postgres"]},
+                  "NetworkSettings": network}
+            api = {"Image": window.IMAGE, "NetworkSettings": network,
+                   "Config": {"Env": ["DB_HOST=127.0.0.1", "DB_CONNECTION=pgsql", "DB_DATABASE=postgres", "DB_USERNAME=postgres"]}}
+            stack.enter_context(patch.object(window.host, "container", return_value=db))
+            stack.enter_context(patch.object(stripe.canonical, "inspect", return_value=api))
+            stack.enter_context(patch.object(window, "dashboard"))
+            def fence():
+                return window.financial_window({"database": {"private_network": "private"}}, next(iter(window.SESSIONS)))
+            with fence() as held:
+                held()
+                self.assertNotEqual(run(cmd + ["BEGIN; LOCK payments IN ROW EXCLUSIVE MODE NOWAIT; ROLLBACK"]).returncode, 0)
+            self.assertEqual(run(cmd + ["BEGIN; LOCK payments IN ROW EXCLUSIVE MODE NOWAIT; ROLLBACK"]).returncode, 0)
+            for statement, cleanup in [
+                ("INSERT INTO payments VALUES(7,'stripe','processing')", "DELETE FROM payments WHERE id=7"),
+                ("INSERT INTO stripe_checkout_attempts VALUES(7,NULL,'pending')", "TRUNCATE stripe_checkout_attempts"),
+                ("UPDATE stripe_checkout_sessions SET session_status='open' WHERE id=1", "UPDATE stripe_checkout_sessions SET session_status='complete' WHERE id=1"),
+                ("INSERT INTO outbox_messages VALUES('payment.stripe','processing','example')", "TRUNCATE outbox_messages"),
+                ("INSERT INTO payment_provider_events VALUES('stripe','receipt:example','charge.refunded')", "TRUNCATE payment_provider_events"),
+            ]:
+                self.assertEqual(run(cmd + [statement]).returncode, 0)
+                with self.assertRaises(stripe.simple.Hold), fence():
+                    self.fail("unsettled work admitted")
+                self.assertEqual(run(cmd + [cleanup]).returncode, 0)
+
     def reconcile(self, operation):
         with tempfile.TemporaryDirectory() as temp, ExitStack() as stack:
             root = Path(temp)
@@ -212,11 +321,18 @@ class StripeExceptionTests(unittest.TestCase):
             stub(stripe.simple, "http_health")
             gate = stub(stripe.simple, "php_measurement", side_effect=RuntimeError("gate denied"))
             switch = stub(stripe.simple, "switch_service", side_effect=lambda *a, **k: api.update(Id="new"))
-            if operation == "api-env":
+            if operation in ("api-env", window.OPERATION):
                 with patch.object(sys, "path", [str(Path(stripe.__file__).parent), *sys.path]):
                     app = importlib.import_module("old_test_api_env")
                 changes = {"FEATURE_DENSITY": {"before": None, "after": "2"}}
                 stripe.enroll_context.return_value = changes, release, asset, None
+                if operation == window.OPERATION:
+                    stripe.enroll_context.return_value = "test", release, asset, None
+                    stub(window, "dashboard")
+                    stub(window, "predecessor")
+                    stub(window, "changes", return_value=changes)
+                    stub(window, "verify_laravel")
+                    fence = stub(window, "financial_window", side_effect=lambda *a: nullcontext(lambda: None))
                 env_file = root / "config.env"
                 env_file.write_bytes(b"OTHER=keep\n")
                 api["Config"]["Labels"].update({
@@ -239,7 +355,13 @@ class StripeExceptionTests(unittest.TestCase):
             switch.assert_not_called()
             gate.side_effect = lambda p, s, *a: dict(result="PASS", binding=s, measured=0,
                                                       expires=s["deadline"], receipt_digest="receipt")
-            if operation == "api-env":
+            if operation == window.OPERATION:
+                with patch.object(window, "financial_window", side_effect=stripe.simple.Hold("pending job")):
+                    with self.assertRaisesRegex(stripe.simple.Hold, "pending job"):
+                        stripe.entry(args, folder, operation)
+                switch.assert_not_called()
+                self.assertEqual(env_file.read_bytes(), b"OTHER=keep\n")
+            if operation in ("api-env", window.OPERATION):
                 with patch.object(stripe.simple, "switch_service", side_effect=OSError("after ENV write")):
                     with self.assertRaisesRegex(OSError, "after ENV write"):
                         stripe.entry(args, folder, operation)
@@ -259,6 +381,8 @@ class StripeExceptionTests(unittest.TestCase):
             stripe.entry(args, folder, operation)
             self.assertEqual(switch.call_count, 1)
             self.assertEqual(rebind.call_count, 2)
+            if operation == window.OPERATION:
+                self.assertEqual(fence.call_count, 2)
             self.assertEqual(json.loads((folder / "journal.json").read_bytes())["terminal"], "PASS")
             self.assertEqual(json.loads(adoption.read_bytes())["current_adoption"]["registry_sha256"],
                              stripe.fingerprint(registry.read_bytes()))

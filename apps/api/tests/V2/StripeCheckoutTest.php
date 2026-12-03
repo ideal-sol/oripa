@@ -391,6 +391,58 @@ final class StripeCheckoutTest extends TestCase
         self::assertSame(0, DB::table('payment_point_grants')->count());
     }
 
+    #[\PHPUnit\Framework\Attributes\TestWith(['test', 'live'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['live', 'test'])]
+    public function test_window_reconciles_closed_foreign_session_without_mutation_and_processes_current_receipts(string $old, string $new): void
+    {
+        $configure = static function (string $mode): void {
+            config(['v2_stripe.mode' => $mode, 'v2_stripe.secret_key' => 'rk_'.$mode.'_synthetic',
+                'v2_stripe.publishable_key' => 'pk_'.$mode.'_synthetic']);
+        };
+        $client = $this->mock(V2StripeClient::class);
+        $client->shouldReceive('create')->twice()->andReturnUsing(fn ($params, $key) => $this->created($params, $key));
+        $client->shouldNotReceive('expire', 'charge', 'dispute');
+        $checkout = app(V2StripePaymentService::class);
+        $worker = app(V2StripeWorker::class);
+        $paid = function (string $mode): array {
+            $session = $this->paidSession();
+            $session['payment_intent']['livemode'] = $mode === 'live';
+            $session['payment_intent']['id'] = $session['payment_intent']['latest_charge']['payment_intent'] = 'pi_'.$mode;
+            return $session;
+        };
+        $configure($old);
+        $product = $this->univapayPlan();
+        $checkout->start($this->univapayUser(), $product->public_id, 'closed-original');
+        $foreign = $paid($old);
+        $client->shouldReceive('session')->once()->with($foreign['id'])->ordered()->andReturn($foreign);
+        self::assertTrue(app(V2StripeReconciliationService::class)->lookup($foreign['id']));
+        self::assertSame('succeeded', DB::table('payments')->sole()->status);
+        $configure($new);
+        $snapshot = static function (): array {
+            $state = [];
+            foreach (['payments', 'wallets', 'point_lots', 'point_ledger_entries', 'payment_point_grants',
+                'stripe_checkout_sessions', 'stripe_checkout_attempts', 'payment_provider_events',
+                'payment_progress_events', 'outbox_messages'] as $table) {
+                $state[$table] = DB::table($table)->orderBy('id')->get()->toJson();
+            }
+            return $state;
+        };
+        $before = $snapshot();
+        $client->shouldReceive('session')->once()->with($foreign['id'])->ordered()
+            ->andThrow(\Stripe\Exception\InvalidRequestException::factory('Synthetic opposite-mode session', 404));
+        $worker->reconcile();
+        self::assertSame($before, $snapshot());
+        $checkout->start($this->univapayUser(), $product->public_id, 'current-mode');
+        $current = $paid($new);
+        $client->shouldReceive('session')->once()->with($current['id'])->andReturn($current);
+        $worker->receive(['id' => 'evt_Window', 'type' => 'checkout.session.completed',
+            'livemode' => $new === 'live', 'data' => ['object' => ['id' => $current['id']]]]);
+        $worker->work(20);
+        self::assertSame(2, DB::table('payments')->where('status', 'succeeded')->count());
+        self::assertSame(2, DB::table('payment_point_grants')->count());
+        self::assertSame(1, DB::table('outbox_messages')->where('topic', 'payment.stripe')->where('status', 'delivered')->count());
+    }
+
     public function test_lookup_with_a_different_session_id_records_review_without_a_grant(): void
     {
         $user = $this->univapayUser();
