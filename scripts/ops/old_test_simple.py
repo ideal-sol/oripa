@@ -642,6 +642,15 @@ def storefront_layout(directory, identity, build_id):
             "storefront_dependency_layout")
 
 
+def require_api_available(container_id, run):
+    # Laravel's maintenance flag may live in the retiring container. Preserve
+    # operator maintenance even when the selected deployment needs no fence.
+    run(["/usr/bin/docker", "exec", container_id, "php", "-r",
+         'require "vendor/autoload.php"; $a=require "bootstrap/app.php"; '
+         '$a->make(Illuminate\\Contracts\\Console\\Kernel::class)->bootstrap(); '
+         'exit($a->isDownForMaintenance()?1:0);'])
+
+
 def switch_service(target, identity, session, binding, spec, guard, *, env_plan=None):
     if __package__:
         from . import old_test_deploy as canonical
@@ -728,6 +737,9 @@ def switch_service(target, identity, session, binding, spec, guard, *, env_plan=
     def execute(argv, environment=None):
         guard()
         subprocess.run(argv, env=environment, capture_output=True, check=True, timeout=300)
+    if target == "api":
+        guard()
+        require_api_available(current["Id"], canonical.run)
     for net in egress:
         execute(["docker", "network", "disconnect", net, name])
     execute(command + ["up", "-d", "--no-build", "--no-deps", "--pull", "never", service], env)
@@ -1076,6 +1088,8 @@ def deploy(plan, targets, approval, journal, save, site, lock_check, now=time.ti
         for target in affected:
             role = asset_role(target)
             if results.get(target) == "PASS":
+                if fence and "writer_fence" in journal and "released_ns" not in journal["writer_fence"]:
+                    wait_health(target)
                 require(preflight["identities"][target] == acquired[role]["identity"], "accepted_target_changed")
                 if WORKERS.get(target) == "pin":
                     require(call("observe", target, {"operation": "switch", "input": acquired[role]["identity"]})

@@ -50,7 +50,7 @@ class ImageEvidenceTest(unittest.TestCase):
                 {"config":{"Labels":{"org.opencontainers.image.revision":self.item["source"]}}}}
         props = [{"name":"aquasecurity:trivy:ImageID","value":self.item["identity"]},
                  {"name":"aquasecurity:trivy:Labels:org.opencontainers.image.revision","value":self.item["source"]}]
-        result = ({"SchemaVersion":2,"Metadata":meta,"Results":[{"Vulnerabilities":self.findings}]}
+        result = ({"SchemaVersion":2,"Metadata":meta,"Results":[{"Class":"os-pkgs","Type":"debian","Target":"fixture","Vulnerabilities":self.findings}]}
                   if kind=="scan" else {"bomFormat":"CycloneDX","components":[{}],
                                         "metadata":{"component":{"properties":props}}})
         if not self.missing:

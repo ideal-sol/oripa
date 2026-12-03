@@ -47,6 +47,8 @@ def valid_scan(result, item):
                 and meta["OS"]["Family"] and isinstance(result["Results"], list) and result["Results"],
                 "scan_report_invalid")
         findings = []
+        require(any(group.get("Class") == "os-pkgs" and group.get("Type") == meta["OS"]["Family"]
+                    and group.get("Target") for group in result["Results"]), "scan_os_result_missing")
         for group in result["Results"]:
             require(isinstance(group, dict), "scan_report_invalid")
             rows = group.get("Vulnerabilities", [])
@@ -164,12 +166,16 @@ def reports(plan, item, policy, guard, *, legacy_sbom=None):
                              ("sbom", dict(**common, arguments=list(SBOM)))):
             label = item["role"] + "-" + kind + "-" + simple.digest(inputs)[7:]
             saved = root / label
+            previous_inputs = root / (item["role"] + "-" + kind + "-" + simple.digest(item["identity"])[7:] + "-inputs.json")
             with timing.measure("cache-check", kind) as observation:
                 hit = saved.exists()
                 observation["result"] = "hit" if hit else "miss"
                 observation["key"] = label
                 observation["reason"] = "identical-inputs" if hit else "no-record-for-inputs"
                 observation["inputs"] = inputs
+                if not hit and previous_inputs.exists():
+                    previous = json.loads(host.checked_file(previous_inputs, True))
+                    observation["changed"] = sorted(key for key in inputs if inputs[key] != previous.get(key))
                 if hit:
                     try:
                         record = json.loads(host.checked_file(saved / "record.json", True))
@@ -231,6 +237,8 @@ def reports(plan, item, policy, guard, *, legacy_sbom=None):
                 simple.persist(output / "record.json", record)
                 checked()
                 os.rename(output, saved)
+            if not hit or not previous_inputs.exists():
+                simple.persist(previous_inputs, inputs)
             if kind == "scan":
                 findings = valid_scan(report, item)
                 require(record["exit_status"] == (42 if findings else 0), "scan_exit_report_mismatch")

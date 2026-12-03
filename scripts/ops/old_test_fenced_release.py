@@ -97,6 +97,10 @@ class WriterFence:
             self.check("accepted")
             state["release_started_ns"] = time.time_ns()
             self.save(self.journal)
+        elif not self.permit.exists():
+            # A crash can separate the durable intent from opening the route.
+            self.owned()
+            self.check("unchanged" if state.get("cancelling") else "accepted")
         self.guard()
         if not self.permit.exists():
             self.owned()
@@ -145,12 +149,15 @@ def select(plan, journal, save, guard):
         # and routes by git object so unrelated releases reuse the same proof.
         inputs = spec["unfenced_writer_inputs"]
         require(inputs and simple.SHA.fullmatch(source), "shared_writer_compatibility_unknown")
+        current = host.container(site, "api")["Config"]["Labels"]["org.opencontainers.image.revision"]
+        require(simple.SHA.fullmatch(current), "shared_writer_runtime_unknown")
         for name, oid in inputs.items():
             require(re.fullmatch(r"[A-Za-z0-9_./-]+", name) and not Path(name).is_absolute()
                     and ".." not in Path(name).parts and simple.SHA.fullmatch(oid), "invalid_writer_input")
-            actual = host.run(["/usr/bin/git", "-C", site["database"]["source_repository"],
-                               "rev-parse", "--verify", source + ":" + name])
-            require(actual.decode().strip() == oid, "shared_writer_compatibility_unknown")
+            for revision in {source, current}:
+                actual = host.run(["/usr/bin/git", "-C", site["database"]["source_repository"],
+                                   "rev-parse", "--verify", revision + ":" + name])
+                require(actual.decode().strip() == oid, "shared_writer_compatibility_unknown")
         require("prepare-evidence" in json.loads(host.checked_file(simple.BINDINGS, True))["operations"],
                 "writer_fence_preparation_not_enrolled")
     if not selected:

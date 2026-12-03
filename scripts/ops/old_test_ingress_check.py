@@ -106,10 +106,8 @@ def check(plan, journal, phase, guard):
     current = host.container(settings, "api")
     # An operator may have put Laravel in maintenance independently of the proxy.
     # Inspect it before replacing its container; never execute artisan up.
-    host.run(["/usr/bin/docker", "exec", current["Id"], "php", "-r",
-              'require "vendor/autoload.php"; $a=require "bootstrap/app.php"; '
-              '$a->make(Illuminate\\Contracts\\Console\\Kernel::class)->bootstrap(); '
-              'exit($a->isDownForMaintenance()?1:0);'])
+    if phase != "unchanged":
+        simple.require_api_available(current["Id"], host.run)
     baseline = {"api_id": current["Id"], "image": current["Image"]}
     if plan["migration"]["files"]:
         baseline["ledger"] = migration.inventory(plan, "api", None, guard)["ledger"]
@@ -117,6 +115,9 @@ def check(plan, journal, phase, guard):
         journal["pre_fence_runtime"] = simple.digest(baseline)
     if phase == "unchanged":
         require(journal["pre_fence_runtime"] == simple.digest(baseline), "writer_fence_baseline_changed")
+        # No live intent existed. Restore delivery on the identical runtime,
+        # including when a payment changed state while old clients were draining.
+        return True
     inspect = (host.pinned(spec["financial_reader"])["financial_state"]
                if "financial_reader" in spec else financial_state)
     state = inspect(plan, settings, phase, guard)

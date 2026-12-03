@@ -97,6 +97,48 @@ class FencedReleaseTest(unittest.TestCase):
             check.drain_requests({}, {"api_port": 80, "forward_sockets": [str(path)]}, lambda: None)
             self.assertEqual(inspect.call_count, 4)
 
+    def test_reviewed_online_and_shared_writer_compatibility(self):
+        import json
+        import old_test_migration_host as migration
+        sha, old, blob = "a"*40, "b"*40, "c"*40
+        plan = dict(self.plan, targets=["api"], sources={release.simple.PLATFORM: {"sha": sha}},
+                    migration={"files": ["add.php"]})
+        scope = {"permit_directory": str(self.root), "unfenced_writer_inputs": {"routes/file.php": blob}}
+        settings = {"database": {"reviewed_additions": {blob: {}}, "source_repository": "fixture", "writer_fence": scope}}
+        entry = {"ingress": "online"}
+        with patch.object(release.host, "config", return_value=settings), patch.object(
+                migration, "files", return_value={"add.php": blob}), patch.object(
+                migration, "classification", return_value=entry), patch.object(release.host, "container",
+                return_value={"Config": {"Labels": {"org.opencontainers.image.revision": old}}}), patch.object(
+                release.host, "checked_file", return_value=json.dumps({"operations":{"prepare-evidence":{}}})), patch.object(
+                release.host, "run", return_value=blob.encode()) as git:
+            self.assertIsNone(release.select(plan, {}, Mock(), Mock()))
+            self.assertFalse(git.called)
+            entry["ingress"] = "fence"
+            self.assertIsInstance(release.select(plan, {}, Mock(), Mock()), release.WriterFence)
+            self.assertEqual(git.call_count, 2)
+            git.return_value = old.encode()
+            with self.assertRaisesRegex(release.simple.Hold, "shared_writer_compatibility_unknown"):
+                release.select(plan, {}, Mock(), Mock())
+
+    def test_ambiguous_finance_does_not_open_a_partial_release(self):
+        import old_test_ingress_check as check
+        states = dict(open=0, uncertain=0, live=0, unfinished_sessions=0)
+        with patch.object(check.host, "container", return_value={"Config": {"Env": ["V2_STRIPE_MODE=test"]}}), patch.object(
+                check.migration, "read_database", return_value=states):
+            self.assertTrue(check.financial_state({}, {}, "before", Mock())["safe"])
+            for key in states:
+                states[key] = 1
+                self.assertFalse(check.financial_state({}, {}, "closed", Mock())["safe"])
+                states[key] = 0
+        ctrl = self.controller()
+        ctrl.enter()
+        self.journal["writer_fence"]["release_started_ns"] = time.time_ns()
+        self.verify.return_value = False
+        with self.assertRaisesRegex(release.simple.Hold, "site_check_failed"):
+            ctrl.release()
+        self.assertFalse(self.guard.exists())
+
     @unittest.skipUnless(shutil.which("nginx"), "requires an isolated nginx binary")
     def test_proxy_auth_webhook_replay_and_backend_replacement(self):
         ng = shutil.which("nginx")
