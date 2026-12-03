@@ -99,6 +99,61 @@ provider. Reconcile a partial private start under the common lock before retryin
 Completed sessions return their recorded outcome. Host registration and browser
 acceptance remain separate from source merge.
 
+### Approved API application settings
+
+For an OLD Test API setting the Human specifies the service, names and desired
+values. An administrator checks the consumers in the admitted application source,
+current effective values, protected Compose ENV file and current API release.
+Only enroll ordinary, non-secret application settings. Provider or LIVE switches,
+connections, outbound destinations, identity, credentials and security controls
+keep their separate procedures. Names alone cannot establish these semantics.
+The restricted entry accepts a session identifier. It takes no caller-provided
+variables, values, paths, Compose fragments or commands.
+
+Use the existing administrator registration procedure under the shared lock to
+add one unique record under `site.api_env.sessions.SESSION` in `bindings.json`.
+Preserve other registrations and record the new registry digest in the existing
+adoption history. Bind `release` and `release_plan` to the accepted API session
+and its plan digest. For example, the `approval` field of that record can be
+
+```json
+{
+  "service": "api",
+  "classification": "ordinary-application-setting",
+  "changes": {
+    "V2_STRIPE_LINK_ENABLED": {"before": null, "after": "true"}
+  }
+}
+```
+
+Use application names in the `V2_`, `FEATURE_` or `ORIPA_FEATURE_` namespace.
+New names require only this private registration. Use JSON strings for simple
+scalar values and JSON null for absence. The optional `file_before` and
+`file_after` describe a file value that differs from the effective container
+value, e.g. a Compose default. The executor checks both. A restore uses a fresh
+session with the previous effective and file values from the protected plan.
+Restoring absence removes a previously added assignment and its Compose override.
+An image or base Compose setting that supplies a different effective value causes
+a HOLD before switching. Keep active Compose inputs in their session directories.
+
+Run through the existing restricted entry
+
+```text
+oldtest-deploy api-env --prepare --session SESSION
+oldtest-deploy api-env --session SESSION
+```
+
+The projection checks the whole Compose model and effective image environment.
+The switch uses the admitted image and enrolled PHP evidence with a fresh
+operation-bound receipt. It edits only the approved ENV assignments, recreates
+the API privately, restores egress, reconciles the existing pins, checks API
+health and publishes the observed configuration and Compose fingerprints.
+The executor verifies worker states and the Stripe timer definitions. Repeat the
+same session after interruption. The journal, ENV digests, private network,
+successor identity and two registry publications distinguish the completed
+effects. Resolve an unknown identity under the existing recovery authority.
+The per-change operation requires no repository change, CI, build or migration.
+
 At installation the administrator provisions root-private `ordinary-policy.json`
 beside the bindings. Its fields are `kind=ordinary-v1`, positive integer
 `revision`, `environment=old-test`, `executor=oripa-old-deployer`, enrolled

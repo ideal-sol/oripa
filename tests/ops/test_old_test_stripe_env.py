@@ -165,6 +165,12 @@ class StripeExceptionTests(unittest.TestCase):
             verify()  # Already-rebound unit and identity pins are idempotent.
 
     def test_exception_entry_reconciles_publication_without_repeating_the_switch(self):
+        self.reconcile("stripe-test-env")
+
+    def test_application_entry_resumes_each_effect_once(self):
+        self.reconcile("api-env")
+
+    def reconcile(self, operation):
         with tempfile.TemporaryDirectory() as temp, ExitStack() as stack:
             root = Path(temp)
             session = "EXAMPLE-1"
@@ -206,16 +212,41 @@ class StripeExceptionTests(unittest.TestCase):
             stub(stripe.simple, "http_health")
             gate = stub(stripe.simple, "php_measurement", side_effect=RuntimeError("gate denied"))
             switch = stub(stripe.simple, "switch_service", side_effect=lambda *a, **k: api.update(Id="new"))
+            if operation == "api-env":
+                with patch.object(sys, "path", [str(Path(stripe.__file__).parent), *sys.path]):
+                    app = importlib.import_module("old_test_api_env")
+                changes = {"FEATURE_DENSITY": {"before": None, "after": "2"}}
+                stripe.enroll_context.return_value = changes, release, asset, None
+                env_file = root / "config.env"
+                env_file.write_bytes(b"OTHER=keep\n")
+                api["Config"]["Labels"].update({
+                    "com.docker.compose.project": "fixture",
+                    "com.docker.compose.project.environment_file": str(env_file),
+                    "com.docker.compose.project.config_files": str(root / "base.json")})
+                api["Config"]["Env"] = []
+                def recreate(*args, **kwargs):
+                    api["Id"] = "new"
+                    api["Config"]["Labels"]["com.docker.compose.project.config_files"] = str(folder / app.OVERLAY)
+                switch.side_effect = recreate
+                api["NetworkSettings"] = {"Networks": {"fixture_v2_api_egress": {"NetworkID": "net"}}}
+                stub(app, "worker_states", return_value={})
+                stub(app, "project", return_value=([], {}, after))
             args = SimpleNamespace(session=session, prepare=True)
-            stripe.entry(args, folder)
+            stripe.entry(args, folder, operation)
             args.prepare = False
             with self.assertRaisesRegex(RuntimeError, "gate denied"):
-                stripe.entry(args, folder)
+                stripe.entry(args, folder, operation)
             switch.assert_not_called()
             gate.side_effect = lambda p, s, *a: dict(result="PASS", binding=s, measured=0,
                                                       expires=s["deadline"], receipt_digest="receipt")
+            if operation == "api-env":
+                with patch.object(stripe.simple, "switch_service", side_effect=OSError("after ENV write")):
+                    with self.assertRaisesRegex(OSError, "after ENV write"):
+                        stripe.entry(args, folder, operation)
+                self.assertEqual(env_file.read_bytes(), b"OTHER=keep\nFEATURE_DENSITY=2\n")
+                switch.assert_not_called()
             with self.assertRaisesRegex(OSError, "pin interruption"):
-                stripe.entry(args, folder)
+                stripe.entry(args, folder, operation)
             self.assertEqual(switch.call_count, 1)
             persist = stripe.simple.persist
             def crash(path, value):
@@ -223,9 +254,9 @@ class StripeExceptionTests(unittest.TestCase):
                     raise OSError("interrupted")
                 persist(path, value)
             with patch.object(stripe.simple, "persist", side_effect=crash), self.assertRaises(OSError):
-                stripe.entry(args, folder)
-            stripe.entry(args, folder)
-            stripe.entry(args, folder)
+                stripe.entry(args, folder, operation)
+            stripe.entry(args, folder, operation)
+            stripe.entry(args, folder, operation)
             self.assertEqual(switch.call_count, 1)
             self.assertEqual(rebind.call_count, 2)
             self.assertEqual(json.loads((folder / "journal.json").read_bytes())["terminal"], "PASS")
