@@ -14909,6 +14909,10 @@ The executor now validates the selected API and Admin cached evidence under one 
 and rechecks DB freshness immediately before publishing the fence. The isolated regression covers
 either or both roles expiring, loss of freshness at publication, and recovery after a live intent.
 
+Synchronized with the merged Stripe window change at `61274d79b25a713839839f26d84664fb72a86be3`.
+The fence reuses its settlement checks and verifies historical LIVE payment intents and paid-point
+accounting while requiring the running API to use TEST. No temporary operation permission is required.
+
 ## NEWPROD-20261204-STRIPE — Stripe Production Authority preparation
 
 Runbook v1.1 steps 1–2, R3 / Strict Change / deferred activation. Protected main includes #758. The runtime checkout is the #757 squash; the OLD Test control changes and ongoing security-gate work have no runtime authority. The manifest pins the reviewed source, its checks, contracts, migration order and release scope.

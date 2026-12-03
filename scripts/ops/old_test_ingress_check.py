@@ -9,21 +9,30 @@ import old_test_host as host
 import old_test_migration_host as migration
 import old_test_simple as simple
 from old_test_simple_source import require
+from old_test_stripe_window import CLEAR as STRIPE_SETTLED
 
 
 # Run against the existing verified database binding in a read-only transaction.
 # Only aggregate state crosses the database boundary.
-FINANCE = """BEGIN READ ONLY; SET LOCAL statement_timeout='5s';
+FINANCE = f"""BEGIN READ ONLY; SET LOCAL statement_timeout='5s';
+SET LOCAL search_path = pg_catalog, public;
 SELECT json_build_object('database',current_database(),
- 'open', (SELECT count(*) FROM public.payments WHERE provider_code='stripe' AND status NOT IN ('succeeded','failed','expired','canceled')),
- 'uncertain', (SELECT count(*) FROM public.stripe_checkout_attempts a
-   LEFT JOIN public.stripe_checkout_sessions s ON s.payment_id=a.payment_id AND s.session_id=a.session_id
-   WHERE a.state='pending' OR (a.state='created' AND s.id IS NULL)),
- 'live', (SELECT count(*) FROM public.stripe_checkout_sessions WHERE livemode),
- 'unfinished_sessions', (SELECT count(*) FROM public.stripe_checkout_sessions WHERE session_status IS NULL OR session_status NOT IN ('complete','expired')),
+ 'settled', ({STRIPE_SETTLED}),
+ 'live_history_consistent', NOT EXISTS (
+    SELECT FROM public.payments p
+    LEFT JOIN public.payment_commercial_classifications c ON c.payment_id=p.id
+    LEFT JOIN public.stripe_checkout_sessions s ON s.payment_id=p.id
+    LEFT JOIN public.payment_point_grants g ON g.payment_id=p.id
+    WHERE (s.livemode OR (p.provider_code='stripe' AND c.classification='commercial' AND p.status='succeeded'))
+      AND (p.provider_code <> 'stripe' OR s.livemode IS DISTINCT FROM true
+        OR (p.status='succeeded' AND (s.payment_intent_id IS NULL
+          OR p.provider_payment_id IS DISTINCT FROM s.payment_intent_id
+          OR (SELECT sum(l.amount_delta) FROM public.point_ledger_entries l
+              WHERE l.point_operation_id=g.point_operation_id AND l.point_type='paid') IS DISTINCT FROM p.amount))
+        OR (p.status <> 'succeeded' AND (s.payment_status IS DISTINCT FROM 'unpaid' OR g.payment_id IS NOT NULL)))),
  'states', (SELECT json_agg(row_to_json(q)) FROM
-    (SELECT s.session_status,s.payment_status,p.status,count(*) n FROM public.stripe_checkout_sessions s
-     JOIN public.payments p ON p.id=s.payment_id GROUP BY 1,2,3 ORDER BY 1,2,3) q),
+    (SELECT s.livemode,s.session_status,s.payment_status,p.status,count(*) n FROM public.stripe_checkout_sessions s
+     JOIN public.payments p ON p.id=s.payment_id GROUP BY 1,2,3,4 ORDER BY 1,2,3,4) q),
  'latest', (SELECT coalesce(max(id),0) FROM public.stripe_checkout_attempts),
  'attempts', (SELECT count(*) FROM public.stripe_checkout_attempts));
 ROLLBACK;"""
@@ -36,7 +45,7 @@ def financial_state(plan, settings, phase, guard):
     env = dict(pair.split("=", 1) for pair in api["Config"]["Env"])
     require(env.get("V2_STRIPE_MODE") == "test", "writer_fence_test_mode_required")
     state = migration.read_database(settings, FINANCE)
-    return {"safe": all(state[key] == 0 for key in ("open", "uncertain", "live", "unfinished_sessions")),
+    return {"safe": state["settled"] is True and state["live_history_consistent"] is True,
             "snapshot": simple.digest(state)}
 
 

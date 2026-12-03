@@ -767,8 +767,10 @@ migration, keep the existing closure while restoring evidence for the same admit
   `fence` or `online` on its existing approved blob entry. The existing literal
   create-table classifier can proceed online. `switch_sources` may list a reviewed API
   source needing closed ingress even without migration. The default financial reader
-  checks Stripe TEST, pending payments and attempts, live sessions and unfinished
-  sessions on the verified OLD database. A different approved scope can pin its own
+  requires Stripe TEST and uses the Stripe window settlement checks on the verified OLD
+  database, including Session classification, pending attempts and undelivered Stripe work.
+  Settled LIVE history can remain: a paid Session must match its payment intent and paid-point
+  grant, and an unsuccessful Session must be expired and unpaid with no grant. A different approved scope can pin its own
   read-only `financial_reader` in the same binding.
 * Install the example response upstreams in the OLD nginx configuration. In every enrolled
   public writer location, retain its TLS, Basic, method, source allowlist, headers and

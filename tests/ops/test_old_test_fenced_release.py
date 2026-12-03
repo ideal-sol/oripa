@@ -2,6 +2,7 @@ import contextlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import base64
 import http.client
+import json
 import os
 from pathlib import Path
 import shutil
@@ -125,14 +126,20 @@ class FencedReleaseTest(unittest.TestCase):
 
     def test_ambiguous_finance_does_not_open_a_partial_release(self):
         import old_test_ingress_check as check
-        states = dict(open=0, uncertain=0, live=0, unfinished_sessions=0)
-        with patch.object(check.host, "container", return_value={"Config": {"Env": ["V2_STRIPE_MODE=test"]}}), patch.object(
-                check.migration, "read_database", return_value=states):
+        state = {"settled": True, "live_history_consistent": True}
+        env = {"Config": {"Env": ["V2_STRIPE_MODE=test"]}}
+        with patch.object(check.host, "container", return_value=env), patch.object(
+                check.migration, "read_database", return_value=state) as read:
             self.assertTrue(check.financial_state({}, {}, "before", Mock())["safe"])
-            for key in states:
-                states[key] = 1
-                self.assertFalse(check.financial_state({}, {}, "closed", Mock())["safe"])
-                states[key] = 0
+            for key in state:
+                for value in (False, None):
+                    with patch.dict(state, {key: value}):
+                        self.assertFalse(check.financial_state({}, {}, "closed", Mock())["safe"])
+            read.reset_mock()
+            env["Config"]["Env"] = ["V2_STRIPE_MODE=live"]
+            with self.assertRaisesRegex(release.simple.Hold, "test_mode_required"):
+                check.financial_state({}, {}, "before", Mock())
+            read.assert_not_called()
         ctrl = self.controller()
         ctrl.enter()
         self.journal["writer_fence"]["release_started_ns"] = time.time_ns()
@@ -140,6 +147,69 @@ class FencedReleaseTest(unittest.TestCase):
         with self.assertRaisesRegex(release.simple.Hold, "site_check_failed"):
             ctrl.release()
         self.assertFalse(self.guard.exists())
+
+    @unittest.skipUnless(os.environ.get("OLD_TEST_ISOLATED_IMAGE"), "requires isolated local Docker fixtures")
+    def test_fence_allows_settled_live_history_and_rejects_inconsistent_work(self):
+        import old_test_ingress_check as check
+        pg = subprocess.check_output(["docker", "run", "--pull", "never", "--rm", "-d", "--network", "none",
+                                      "--tmpfs", "/var/lib/postgresql/data", "-e", "POSTGRES_HOST_AUTH_METHOD=trust",
+                                      "postgres:17-alpine"], text=True, timeout=30).strip()
+        self.addCleanup(subprocess.run, ["docker", "stop", pg], check=True, capture_output=True, timeout=30)
+        cmd = ["docker", "exec", pg, "psql", "-XqAt", "-v", "ON_ERROR_STOP=1", "-U", "postgres", "-c"]
+        for _ in range(60):
+            if subprocess.run(cmd + ["SELECT 1"], capture_output=True, timeout=5).returncode == 0:
+                break
+            time.sleep(0.25)
+
+        def sql(statement):
+            return subprocess.check_output(cmd + [statement], text=True, timeout=15).strip()
+
+        sql("""CREATE TABLE payments(id int PRIMARY KEY, provider_code text, status text, amount int, provider_payment_id text);
+            CREATE TABLE stripe_checkout_attempts(id int, payment_id int, session_id text, state text);
+            CREATE TABLE stripe_checkout_sessions(id int, payment_id int, session_id text, session_status text,
+                                                 payment_status text, livemode bool, payment_intent_id text);
+            CREATE TABLE payment_commercial_classifications(payment_id int, classification text);
+            CREATE TABLE payment_provider_events(provider_code text, external_event_id text, event_type text);
+            CREATE TABLE outbox_messages(topic text, status text, deduplication_key text);
+            CREATE TABLE payment_point_grants(payment_id int UNIQUE, point_operation_id int);
+            CREATE TABLE point_ledger_entries(point_operation_id int, point_type text, amount_delta int);
+            INSERT INTO payments VALUES (1,'stripe','succeeded',100,'intent'),(2,'stripe','canceled',100,NULL),
+                                        (3,'stripe','canceled',200,NULL),(4,'stripe','succeeded',100,'test-intent');
+            INSERT INTO stripe_checkout_sessions VALUES (1,1,'one','complete','paid',true,'intent'),
+                (2,2,'two','expired','unpaid',true,NULL),(3,3,'three','expired','unpaid',true,NULL),
+                (4,4,'four','complete','paid',false,'test-intent');
+            INSERT INTO stripe_checkout_attempts SELECT id,payment_id,session_id,'created' FROM stripe_checkout_sessions;
+            INSERT INTO payment_commercial_classifications SELECT id,CASE WHEN id=4 THEN 'test' ELSE 'commercial' END FROM payments;
+            INSERT INTO payment_point_grants VALUES (1,11),(4,44);
+            INSERT INTO point_ledger_entries VALUES (11,'paid',100),(44,'paid',100);
+            INSERT INTO payment_provider_events VALUES ('stripe','receipt:event','checkout.session.completed');
+            INSERT INTO outbox_messages VALUES ('payment.stripe','delivered','stripe.receipt:event');""")
+        settled = json.loads(sql(check.FINANCE))
+        self.assertIs(settled["settled"], True)
+        self.assertIs(settled["live_history_consistent"], True)
+        self.assertEqual(sum(row["n"] for row in settled["states"] if row["livemode"]), 3)
+        # Roll back each mutation inside the disposable fixture. Exercise the reader's actual SELECT.
+        select = check.FINANCE[check.FINANCE.index("SELECT json_build_object"):]
+        cases = [
+            ("UPDATE payments SET status='requires_action' WHERE id=2", "settled"),
+            ("UPDATE stripe_checkout_sessions SET session_status='open' WHERE id=2", "settled"),
+            ("UPDATE stripe_checkout_attempts SET state='pending' WHERE id=3", "settled"),
+            ("UPDATE stripe_checkout_attempts SET session_id='unknown' WHERE id=3", "settled"),
+            ("UPDATE payment_commercial_classifications SET classification='test' WHERE payment_id=1", "settled"),
+            ("UPDATE stripe_checkout_sessions SET livemode=NULL WHERE id=2", "settled"),
+            ("UPDATE outbox_messages SET status='processing'", "settled"),
+            ("DELETE FROM outbox_messages", "settled"),
+            ("DELETE FROM payment_point_grants WHERE payment_id=1", "live_history_consistent"),
+            ("UPDATE point_ledger_entries SET amount_delta=99 WHERE point_operation_id=11", "live_history_consistent"),
+            ("UPDATE payments SET provider_payment_id='other' WHERE id=1", "live_history_consistent"),
+            ("UPDATE stripe_checkout_sessions SET payment_status='paid' WHERE id=2", "live_history_consistent"),
+            ("INSERT INTO payment_point_grants VALUES (3,33)", "live_history_consistent"),
+            ("DELETE FROM stripe_checkout_sessions WHERE id=1", "live_history_consistent"),
+        ]
+        for change, field in cases:
+            with self.subTest(change=change):
+                self.assertIs(json.loads(sql("BEGIN; " + change + "; " + select))[field], False)
+        self.assertEqual(json.loads(sql(check.FINANCE)), settled)
 
     @unittest.skipUnless(shutil.which("nginx"), "requires an isolated nginx binary")
     def test_proxy_auth_webhook_replay_and_backend_replacement(self):
