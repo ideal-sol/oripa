@@ -22,6 +22,13 @@ RUN pnpm --filter @oripa/admin build
 
 FROM node:22.23.5-alpine@sha256:1314fb30ec37592d5845e5a160d522c0e680972aa534549940b8d73bde88481a AS production
 
+RUN apk add --no-cache \
+    busybox=1.37.0-r32 \
+    busybox-binsh=1.37.0-r32 \
+    ssl_client=1.37.0-r32 \
+    libcrypto3=3.5.10-r0 \
+    libssl3=3.5.10-r0
+
 ARG OCI_VERSION
 ARG OCI_REVISION
 ARG OCI_CREATED
