@@ -3079,6 +3079,13 @@ export interface components {
                 /** @description この会員への確定済み特典付与が存在するか。 */
                 granted: boolean;
             };
+            identity_recovery_action?: {
+                /** @enum {string} */
+                code: "start_identity_reauthentication";
+                /** @enum {string} */
+                label: "LINEを連携する";
+                href: null;
+            };
             /** @description 確認機能有効かつLINE連携済みで、友だち未確認または特典有効・未受取の場合の再認証操作。 */
             secondary_action?: components["schemas"]["LineFriendStateAction"] | null;
             /** @description Current Userへ有効なLINE External IdentityがLink済みか。 */

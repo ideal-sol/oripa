@@ -1,4 +1,6 @@
-# LINE D7 friend ID recovery — design and manual runbook
+# LINE D7 friend ID recovery — historical design and runbook
+
+> Bulk acquisition and the commands below are retired by LINE-SUBJECT-RECOVERY-20261204. Retain run, staging and recovered-friend records.
 
 > Authorization update (2026-11-18): [latest Human decision](LINE_D1_D7_AUTHORIZATION_OVERRIDE_2026-11-18.md) supersedes all LINE-specific Fresh MFA/TOTP/WebAuthn requirements below. Existing roles, login/session, CSRF and D7 Human/provider attestations remain required.
 

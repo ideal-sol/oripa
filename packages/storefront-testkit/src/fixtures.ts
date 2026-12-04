@@ -1864,6 +1864,15 @@ export const PUBLIC_EXTERNAL_IDENTITY_FIXTURE = Object.freeze({
 });
 
 export const PUBLIC_LINE_FRIEND_STATE_FIXTURES = Object.freeze({
+  recovery_required: {
+    linked: true,
+    friend_confirmed: true,
+    is_line_user: true,
+    status: { code: "confirmed", label: "LINEユーザー" },
+    primary_action: { code: "none", label: null, href: null },
+    identity_recovery_action: { code: "start_identity_reauthentication", label: "LINEを連携する", href: null },
+    reward: { enabled: true, point_amount: 500, granted: true },
+  },
   unlinked: {
     reward: { enabled: true, point_amount: 500, granted: false },
     secondary_action: null,

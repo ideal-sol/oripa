@@ -2,7 +2,7 @@
   "openapi": "3.1.1",
   "info": {
     "title": "Oripa Public API",
-    "version": "2.0.0-alpha.52",
+    "version": "2.0.0-alpha.53",
     "license": {
       "name": "UNLICENSED",
       "identifier": "LicenseRef-Proprietary"
@@ -10403,6 +10403,32 @@
               "granted": {
                 "type": "boolean",
                 "description": "この会員への確定済み特典付与が存在するか。"
+              }
+            }
+          },
+          "identity_recovery_action": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "code",
+              "label",
+              "href"
+            ],
+            "properties": {
+              "code": {
+                "type": "string",
+                "enum": [
+                  "start_identity_reauthentication"
+                ]
+              },
+              "label": {
+                "type": "string",
+                "enum": [
+                  "LINEを連携する"
+                ]
+              },
+              "href": {
+                "type": "null"
               }
             }
           },

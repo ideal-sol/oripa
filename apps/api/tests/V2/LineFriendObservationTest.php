@@ -66,6 +66,24 @@ final class LineFriendObservationTest extends TestCase
         self::assertNull($vault->rawSubjectFor($user));
     }
 
+    public function test_matching_recovered_subject_suppresses_reauthentication_without_changing_friendship(): void
+    {
+        [$user, $subject, $account] = $this->linked();
+        $vault = app(V2LineSubjectVault::class);
+        $botId = app(\App\Domain\Line\Services\V2LineConfiguration::class)->botId();
+        $record = ['line_bot_id' => $botId, 'observed_at_ms' => now()->getTimestampMs()];
+        DB::table('line_recovered_friends')->insert($record + [
+            'subject_hash' => $vault->canonicalHash('unrelated'), 'subject_ciphertext' => Crypt::encryptString('unrelated'),
+        ]);
+        self::assertTrue($vault->needsRecovery($user->id));
+        DB::table('line_recovered_friends')->insert($record + [
+            'subject_hash' => $account->subject_hash, 'subject_ciphertext' => Crypt::encryptString($subject),
+        ]);
+        self::assertFalse($vault->needsRecovery($user->id));
+        self::assertNull($account->fresh()->subject_ciphertext);
+        self::assertSame(0, DB::table('line_friendships')->where('user_id', $user->id)->count());
+    }
+
     #[DataProvider('databaseTimeZones')]
     public function test_false_without_friendship_rejects_delayed_follow_and_equal_time_unfollow_wins(string $zone): void
     {
@@ -200,6 +218,7 @@ final class LineFriendObservationTest extends TestCase
             DB::beginTransaction();
             [, $subject, $account] = $this->linked();
             DB::table('external_identity_accounts')->where('id', $account->id)->update(['subject_ciphertext' => $ciphertext]);
+            self::assertFalse(app(V2LineSubjectVault::class)->needsRecovery($account->user_id));
             try {
                 app(V2LineSubjectVault::class)->backfill($subject);
                 self::fail('Invalid stored subject was accepted');

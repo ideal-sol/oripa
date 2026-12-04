@@ -40,6 +40,23 @@ final class V2LineSubjectVault
         }, 3);
     }
 
+    public function needsRecovery(int $userId): bool
+    {
+        $identity = DB::table('external_identity_accounts')->where('user_id', $userId)
+            ->where('provider', 'line')->where('issuer', 'https://access.line.me')
+            ->whereNull('revoked_at')->whereNull('superseded_at')
+            ->first(['subject_hash', 'subject_ciphertext']);
+        if ($identity === null || $identity->subject_ciphertext !== null) return false;
+
+        // The vault binds ciphertext to the subject. Delivery eligibility is BOT-specific.
+        foreach (['line_friendships', 'line_pending_follows', 'line_recovered_friends'] as $table) {
+            $rows = DB::table($table)->where('subject_hash', $identity->subject_hash);
+            if ($table === 'line_friendships') $rows->whereNull('superseded_at')->where('user_id', $userId);
+            if ($rows->whereNotNull('subject_ciphertext')->exists()) return false;
+        }
+        return true;
+    }
+
     public function canonicalHash(#[SensitiveParameter] string $subject): string
     {
         $hashes = $this->hashes($subject);

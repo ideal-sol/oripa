@@ -73,6 +73,7 @@ final class CurrentUserLineFriendStateReadContractTest extends TestCase
                 'reward' => ['enabled' => false, 'point_amount' => null, 'granted' => false],
                 'secondary_action' => null,
                 'callback_result' => null,
+                'identity_recovery_action' => ['code' => 'start_identity_reauthentication', 'label' => 'LINEを連携する', 'href' => null],
                 'linked' => true,
                 'friend_confirmed' => false,
                 'is_line_user' => false,
@@ -112,6 +113,7 @@ final class CurrentUserLineFriendStateReadContractTest extends TestCase
         $this->getJson('/api/v2/me/line-friend-state')
             ->assertOk()
             ->assertExactJson([
+                'identity_recovery_action' => ['code' => 'start_identity_reauthentication', 'label' => 'LINEを連携する', 'href' => null],
                 'linked' => true,
                 'friend_confirmed' => true,
                 'is_line_user' => true,

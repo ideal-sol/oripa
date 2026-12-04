@@ -1,3 +1,11 @@
+## LINE-SUBJECT-RECOVERY-20261204 — LINE ID補完とD7一括取得廃止
+
+- R3 / Strict Change / Application Runtime Activation deferred / Issue none。Git 作業 ID は LINESUB-20261204。
+- 連携済み会員の同一 subject に暗号文がない場合、既存の再認証を案内する任意の表示アクションを追加。保存・友だち判定・特典・CV・配信は既存処理を使用。
+- 一括取得コマンドと専用通信経路を廃止。保存済み観測・監査・staging・Migrationは保持。
+- 初回CIのsecurity-gateがLaravel v13.40.0の16件で停止したため、追加Human承認によりComposer lockのLaravelのみv13.44.1へ更新。最も遅い修正境界は13.44.1。Composer監査0件、追加・削除パッケージ0。
+- Public alpha.53、Client/Testkit alpha.59 の発行前候補。正式発行、Storefront採用、Ready・Merge・環境反映は別承認。検証結果と最終HEADはDraft PRに記録する。
+
 ## SEC-PAM-20261127 — Debian Bookworm PAM security update
 
 - R3 / Strict Change / Application Runtime Activation deferred / Issue none. Dedicated branch `fix/SEC-PAM-20261127`, base `a7095dc4955960a7d66f3d9b7a04f631f3e6624e`.
