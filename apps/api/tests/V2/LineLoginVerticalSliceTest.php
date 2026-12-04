@@ -790,6 +790,11 @@ final class LineLoginVerticalSliceTest extends TestCase
         $user = $this->user('recovery-delivery@example.test');
         $subject = 'synthetic-hash-only-friend';
         $account = $this->account($user, $subject);
+        // Positive BOT evidence predates recovery. The callback only fills the missing ID.
+        DB::table('line_friend_observations')->insert([
+            'line_bot_id' => $botId, 'external_identity_account_id' => $account->id,
+            'friend' => true, 'observed_at_ms' => now()->subDay()->getTimestampMs(),
+        ]);
         DB::table('line_friendships')->insert([
             'public_id' => (string) Str::uuid7(), 'line_bot_id' => $botId, 'user_id' => $user->id,
             'subject_hash' => $account->subject_hash, 'status' => 'friend', 'followed_at' => now()->subDay(),
