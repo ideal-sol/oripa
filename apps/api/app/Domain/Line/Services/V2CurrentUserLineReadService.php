@@ -43,6 +43,9 @@ final class V2CurrentUserLineReadService
         $granted = DB::table('line_friendships')->where('user_id', $user->id)->whereNotNull('point_operation_id')->exists();
         $recheck = (bool) config('v2_line.friendship_check_enabled', false) && $state['linked']
             && ($status['code'] === 'friend_add_required' || ($enabled && ! $granted));
+        if ($state['linked'] && app(V2LineSubjectVault::class)->needsRecovery((int) $user->id)) {
+            $state['identity_recovery_action'] = ['code' => 'start_identity_reauthentication', 'label' => 'LINEを連携する', 'href' => null];
+        }
         return [...$state, 'status' => $status, 'primary_action' => $action,
             'reward' => ['enabled' => $enabled, 'point_amount' => $enabled ? (int) $setting->reward_point_amount : null, 'granted' => $granted],
             'secondary_action' => $recheck ? ['code' => 'start_friendship_recheck', 'label' => '友だち追加を確認する', 'href' => null] : null,

@@ -20,9 +20,11 @@ transactions. The callback snapshots before completing External Identity and
 records after reconciling pending follow. Webhook follow uses the event
 timestamp, verified observation uses observation time and pending follow
 reconciliation uses completion time. The conversion insert runs in a
-savepoint with no identifying values in failure logs. D7 acquisition and its
-recipient resolver update delivery evidence only, and have no canonical
-friendship writer. Existing history recovered during pending reads is always
+savepoint with no identifying values in failure logs. D7 bulk follower acquisition
+is retired. Linked members with only a subject hash can restore their encrypted
+ID through LINE reauthentication on /mypage/line. Retain historical recovered
+friends, run and staging records. The recipient resolver continues to use existing
+delivery evidence. Existing history recovered during pending reads is always
 suppressed.
 
 Pending, claim and delivered require the current authenticated SMS-verified

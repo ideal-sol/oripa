@@ -761,10 +761,16 @@ final class LineLoginVerticalSliceTest extends TestCase
         $this->provider->friendFlag = true;
         $user = $this->user('friendship-reauth@example.test');
         $this->account($user, 'synthetic-reauth-subject');
+        $vault = app(\App\Domain\Line\Services\V2LineSubjectVault::class);
+        self::assertTrue($vault->needsRecovery($user->id));
+        $account = ExternalIdentityAccount::query()->where('user_id', $user->id)->sole();
         [$request, $session] = $this->authenticatedRequest($user);
         $started = $this->start('reauthentication', $user, $request);
         $this->provider->claims($started['query']['nonce'], 'synthetic-reauth-subject', null);
         $result = $this->completeLine($started, 'synthetic-reauth-code', $session);
+        self::assertFalse($vault->needsRecovery($user->id));
+        self::assertEquals($account->linked_at, $account->fresh()->linked_at);
+        self::assertSame($account->subject_hash, $account->fresh()->subject_hash);
         self::assertNull($result['line_result']);
         self::assertSame('friend', DB::table('line_friendships')->value('status'));
         self::assertNotNull(ExternalIdentityAccount::query()->where('user_id', $user->id)->value('subject_ciphertext'));
