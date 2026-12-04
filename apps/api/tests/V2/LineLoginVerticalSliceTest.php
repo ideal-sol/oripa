@@ -12,8 +12,11 @@ use App\Domain\Identity\Services\V2IdentityCorrelation;
 use App\Domain\Identity\Services\V2LineOidcHttpTransport;
 use App\Domain\Identity\Services\V2PasswordPolicy;
 use App\Domain\Identity\Services\V2SessionManager;
+use App\Domain\Line\Enums\V2LineDeliveryPurpose;
+use App\Domain\Line\Enums\V2LineRecipientGroup;
 use App\Domain\Line\Services\V2LineFriendService;
 use App\Domain\Line\Services\V2LineFriendStateService;
+use App\Domain\Line\Services\V2LineRecipientResolver;
 use App\Models\V2\AuditLog;
 use App\Models\V2\ExternalIdentityAccount;
 use App\Models\V2\ExternalIdentityTransaction;
@@ -760,10 +763,9 @@ final class LineLoginVerticalSliceTest extends TestCase
         config(['v2_line.friendship_check_enabled' => true]);
         $this->provider->friendFlag = true;
         $user = $this->user('friendship-reauth@example.test');
-        $this->account($user, 'synthetic-reauth-subject');
+        $account = $this->account($user, 'synthetic-reauth-subject');
         $vault = app(\App\Domain\Line\Services\V2LineSubjectVault::class);
         self::assertTrue($vault->needsRecovery($user->id));
-        $account = ExternalIdentityAccount::query()->where('user_id', $user->id)->sole();
         [$request, $session] = $this->authenticatedRequest($user);
         $started = $this->start('reauthentication', $user, $request);
         $this->provider->claims($started['query']['nonce'], 'synthetic-reauth-subject', null);
@@ -774,6 +776,43 @@ final class LineLoginVerticalSliceTest extends TestCase
         self::assertNull($result['line_result']);
         self::assertSame('friend', DB::table('line_friendships')->value('status'));
         self::assertNotNull(ExternalIdentityAccount::query()->where('user_id', $user->id)->value('subject_ciphertext'));
+    }
+
+    public function test_hash_only_friend_rejects_another_account_then_recovers_for_delivery(): void
+    {
+        config(['v2_line.friendship_check_enabled' => false]);
+        $botId = DB::table('line_bots')->insertGetId([
+            'public_id' => (string) Str::uuid7(), 'name' => 'Synthetic recovery BOT',
+            'channel_id' => '9876543', 'channel_secret_ciphertext' => \Illuminate\Support\Facades\Crypt::encryptString('synthetic'),
+            'is_active' => true, 'connection_status' => 'succeeded', 'connected_at' => now(),
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+        $user = $this->user('recovery-delivery@example.test');
+        $subject = 'synthetic-hash-only-friend';
+        $account = $this->account($user, $subject);
+        DB::table('line_friendships')->insert([
+            'public_id' => (string) Str::uuid7(), 'line_bot_id' => $botId, 'user_id' => $user->id,
+            'subject_hash' => $account->subject_hash, 'status' => 'friend', 'followed_at' => now()->subDay(),
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+        $resolver = app(V2LineRecipientResolver::class);
+        $recipients = fn () => iterator_to_array($resolver->resolve(V2LineRecipientGroup::LinkedMembers, V2LineDeliveryPurpose::Transactional));
+        self::assertSame([], $recipients());
+        [$request, $session] = $this->authenticatedRequest($user);
+        $wrong = $this->start('reauthentication', $user, $request);
+        $this->provider->claims($wrong['query']['nonce'], 'different-synthetic-subject', null);
+        $this->expectCode('EXTERNAL_IDENTITY_AUTHENTICATION_FAILED',
+            fn () => $this->completeLine($wrong, 'synthetic-wrong-code', $session));
+        self::assertNull($account->fresh()->subject_ciphertext);
+        $retry = $this->start('reauthentication', $user, $request);
+        $this->provider->claims($retry['query']['nonce'], $subject, null);
+        $this->completeLine($retry, 'synthetic-correct-code', $session);
+        $restored = $recipients();
+        self::assertCount(1, $restored);
+        self::assertTrue($resolver->eligibleBeforeSend($restored[0], V2LineDeliveryPurpose::Transactional));
+        self::assertEquals($account->linked_at, $account->fresh()->linked_at);
+        self::assertNull(DB::table('line_friendships')->where('user_id', $user->id)->sole()->point_operation_id);
+        self::assertSame(0, DB::table('user_conversion_events')->where('user_id', $user->id)->count());
     }
 
     public function test_disabled_check_keeps_reauthentication_free_of_pending_reward_mutation(): void
