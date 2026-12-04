@@ -1,0 +1,169 @@
+"""OLD Test ingress admission controlled by two root-owned permits on the proxy host."""
+import json
+import os
+import re
+from pathlib import Path
+import time
+
+import old_test_host as host
+from old_test_image_reports import prepared_image_evidence
+import old_test_simple as simple
+from old_test_simple_source import require
+
+
+def sync(directory):
+    fd = os.open(directory, os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+class WriterFence:
+    def __init__(self, plan, spec, journal, save, guard):
+        self.plan, self.journal, self.save, self.guard = plan, journal, save, guard
+        self.root = Path(spec["permit_directory"])
+        for path in (*self.root.parents, self.root):
+            simple.trusted(path, directory=True)
+        self.permit = self.root / "deploy-open"
+        self.human = self.root / "human-open"
+        self.held = self.root / ("held-" + plan["session"])
+        from old_test_ingress_check import check
+        self.verify = check
+        self.binding = simple.digest(plan)
+
+    def check(self, phase):
+        self.guard()
+        require(self.verify(self.plan, self.journal, phase, self.guard) is True,
+                "writer_fence_site_check_failed")
+
+    def owned(self):
+        require(self.held.is_file() and not self.permit.exists(), "writer_fence_ownership_changed")
+        simple.trusted(self.held, private=True)
+        stat = self.held.stat()
+        require(self.journal["writer_fence"]["permit"] == [stat.st_dev, stat.st_ino],
+                "writer_fence_permit_changed")
+
+    def enter(self):
+        state = self.journal.get("writer_fence")
+        if state is not None:
+            require(state["plan"] == self.binding, "writer_fence_plan_changed")
+            if state.get("cancelling"):
+                self.cancel_if_untouched()
+                state = self.journal.get("writer_fence")
+                require(state is None, "writer_fence_cancel_unknown")
+            if state and "release_started_ns" in state:
+                return
+        # A pre-existing manual closure is never acquired as our own.
+        if not self.held.exists():
+            require(self.human.is_file(), "human_ingress_closed")
+            simple.trusted(self.human, private=True)
+            simple.trusted(self.permit, private=True)
+            self.check("before")
+            info = self.permit.stat()
+            identity = [info.st_dev, info.st_ino]
+            with prepared_image_evidence(self.plan, self.journal["assets"], self.guard) as check_security:
+                if state is None:
+                    state = {"plan": self.binding, "permit": identity, "start_ns": time.time_ns()}
+                    self.journal["writer_fence"] = state
+                    self.save(self.journal)
+                require(state["permit"] == identity, "writer_fence_permit_changed")
+                check_security()
+                os.rename(self.permit, self.held)
+                sync(self.root)
+        self.owned()
+        self.check("closed")
+
+    def cancel_if_untouched(self):
+        state = self.journal["writer_fence"]
+        if "release_started_ns" in state and not state.get("cancelling"):
+            return
+        if any(not key.startswith("prepare-build/") for key in self.journal.get("completed", {})):
+            return
+        if not state.get("cancelling"):
+            self.owned()
+            self.check("unchanged")
+            state["cancelling"] = True
+            state["release_started_ns"] = time.time_ns()
+            self.save(self.journal)
+        self.release()
+        self.journal["last_cancelled_fence"] = self.journal.pop("writer_fence")
+        self.save(self.journal)
+
+    def release(self):
+        state = self.journal["writer_fence"]
+        if "released_ns" in state:
+            return
+        if "release_started_ns" not in state:
+            self.owned()
+            self.check("accepted")
+            state["release_started_ns"] = time.time_ns()
+            self.save(self.journal)
+        elif not self.permit.exists():
+            # A crash can separate the durable intent from opening the route.
+            self.owned()
+            self.check("unchanged" if state.get("cancelling") else "accepted")
+        self.guard()
+        if not self.permit.exists():
+            self.owned()
+            os.link(self.held, self.permit)
+            sync(self.root)
+        simple.trusted(self.permit, private=True)
+        st = self.permit.stat()
+        require(state["permit"] == [st.st_dev, st.st_ino], "writer_fence_release_unknown")
+        if self.held.exists():
+            require(self.permit.samefile(self.held), "writer_fence_release_unknown")
+            self.held.unlink()
+            sync(self.root)
+        # Human's separate permit stays under Human ownership, even if it was
+        # withdrawn during our release. Never create it or undo application maintenance.
+        self.check("released")
+        state["released_ns"] = time.time_ns()
+        state["duration_ns"] = state["released_ns"] - state["start_ns"]
+        self.save(self.journal)
+
+
+def select(plan, journal, save, guard):
+    site = host.config(plan)
+    spec = site["database"].get("writer_fence")
+    require(spec is not None or not plan["migration"]["files"], "writer_fence_scope_not_enrolled")
+    if spec is None:
+        return None
+    require(simple.SESSION.fullmatch(plan["session"]), "invalid_session")
+    source = plan["sources"].get(simple.PLATFORM, {}).get("sha")
+    files = plan["migration"]["files"]
+    needs_fence = False
+    if files:
+        import old_test_migration_host as migration
+        inventory = migration.files(site, source)
+        for name in files:
+            blob = inventory[name]
+            if blob in site["database"]["reviewed_additions"]:
+                definition = migration.classification(site, source, name, blob)
+                require(definition.get("ingress") in ("online", "fence"), "migration_ingress_unclassified")
+                needs_fence |= definition["ingress"] == "fence"
+            else:
+                # The existing classifier accepts only literal additive CREATE TABLE here.
+                migration.classification(site, source, name, blob)
+    selected = needs_fence or ("api" in plan["targets"] and source in spec.get("switch_sources", []))
+    if selected:
+        # Other virtual hosts stay online. Bind their reviewed writer code
+        # and routes by git object so unrelated releases reuse the same proof.
+        inputs = spec["unfenced_writer_inputs"]
+        require(inputs and simple.SHA.fullmatch(source), "shared_writer_compatibility_unknown")
+        current = host.container(site, "api")["Config"]["Labels"]["org.opencontainers.image.revision"]
+        require(simple.SHA.fullmatch(current), "shared_writer_runtime_unknown")
+        for name, oid in inputs.items():
+            require(re.fullmatch(r"[A-Za-z0-9_./-]+", name) and not Path(name).is_absolute()
+                    and ".." not in Path(name).parts and simple.SHA.fullmatch(oid), "invalid_writer_input")
+            for revision in {source, current}:
+                actual = host.run(["/usr/bin/git", "-C", site["database"]["source_repository"],
+                                   "rev-parse", "--verify", revision + ":" + name])
+                require(actual.decode().strip() == oid, "shared_writer_compatibility_unknown")
+        require("prepare-evidence" in json.loads(host.checked_file(simple.BINDINGS, True))["operations"],
+                "writer_fence_preparation_not_enrolled")
+    if not selected:
+        # A competing operation cannot switch underneath a paused fenced release.
+        require((Path(spec["permit_directory"]) / "deploy-open").is_file(), "another_writer_fence_active")
+        return None
+    return WriterFence(plan, spec, journal, save, guard)

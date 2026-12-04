@@ -336,7 +336,7 @@ def entry(args, folder, host):
                 session()
                 common()
                 f2b()
-                simple.canonical_idle()
+                simple.canonical_idle(args.session)
             check()
             return check
         path = folder / "plan.json"

@@ -25,7 +25,8 @@ def checked(ref_value, private=False):
 def bound(plan, target, scope, guard):
     if plan.get("operation") in ("stripe-test-env", "api-env", "stripe-window-env"):
         from old_test_stripe_env import authority_inputs
-        return authority_inputs(plan, target, scope, guard)
+        folder, material = authority_inputs(plan, target, scope, guard)
+        return folder, refresh(plan, host.cached(plan, "api"), material, guard)
     folder, go = host.approved(plan, guard)
     affected, _ = simple.shape(plan, plan["targets"])
     require(target == "api", "php_role_outside_plan")
@@ -65,7 +66,7 @@ def bound(plan, target, scope, guard):
         and a["authority"]["source_pr"] == plan["sources"][PLATFORM]["pr"],
         "php_artifact_mismatch",
     )
-    return folder, material
+    return folder, refresh(plan, item, material, guard)
 
 
 def inputs(plan, target, scope, guard):
@@ -165,15 +166,41 @@ def verify_cached_material(material, item, guard):
         require(checksum_actual.hexdigest() == checksum, "cached_security_file_changed")
 
 
+def refresh(plan, item, material, guard):
+    from old_test_image_reports import reports
+
+    settings = host.config(plan)
+    template = settings["php_gate"]
+    policy = checked(template["policy"], True)
+    require(policy["gate_sha256"] == template["gate"]["sha256"] and
+            item["identity"] not in policy["denied_image_ids"], "php_image_denied_or_gate_changed")
+    recipe = checked(material["recipe"])
+    mapping = checked(template["recipe"])
+    require(all(recipe.get(k) == v for k, v in mapping.items()
+                if k not in ("source_sha", "control_sha", "authority_id", "files")), "php_recipe_changed")
+    verify_cached_material(material, item, guard)
+    proof = material["evidence"][0]
+    refs = reports(plan, item, settings["admin_gate"], guard, legacy_sbom=material["evidence"][-1])
+    updated = dict(material, evidence=[proof, *refs], gate=template["gate"], policy=template["policy"])
+    if material != updated:
+        material = updated
+        guard()
+        simple.persist(simple.SESSIONS / "security" / ("api-" + item["source"] + ".json"), material)
+    return material
+
+
 def prepare(plan, item, guard):
     folder, _ = host.approved(plan, guard)
     root = simple.SESSIONS / "security"
     path = root / ("api-" + item["source"] + ".json")
     if path.exists():
         material = json.loads(host.checked_file(path, True))
-        verify_cached_material(material, item, guard)
+        refresh(plan, item, material, guard)
         return
     template = host.config(plan)["php_gate"]
+    policy = checked(template["policy"], True)
+    require(policy["gate_sha256"] == template["gate"]["sha256"] and
+            item["identity"] not in policy["denied_image_ids"], "php_image_denied_or_gate_changed")
     mapping = checked(template["recipe"])
     proof_path = folder / "api-admitted.json"
     proof = json.loads(host.checked_file(proof_path, True))
@@ -189,7 +216,7 @@ def prepare(plan, item, guard):
     require(
         len(manifest) == 1 and manifest[0]["image_id"] == item["identity"], "php_selected_manifest_mismatch"
     )
-    from old_test_admin_measure import reports
+    from old_test_image_reports import reports
 
     scanner = host.config(plan)["admin_gate"]
     scan_refs = reports(plan, item, scanner, guard)

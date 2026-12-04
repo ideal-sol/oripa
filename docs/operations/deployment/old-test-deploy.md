@@ -727,3 +727,81 @@ permit returning to vulnerable PHP. Bind final approved Source/Control through
 the separately reviewed manifests, then obtain the formal Artifact and exact
 candidate Runtime GO. Source merge, installation, Artifact dispatch, operational
 DB work and member-rank Activation remain separate, unperformed operations.
+
+### OLD Test image evidence and writer admission
+
+Run the existing prepare and execute commands for the same session. The executor acquires
+and admits the selected artifacts and invokes the registered `prepare-evidence` adapter
+for **both** API and Admin before taking the switch lock. Retire the earlier external
+maintenance wrapper when adopting this order. Inside the lock it rereads the live images,
+ledger, site policy and financial state. Each effect still requires its scoped, expiring
+receipt. Ordinary online changes keep the current public listeners available.
+
+The registered scanner stores the original report privately, including a report that
+blocks deployment. The scan identity includes the image, source, recipe, pinned scanner,
+arguments and local DB generation. Check the report hash and embedded image identity at
+each use. A policy can reevaluate the severities collected in that report. Broader coverage
+requires a new collection. SBOM inventory uses the image and generator identity independently
+of DB generation. Evaluate current vulnerability findings from the scan report. Reuse a
+matching admitted artifact member after verifying its receipt, checksum and expanded size.
+A technical failure has its own reason and cannot create a passing decision.
+
+The scanner uses its existing dedicated cache, the DB metadata's next update time, and
+the identity and change timestamps of its protected DB file. Update once when due, under
+the cache lock. A missing update, invalid DB, stale result or ambiguous report stops the
+operation. Session timings record the wall endpoints and elapsed time of actual operations
+and the inputs to cache decisions. A cache miss under the runtime lock stops the effect.
+The next invocation prepares fresh evidence outside that lock. On recovery from a partial
+migration, keep the existing closure while restoring evidence for the same admitted images.
+
+#### Enrolling the existing OLD proxy
+
+* In the protected `site.database.writer_fence` binding register the permit directory,
+  effective nginx file/hash pairs under `configuration`, OLD TLS `canary_hosts`, the
+  API container's listening `api_port`, and the private `forward_sockets`. Bind the
+  paths and Git object IDs of routes and handlers for independently reachable writers
+  in `unfenced_writer_inputs`. Review other vhosts sharing an upstream, including
+  provider returns. Enrollment requires evidence that they can continue safely during
+  the selected change. Leave their routing and credentials under their existing owners.
+* Classify whether a reviewed migration needs closed ingress using `ingress` set to
+  `fence` or `online` on its existing approved blob entry. The existing literal
+  create-table classifier can proceed online. `switch_sources` may list a reviewed API
+  source needing closed ingress even without migration. The default financial reader
+  requires Stripe TEST and uses the Stripe window settlement checks on the verified OLD
+  database, including Session classification, pending attempts and undelivered Stripe work.
+  Settled LIVE history can remain: a paid Session must match its payment intent and paid-point
+  grant, and an unsuccessful Session must be expired and unpaid with no grant. A different approved scope can pin its own
+  read-only `financial_reader` in the same binding.
+* Install the example response upstreams in the OLD nginx configuration. In every enrolled
+  public writer location, retain its TLS, Basic, method, source allowlist, headers and
+  URI mapping. Set `$oldtest_ingress_backend` to that route's **private forwarding
+  upstream**, include the guard, buffer the request body and proxy to the selected peer.
+  Install a forwarding server for each original destination, based on
+  `old-test-ingress-forward.conf.example`. Each one repeats the permit check immediately
+  before forwarding. This covers a slow upload whose headers arrived before closure.
+  Keep the forward socket directory root-owned with traversal limited to the nginx
+  service group. Pin the actual inner and outer routes together. Include the OLD
+  Storefront, public payment and webhook routes, and the OLD Admin API writer paths.
+* Add an exact loopback-only `/_oldtest/ingress-state` canary on each enrolled OLD TLS
+  vhost. Set the normal peer to `oldtest_ingress_open`, include the same guard and proxy
+  to the selected peer. Keep direct internal health separate. An unauthenticated protected
+  request still receives its Basic challenge. An admitted request during closure receives
+  503 and Retry-After. Delivery is left to the provider's existing retry and idempotency
+  controls. Do not synthesize a successful webhook response.
+* Create two root-owned regular files, mode 0600, `human-open` and `deploy-open`.
+  Permit directory traversal by the proxy worker and verify SELinux access with the
+  actual service identity. Keep administrative maintenance and nginx registration changes
+  under the common lock. Manual closure withdraws `human-open`. Only the administrator
+  restores that file. Rebind the existing route health reader, proxy configuration hashes,
+  gate and adoption records through their existing protected registrations. Verify the
+  effective routes, URI/query/header preservation, direct listener ownership, Basic,
+  provider retry and all independent destinations before enabling the binding.
+
+The executor journals the original permit inode, atomically renames its own permit, waits
+for forwarded requests to drain and checks financial state again. The marker is outside
+the API container and lasts across process and host restarts. An existing Laravel maintenance
+state prevents replacement. A separately withdrawn human permit always keeps ingress closed.
+Resume with the same immutable plan. A failure before a live intent may restore the owned
+permit after rechecking the original runtime and ledger. Ambiguous or partially applied effects
+keep the fence in place for reconciliation. Release follows immediate health and worker
+acceptance. The passive wait for later scheduled results runs with public admission restored.

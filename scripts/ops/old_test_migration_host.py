@@ -89,7 +89,7 @@ def prepare(plan, settings, states, migration):
     return dict(migration, writers=sorted(writers))
 
 
-def ledger(plan, settings):
+def read_database(settings, query):
     db = host.container(settings, "postgres")
     api = host.container(settings, "api")
     db_vars = dict(x.split("=", 1) for x in db["Config"]["Env"])
@@ -126,12 +126,16 @@ def ledger(plan, settings):
                 "-d",
                 db_vars["POSTGRES_DB"],
                 "-c",
-                LEDGER,
+                query,
             ]
         )
     )
     require(result["database"] == api_vars["DB_DATABASE"], "unexpected_connected_database")
-    return [name + ".php" for name in result["ledger"]]
+    return result
+
+
+def ledger(plan, settings):
+    return [name + ".php" for name in read_database(settings, LEDGER)["ledger"]]
 
 
 def inventory(plan, target, data, guard):

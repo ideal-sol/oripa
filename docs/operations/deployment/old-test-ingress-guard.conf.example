@@ -1,0 +1,9 @@
+# Include inside each enrolled OLD Test proxy location after setting the normal
+# upstream. Preserve its access controls, method checks, URI and proxy headers.
+open_file_cache off;
+if (!-f /var/lib/oripa-old-test-ingress/deploy-open) {
+    set $oldtest_ingress_backend oldtest_ingress_closed;
+}
+if (!-f /var/lib/oripa-old-test-ingress/human-open) {
+    set $oldtest_ingress_backend oldtest_ingress_closed;
+}

@@ -1,0 +1,15 @@
+# One private HTTP server per enrolled OLD Test writer upstream. The outer
+# location preserves its original access controls, request URI and headers,
+# enables proxy_request_buffering and proxies to this socket. Use the existing
+# upstream address for this route in place of the example loopback address.
+# The socket parent must be accessible only to root and the proxy service.
+server {
+    listen unix:/run/nginx/oldtest-private/api.sock;
+    location / {
+        set $oldtest_ingress_backend 127.0.0.1:8000;
+        include /etc/nginx/oldtest-private/ingress-guard.conf;
+        proxy_set_header Host $http_host;
+        proxy_set_header Connection close;
+        proxy_pass http://$oldtest_ingress_backend;
+    }
+}

@@ -14894,6 +14894,25 @@ Ordinary feature deployment preserves ENV, and the previous Stripe exception onl
 
 Pre-merge review reproduced a file-only HOLD with an unset Compose passthrough and a service reading the same ENV file. Preview both Compose models using the proposed bytes before publication and reject a changed pre-switch digest. The original file and switch gate retain their enrolled baseline.
 
+## OLDTEST-SECURITY-SIMPLIFICATION-20261203 — OLD Test security preparation and ingress
+
+R3, Strict Change, deferred activation. Base `741d2b750e47bfec8f183d386d5efce90c0b23d1`.
+Prepare and verify both selected images before the writer fence. Bind scan reuse to scanner,
+DB generation, image and recipe. Keep findings and stage timings in protected evidence. The
+OLD proxy can maintain closure across API replacement and resume while preserving independent
+operator maintenance. The Draft PR covers isolated validation. The independently managed OLD
+PHP Gate candidate has a separate private review diff and measurement. Host enrollment and
+runtime activation require a later decision.
+
+Fixed-head review reproduced a scanner DB generation change after staging and before ingress closure.
+The executor now validates the selected API and Admin cached evidence under one scanner-cache lock
+and rechecks DB freshness immediately before publishing the fence. The isolated regression covers
+either or both roles expiring, loss of freshness at publication, and recovery after a live intent.
+
+Synchronized with the merged Stripe window change at `61274d79b25a713839839f26d84664fb72a86be3`.
+The fence reuses its settlement checks and verifies historical LIVE payment intents and paid-point
+accounting while requiring the running API to use TEST. No temporary operation permission is required.
+
 ## NEWPROD-20261204-STRIPE — Stripe Production Authority preparation
 
 Runbook v1.1 steps 1–2, R3 / Strict Change / deferred activation. Protected main includes #758. The runtime checkout is the #757 squash; the OLD Test control changes and ongoing security-gate work have no runtime authority. The manifest pins the reviewed source, its checks, contracts, migration order and release scope.

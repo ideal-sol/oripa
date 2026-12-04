@@ -1,0 +1,12 @@
+# OLD Test http context. The response sockets have no externally bound listener.
+upstream oldtest_ingress_closed { server unix:/run/nginx/oldtest-ingress-closed.sock; }
+upstream oldtest_ingress_open { server unix:/run/nginx/oldtest-ingress-open.sock; }
+server {
+    listen unix:/run/nginx/oldtest-ingress-closed.sock;
+    add_header Retry-After 60 always;
+    return 503;
+}
+server {
+    listen unix:/run/nginx/oldtest-ingress-open.sock;
+    return 204;
+}
