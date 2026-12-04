@@ -161,3 +161,22 @@ class LineAlpha54ReleaseTest(unittest.TestCase):
         self.assertEqual(release['packages']['@oripa/storefront-client']['sha256'], 'd1507eff975b33643b0866d6c37fed745fb6d25345cc15b6e2c8d5b8c512e4c2')
         self.assertEqual(release['packages']['@oripa/storefront-testkit']['sha256'], 'fa4ee05d9f0ce7f9821664f1703b6b361f01b90eed4e9f5e4b81b41e3973e806')
         self.assertEqual(release['packages']['@oripa/site-schema'], source['latest_immutable']['packages']['@oripa/site-schema'])
+
+    def test_line_subject_alpha59_matches_published_artifact_and_predecessors(self):
+        history = ARTIFACT['governance'](ROOT)['immutable_history']
+        source = json.loads(subprocess.check_output([
+            'git', 'show', '45539dd8e1f156d04a81560acdcc4d3d3fc9edb9:manifests/storefront-contract-releases.json',
+        ], cwd=ROOT))
+        index = len(source['immutable_history'])
+        self.assertEqual(history[:index], source['immutable_history'])
+        release = history[index]
+        self.assertEqual(release['bundle_version'], '2.0.0-alpha.59')
+        self.assertEqual(release['source_commit'], '45539dd8e1f156d04a81560acdcc4d3d3fc9edb9')
+        self.assertEqual(release['manifest_sha256'], 'be9e4becf58e858c3570fe1065d7a3f1cf93fed5e7c453a3d444da1f30fdda85')
+        self.assertEqual(release['publication']['artifact_id'], 15827601978)
+        self.assertEqual(release['publication']['github_digest'], 'sha256:82b8908259b5acf61f81a768a40f9cfd32b858cb46c80a40e3dbef6f21d03657')
+        self.assertEqual(release['publication']['sha256sums_sha256'], '97d809a23339dada4b05b953d9b23e05dc6a664b1c1ca8eede7b1a626774a6ce')
+        self.assertEqual(release['public_openapi']['sha256'], '99e9bea0900edd062cea1a1017274002357ca73dfddc104f419585bb49817cc6')
+        self.assertEqual(release['packages']['@oripa/storefront-client']['sha256'], '80477dfee6493bfbb5141b8cc81cd200b3e1850d39024bdf4cfc92a14a2beb7a')
+        self.assertEqual(release['packages']['@oripa/storefront-testkit']['sha256'], '7895a24856e700404d2b8710b69537a1259836110081017e9c43402886bc6df7')
+        self.assertEqual(release['packages']['@oripa/site-schema'], source['latest_immutable']['packages']['@oripa/site-schema'])
