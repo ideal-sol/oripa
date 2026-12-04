@@ -14951,3 +14951,7 @@ The security fixes carried in the approved runtime are Debian PAM 1.5.2-6+deb12u
 ## STRIPEWINDOW-20261203 — Temporary OLD Test Stripe mode and restoration
 
 R3 / Strict Change / Application Runtime Activation deferred. Dedicated worktree based on `741d2b750e47bfec8f183d386d5efce90c0b23d1`. Two fixed sessions reuse the accepted release, four administrator-bound setting values, retained TEST backup, native receipt, API-only switch and journal. Require dedicated-account Dashboard evidence, financial quiescence and completed browser/delivery checks for restoration. Exercise the deployed reconciliation behavior with synthetic provider failures in both directions. Deployment, credentials, browser acceptance and post-payment follow-up stay in the protected operational process.
+
+## REL-059 — Bundle alpha.59 publication ledger
+
+R3 / Strict Change / Runtime Activation none. Reconciled Artifact 15827601978 against its exact-ID readback, preserving all 38 predecessors and clearing the candidate. Storefront adoption is a separate Draft PR. Artifact Release Lock stays held through ledger merge and closeout. [Release record](../docs/operations/releases/storefront-contract-artifact.md#rel-059-line-subject-recovery-contract-alpha59-reconciliation).
