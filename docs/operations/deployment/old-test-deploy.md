@@ -805,3 +805,25 @@ Resume with the same immutable plan. A failure before a live intent may restore 
 permit after rechecking the original runtime and ledger. Ambiguous or partially applied effects
 keep the fence in place for reconciliation. Release follows immediate health and worker
 acceptance. The passive wait for later scheduled results runs with public admission restored.
+
+### OLD Test Storefront build preparation
+
+Use the existing `storefront.dependency_store` registration for a complete offline pnpm store.
+When it lacks a locked package, an administrator can prepare a separate seed from the existing
+store and retained package material. Match the tarball to its lockfile integrity and verify
+the package index and file contents before promoting the seed. Exercise the frozen offline
+install in isolation. Register the completed seed through the protected site binding. Each
+session takes its own writable copy, verifies the vendored contract and runs the pinned
+package manager with `--offline --frozen-lockfile`. Verify that the seed supports the build
+host's OS and architecture. A missing package stops preparation before publication.
+Installed dependency trees may contain absolute paths into their original session. Fresh
+builds start from the selected Git source and public build settings. Cross-release reuse
+of `.next/cache` would need its own integrity coverage in the sealed manifest.
+
+The protected build progress records the sealed manifest identity before publishing the release.
+If registration is interrupted after the directory rename, resume the same plan. The executor
+checks the published layout, compiled hash and admission fields before completing registration.
+An unknown build outcome or an unbound release still requires reconciliation. Per-session timings
+cover the source archive, contract, dependency store copy, install, build, GTM observation,
+release archive and extraction, compiled hash and registration. Registration includes its
+final compiled-hash check.

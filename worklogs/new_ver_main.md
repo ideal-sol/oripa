@@ -14955,3 +14955,12 @@ R3 / Strict Change / Application Runtime Activation deferred. Dedicated worktree
 ## REL-059 — Bundle alpha.59 publication ledger
 
 R3 / Strict Change / Runtime Activation none. Reconciled Artifact 15827601978 against its exact-ID readback, preserving all 38 predecessors and clearing the candidate. Storefront adoption is a separate Draft PR. Artifact Release Lock stays held through ledger merge and closeout. [Release record](../docs/operations/releases/storefront-contract-artifact.md#rel-059-line-subject-recovery-contract-alpha59-reconciliation).
+
+## OLDSFBUILD-20261207 — OLD Test Storefront build publication
+
+R3 / Strict Change / Application Runtime Activation deferred. The build executor seals regular
+files with their final permissions in a private staging directory and validates dependency
+links before publication. The same approved plan can finish a pending manifest registration
+after a directory rename. Per-stage timings cover the offline build and publication. The
+deployment runbook describes preparing a complete offline dependency store using retained
+lockfile-verified material. Isolated comparisons and regression evidence accompany the Draft PR.

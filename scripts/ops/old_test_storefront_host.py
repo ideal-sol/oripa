@@ -14,6 +14,7 @@ import time
 
 import old_test_host as host
 import old_test_simple as simple
+import old_test_timing as timing
 from old_test_simple_source import SITE, require
 
 UNIT = re.compile(r"luxe-pack-storefront-old-test-pr[1-9][0-9]*\.service")
@@ -34,6 +35,7 @@ def ref(path):
     return "sha256:" + hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+@timing.measure("storefront-compiled-hash")
 def built_files(release):
     result = hashlib.sha256()
     roots = [release / ".next/server", release / ".next/static"]
@@ -52,47 +54,58 @@ def built_files(release):
     return result.hexdigest()
 
 
+def unpack_release(stream, staging):
+    # staging is a new root-private directory. Each ordinary file has a real
+    # directory we created as its parent. Publish symlinks only after all file
+    # writes, so no archive entry can redirect an extraction through a link.
+    require(not any(staging.iterdir()), "storefront_staging_not_empty")
+    directories = {Path(".")}
+    links = []
+    with tarfile.open(fileobj=stream, mode="r:") as archive:
+        for member in archive:
+            name = Path(member.name)
+            require(not name.is_absolute() and ".." not in name.parts, "storefront_archive_path")
+            if name == Path("."):
+                require(member.isdir(), "storefront_archive_root")
+                continue
+            require(name.parent in directories, "storefront_archive_parent")
+            path = staging / name
+            if member.isdir():
+                path.mkdir()
+                path.chmod(0o755)
+                os.utime(path, (member.mtime, member.mtime))
+                directories.add(name)
+            elif member.type in (tarfile.REGTYPE, tarfile.AREGTYPE) and member.sparse is None:
+                with path.open("xb") as output, archive.extractfile(member) as source:
+                    shutil.copyfileobj(source, output, 1024 * 1024)
+                    mode = member.mode & 0o111 if member.mode & 0o100 else 0
+                    os.fchmod(output.fileno(), 0o644 | mode)
+                os.utime(path, (member.mtime, member.mtime))
+            elif member.issym():
+                links.append(member)
+            else:
+                raise simple.Hold("storefront_special_file")
+        for member in links:
+            link = tarfile.data_filter(member, staging)
+            (staging / link.name).symlink_to(link.linkname)
+        for member in links:
+            require((staging / member.name).resolve(strict=True).is_relative_to(staging),
+                    "storefront_external_dependency_link")
+
+
 def seal_release(data_dir, staging, user, scratch):
     # The build user owns its working tree. Read it with that account's access,
     # then unpack one immutable stream into a root-private directory.
     with tempfile.TemporaryFile(dir=scratch) as stream:
-        process = subprocess.run(
-            [
-                "/usr/sbin/runuser",
-                "-u",
-                user,
-                "--",
-                "/usr/bin/prlimit",
-                "--fsize=3221225472",
-                "--",
-                "/usr/bin/tar",
-                "--one-file-system",
-                "--hard-dereference",
-                "-C",
-                str(data_dir),
-                "-cf",
-                "-",
-                ".",
-            ],
-            stdout=stream,
-            stderr=subprocess.DEVNULL,
-            timeout=240,
-        )
-        process.check_returncode()
+        with timing.measure("storefront-archive"):
+            subprocess.run(
+                ["/usr/sbin/runuser", "-u", user, "--", "/usr/bin/prlimit", "--fsize=3221225472", "--",
+                 "/usr/bin/tar", "--one-file-system", "--hard-dereference", "-C", str(data_dir), "-cf", "-", "."],
+                stdout=stream, stderr=subprocess.DEVNULL, timeout=240, check=True,
+            )
         stream.seek(0)
-        with tarfile.open(fileobj=stream, mode="r|") as archive:
-            for member in archive:
-                require(member.isdir() or member.isfile() or member.issym(), "storefront_special_file")
-                # Keep staging inaccessible until its final ownership and modes
-                # are checked. The archive's root-directory mode is untrusted.
-                if member.name == ".":
-                    continue
-                archive.extract(member, staging, filter="data")
-    for child in staging.rglob("*"):
-        if child.is_symlink():
-            require(child.resolve(strict=True).is_relative_to(staging), "storefront_external_dependency_link")
-        else:
-            os.chmod(child, 0o755 if child.is_dir() else (child.stat().st_mode & 0o111) | 0o644)
+        with timing.measure("storefront-extract"):
+            unpack_release(stream, staging)
 
 
 def unit_fields(name):
@@ -182,7 +195,17 @@ def local_asset(plan):
     if not release.exists():
         return None
     stored = host.cached(plan, "storefront")
-    require(stored, "storefront_release_requires_provenance")
+    if not stored:
+        progress = simple.SESSIONS / plan["session"] / "storefront-build-progress.json"
+        state = json.loads(host.checked_file(progress, True)) if progress.exists() else {}
+        require(state.get("plan") == simple.digest(plan) and state.get("publication"),
+                "storefront_release_requires_provenance")
+        # Only the approved build operation may finish this interrupted publication.
+        return None
+    return verified_release(plan, release, stored)
+
+
+def verified_release(plan, release, stored):
     manifest = json.loads(host.checked_file(release / "artifact-manifest.json"))
     require(
         manifest["source_sha"] == plan["sources"][SITE]["sha"]
@@ -193,6 +216,11 @@ def local_asset(plan):
     )
     simple.storefront_layout(str(release), stored["identity"], manifest["build_id"])
     if "compiled_sha256" in manifest:
+        require(
+            manifest.get("contract") == plan["contract"]
+            and manifest.get("recipe") == plan["recipes"]["storefront"] == recipe(plan, host.config(plan)),
+            "storefront_recipe_changed",
+        )
         require(built_files(release) == manifest["compiled_sha256"], "storefront_compiled_files_changed")
     else:
         require(
@@ -201,6 +229,18 @@ def local_asset(plan):
         )
     simple.asset(plan, "storefront", stored)
     return stored
+
+
+@timing.measure("storefront-registration")
+def publish_asset(plan, release, item, guard):
+    directory = simple.SESSIONS / "assets/storefront"
+    with simple.runtime_lock(directory, session_directory=True):
+        guard()
+        verified_release(plan, release, item)
+        existing = host.cached(plan, "storefront")
+        require(existing is None or existing == item, "different_asset_already_admitted")
+        if existing is None:
+            simple.persist(directory / (item["source"] + ".json"), item)
 
 
 def stage(plan, target, data, guard):
@@ -222,10 +262,21 @@ def stage(plan, target, data, guard):
         "review_storefront_node_update",
     )
     root = Path(spec["build_root"])
+    work = root / plan["session"]
+    progress = folder / "storefront-build-progress.json"
+    stages = json.loads(host.checked_file(progress, True)) if progress.exists() else {"plan": simple.digest(plan)}
+    require(stages["plan"] == simple.digest(plan), "storefront_build_plan_changed")
+    if release.exists():
+        require(stages.get("publication"), "storefront_release_requires_provenance")
+        publish_asset(plan, release, stages["publication"], guard)
+        if work.exists():
+            simple.trusted(root, directory=True)
+            simple.trusted(work, directory=True)
+            clean_work(work, root, plan["session"])
+        return
     for path in (root, release.parent):
         simple.trusted(path, directory=True)
         require(shutil.disk_usage(path).free >= 3 * 1024**3, "storefront_build_needs_3gib")
-    work = root / plan["session"]
     work.mkdir(mode=0o755, exist_ok=True)
     simple.trusted(work, directory=True)
     os.chmod(work, 0o755)
@@ -239,39 +290,23 @@ def stage(plan, target, data, guard):
     home = work / "home"
     home.mkdir(mode=0o700, exist_ok=True)
     os.chown(home, user.pw_uid, user.pw_gid)
-    progress = folder / "storefront-build-progress.json"
-    stages = (
-        json.loads(host.checked_file(progress, True)) if progress.exists() else {"plan": simple.digest(plan)}
-    )
-    require(stages["plan"] == simple.digest(plan), "storefront_build_plan_changed")
     archive = work / "source.tar"
     if not stages.get("source"):
         require(not data_dir.exists(), "storefront_partial_source_requires_reconciliation")
         data_dir.mkdir(mode=0o755)
         os.chown(data_dir, user.pw_uid, user.pw_gid)
-        with archive.open("xb") as out:
+        with timing.measure("storefront-source-archive"), archive.open("xb") as out:
             subprocess.run(["/usr/bin/git", "-C", str(repo), "archive", source], stdout=out, check=True)
         os.chmod(archive, 0o644)
-        host.run(
-            [
-                "/usr/sbin/runuser",
-                "-u",
-                user.pw_name,
-                "--",
-                "/usr/bin/tar",
-                "--no-same-owner",
-                "-xf",
-                str(archive),
-                "-C",
-                str(data_dir),
-            ]
-        )
+        with timing.measure("storefront-source-extract"):
+            host.run(["/usr/sbin/runuser", "-u", user.pw_name, "--", "/usr/bin/tar",
+                      "--no-same-owner", "-xf", str(archive), "-C", str(data_dir)])
         stages["source"] = source
         simple.persist(progress, stages)
     require(stages["source"] == source, "storefront_stage_source_mismatch")
     require(not any(p.name != ".env.example" for p in data_dir.glob(".env*")), "unexpected_storefront_env_file")
 
-    def sandbox(cmd, seconds=600):
+    def sandbox(operation, cmd, seconds=600):
         guard()
         args = [
             "/usr/bin/systemd-run",
@@ -301,17 +336,19 @@ def stage(plan, target, data, guard):
         for k, v in spec["public_environment"].items():
             require(k.startswith("NEXT_PUBLIC_") and k != "NEXT_PUBLIC_GTM_ID", "unapproved_storefront_env")
             args.append(k + "=" + v)
-        return host.run(args + cmd, timeout=seconds + 30)
+        with timing.measure(operation):
+            return host.run(args + cmd, timeout=seconds + 30)
 
-    sandbox([str(node), "scripts/verify-vendored-artifacts.mjs"])
+    sandbox("storefront-contract", [str(node), "scripts/verify-vendored-artifacts.mjs"])
     require(
-        sandbox([spec["pnpm"], "--version"]).decode().strip() == spec["pnpm_version"],
+        sandbox("storefront-pnpm-version", [spec["pnpm"], "--version"]).decode().strip() == spec["pnpm_version"],
         "storefront_pnpm_changed",
     )
     # pnpm writes index metadata even offline. Give it an independent copy-on-write
     # store; the existing development/storefront cache remains read-only.
     if not stages.get("dependencies"):
         sandbox(
+            "storefront-store-copy",
             [
                 "/usr/bin/cp",
                 "-a",
@@ -319,9 +356,10 @@ def stage(plan, target, data, guard):
                 "--no-preserve=ownership",
                 spec["dependency_store"] + "/.",
                 str(private_store),
-            ]
+            ],
         )
         sandbox(
+            "storefront-install",
             [
                 spec["pnpm"],
                 "install",
@@ -330,7 +368,7 @@ def stage(plan, target, data, guard):
                 "--prod=false",
                 "--store-dir",
                 str(private_store),
-            ]
+            ],
         )
         stages["dependencies"] = True
         simple.persist(progress, stages)
@@ -338,10 +376,10 @@ def stage(plan, target, data, guard):
         require(not stages.get("building"), "storefront_build_status_unknown_inspect_output")
         stages["building"] = True
         simple.persist(progress, stages)
-        sandbox([spec["pnpm"], "build"])
+        sandbox("storefront-build", [spec["pnpm"], "build"])
         stages["built"] = True
         simple.persist(progress, stages)
-    sandbox([str(node), "scripts/verify-gtm-build.mjs", "observe", ".", "disabled"])
+    sandbox("storefront-gtm", [str(node), "scripts/verify-gtm-build.mjs", "observe", ".", "disabled"])
     staging = Path(tempfile.mkdtemp(prefix=".oldtest-release-", dir=release.parent))
     try:
         seal_release(data_dir, staging, user.pw_name, folder)
@@ -371,38 +409,34 @@ def stage(plan, target, data, guard):
         os.chmod(m, 0o644)
         identity = ref(m)
         simple.storefront_layout(str(staging), identity, build_id)
+        item = dict(target="old-test", role="storefront", repository=SITE, source=source,
+                    recipe=plan["recipes"]["storefront"], contract=plan["contract"],
+                    identity=identity, verified_local_identity=identity, runtime="next start",
+                    dependencies_verified=True, vendored_contract_verified=True)
         guard()
         require(not release.exists(), "storefront_release_already_exists")
+        stages["publication"] = item
+        simple.persist(progress, stages)
         os.chmod(staging, 0o755)
         os.rename(staging, release)
     finally:
         if staging.exists():
             shutil.rmtree(staging)
-    item = dict(
-        target="old-test",
-        role="storefront",
-        repository=SITE,
-        source=source,
-        recipe=plan["recipes"]["storefront"],
-        contract=plan["contract"],
-        identity=identity,
-        verified_local_identity=identity,
-        runtime="next start",
-        dependencies_verified=True,
-        vendored_contract_verified=True,
-    )
-    simple.persist(simple.SESSIONS / "assets/storefront" / (source + ".json"), item)
+    publish_asset(plan, release, item, guard)
+    clean_work(work, root, plan["session"])
+
+
+def clean_work(work, root, session):
     require(
         work.parent == root
-        and work.name == plan["session"]
-        and work.resolve(strict=True) == work
-        and local_asset(plan) == item,
+        and work.name == session
+        and work.resolve(strict=True) == work,
         "storefront_build_cleanup_binding_changed",
     )
-    for scratch in (private_store, home, data_dir):
+    for scratch in (work / "pnpm-store", work / "home", work / "source"):
         if scratch.is_dir() and not scratch.is_symlink():
             shutil.rmtree(scratch)
-    archive.unlink(missing_ok=True)
+    (work / "source.tar").unlink(missing_ok=True)
 
 
 def observe(plan, op, expected, guard):
