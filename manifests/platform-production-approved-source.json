@@ -1,9 +1,9 @@
 {
   "schema_version": "1.0",
   "repository": "ideal-sol/oripa",
-  "source_sha": "5a0d742a92e5da1bcf43c6722af82092fc9ef81a",
-  "change_id": "ADMIN-SECURITY-20261203",
-  "pr_number": 757,
-  "authority": "Human-approved exact Runtime Source: PR #757 selected for NEWPROD-20261204-STRIPE artifact preparation. Reviewed HEAD 6ab41650d0bce05102e3041ad0d8c4d339a7b3a5, common tree 12e84e68a71a08b9ca007e80b1a3a4c3a7dd155b. Required five checks passed on PR 47009953348 and merge 47013190445. OLD Test Platform #757 and Storefront #271 Technical PASS; Human accepted ordinary card payment and confirmed Link in browser. Platform bundle alpha.58 artifact 15621835745 (Public alpha.52/101, Admin alpha.49, Webhook alpha.48); Site Client/Testkit alpha.57 artifact 15465140137, Site Schema alpha.23. Migrations 120 then 121; PAM, Debian and Admin Alpine fixes. API, Admin and affected workers including Stripe work/reconcile. Agency packaged only. See the release worklog for file digests, checks and outstanding acceptance. Activation requires separate Human GO.",
+  "source_sha": "45539dd8e1f156d04a81560acdcc4d3d3fc9edb9",
+  "change_id": "LINESUB-20261204",
+  "pr_number": 762,
+  "authority": "Human-approved exact Runtime Source: PR #762 selected for NEWPROD-20261208-LINE. Reviewed HEAD 9a15c0b4a34f83bd3e953820765f62ac13b70149, common tree dfa7b5b88b669220d75a4a08e89bc7223d84b39c. Required checks 5/5 in 47301766641. OLD Test #762/#278 Technical PASS. REL-059 artifact 15827601978, Public alpha.53, Client/Testkit alpha.59. Ledger 121, no migrations. Keep Admin and Agency deployed versions. API and affected workers require new image security verification. Activation requires separate Human GO.",
   "activation_authorized": false
 }
