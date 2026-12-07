@@ -1,3 +1,15 @@
+## NEWPROD-20261208-LINE — Production Authority preparation
+
+R3 / Strict Change / Application Runtime Activation deferred. Issue none.
+
+Platform #762 fixes LINE subject recovery and removes the D7 batch fetch. Use runtime 45539dd8e1f156d04a81560acdcc4d3d3fc9edb9, reviewed HEAD 9a15c0b4a34f83bd3e953820765f62ac13b70149 and common tree dfa7b5b88b669220d75a4a08e89bc7223d84b39c. Five required checks passed in run 47301766641. Storefront #278 uses d7ce50dd624b0356f98534f1cee95a8301bdd847, reviewed HEAD f4ad2dd0a1382efd8ca6e486b6c4adb848076fdc and common tree 37403afb383643e2e30b8ca4afb9715a975eb15a. Five required checks passed in run 47312881667. Both source PRs have fixed-head reviews. Storefront #280 is outside the runtime scope.
+
+Ledger PR #763 records immutable Artifact 15827601978 from run 47308922243. Bundle, Client and Testkit are alpha.59, Public alpha.53, Admin alpha.49 and Webhook alpha.48. The manifest digest is be9e4becf58e858c3570fe1065d7a3f1cf93fed5e7c453a3d444da1f30fdda85. OLD Test recorded Technical PASS on both sources with ledger 121, the existing Admin and a synthetic browser at 390 and 1280 px. Real LINE browser acceptance is pending in that receipt.
+
+Runbook steps 1–2. No migration. The migrations-v2 tree matches #757 at 8e0cc7dbd97cef8bcd79a4dcc7a6fd91f03288f8. Admin source and Admin contract are compatible with the current release. Retain Admin, Agency, provider configuration, Stripe LIVE with restricted credentials, Link, LINE settings and worker/timer enablement. Keep the existing Storefront GTM, CDN, public URL and six brand images. Rollback references are Platform artifact 15695561069 and Storefront artifact 15739375229 with ledger 121. Reconcile in-flight work before switching images.
+
+The reviewed Composer lock changes only Laravel 13.40.0 to 13.44.1. The recorded Composer audit returned zero findings. Verify the formal API image digest, SBOM and vulnerability report at issuance. Any exception requires a decision on the new image. After Human review and protected Platform merge, bind its actual squash SHA in Storefront. Confirm both authorities and reuse matching formal artifacts before issuing any new build.
+
 ## LINE-SUBJECT-RECOVERY-20261204 — LINE ID補完とD7一括取得廃止
 
 - R3 / Strict Change / Application Runtime Activation deferred / Issue none。Git 作業 ID は LINESUB-20261204。
