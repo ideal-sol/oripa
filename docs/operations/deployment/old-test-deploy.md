@@ -827,3 +827,10 @@ An unknown build outcome or an unbound release still requires reconciliation. Pe
 cover the source archive, contract, dependency store copy, install, build, GTM observation,
 release archive and extraction, compiled hash and registration. Registration includes its
 final compiled-hash check.
+
+The offline `pnpm build` unit has a 30-minute runtime limit. Its caller allows
+another 30 seconds for termination. Other Storefront sandbox steps retain their
+10-minute limit. If the unit times out with only the build-start checkpoint,
+preserve the journal and verify the unit and its children exited, the release
+and admission record are absent, and the prior release still serves traffic.
+Use a newly approved plan with its own session for a confirmed failed build.

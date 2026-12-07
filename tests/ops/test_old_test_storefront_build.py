@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import stat
+import subprocess
 import sys
 import tarfile
 import tempfile
@@ -134,7 +135,7 @@ class StorefrontBuildTest(unittest.TestCase):
             with self.assertRaisesRegex(simple.Hold, "storefront_recipe_changed"):
                 storefront.local_asset(plan)
 
-    def test_resume_between_build_and_gtm_does_not_rebuild(self):
+    def test_timeout_holds_and_new_plan_resumes_after_successful_build(self):
         simple = storefront.simple
         source = "a" * 40
         plan = {"session": "SF-RESUME", "targets": ["storefront"], "sources": {storefront.SITE: {"sha": source}},
@@ -146,40 +147,59 @@ class StorefrontBuildTest(unittest.TestCase):
         node = self.root / "node"
         node.write_bytes(b"node")
         spec = dict(repository=str(self.root), node=str(node), node_digest=storefront.ref(node), node_version="22",
-                    build_root=str(self.root), public_environment={}, pnpm="pnpm", pnpm_version="10",
+                    build_root=str(self.root), dependency_store=str(self.root / "seed"),
+                    public_environment={}, pnpm="pnpm", pnpm_version="10",
                     user=storefront.pwd.getpwuid(os.getuid()).pw_name)
         record = session / "storefront-build-progress.json"
-        state = {"plan": simple.digest(plan), "source": source, "dependencies": True, "building": True}
-        simple.persist(record, state)
+        simple.persist(record, {"plan": simple.digest(plan), "source": source})
         builds = []
 
         def run(args, **kwargs):
             if args[0] == "/usr/bin/git":
                 return source.encode()
+            if args[0] == "/usr/bin/systemd-run":
+                seconds = 1800 if args[-2:] == ["pnpm", "build"] else 600
+                self.assertIn(f"--property=RuntimeMaxSec={seconds}", args)
+                self.assertEqual(kwargs["timeout"], seconds + 30)
             if args[-1] == "--version":
                 return b"10" if args[-2] == "pnpm" else b"22"
             if args[-1] == "build":
                 builds.append(1)
+                if len(builds) == 1:
+                    raise subprocess.CalledProcessError(1, args)
             if args[-1] == "disabled":
                 raise InterruptedError("stopped before publication")
             return b""
 
         with contextlib.ExitStack() as stack:
             stack.enter_context(patch.object(storefront.host, "run", side_effect=run))
-            stack.enter_context(patch.object(storefront.host, "approved", return_value=(session, {})))
+            approved = stack.enter_context(patch.object(storefront.host, "approved", return_value=(session, {})))
             stack.enter_context(patch.object(storefront.host, "config", return_value={"storefront": spec}))
             stack.enter_context(patch.object(storefront, "recipe", return_value="fixture"))
             stack.enter_context(patch.object(storefront, "paths", return_value=(spec, self.root / "new", "unit")))
             stack.enter_context(patch.object(simple, "trusted"))
             stack.enter_context(patch.object(storefront.shutil, "disk_usage",
                                             return_value=SimpleNamespace(free=4 * 1024**3)))
+            with self.assertRaises(subprocess.CalledProcessError):
+                storefront.stage(plan, "storefront", ["storefront"], lambda: None)
+            checkpoint = record.read_bytes()
+            progress = json.loads(checkpoint)
+            self.assertTrue(progress["building"])
+            self.assertNotIn("built", progress)
+            self.assertNotIn("publication", progress)
+            self.assertFalse((self.root / "new").exists())
             with self.assertRaisesRegex(simple.Hold, "build_status_unknown"):
                 storefront.stage(plan, "storefront", ["storefront"], lambda: None)
-            self.assertFalse(builds)
-            # Start from a separate known checkpoint before the first build.
-            del state["building"]
-            simple.persist(record, state)
+            self.assertEqual(len(builds), 1)
+
+            retry = {**plan, "session": "SF-RETRY"}
+            retry_session = self.root / "retry-progress"
+            retry_session.mkdir()
+            (self.root / retry["session"] / "source").mkdir(parents=True)
+            simple.persist(retry_session / record.name, {"plan": simple.digest(retry), "source": source})
+            approved.return_value = (retry_session, {})
             for _ in range(2):
                 with self.assertRaises(InterruptedError):
-                    storefront.stage(plan, "storefront", ["storefront"], lambda: None)
-            self.assertEqual(len(builds), 1)
+                    storefront.stage(retry, "storefront", ["storefront"], lambda: None)
+            self.assertEqual(len(builds), 2)
+            self.assertEqual(record.read_bytes(), checkpoint)

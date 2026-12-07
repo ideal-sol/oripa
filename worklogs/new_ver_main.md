@@ -14964,3 +14964,6 @@ links before publication. The same approved plan can finish a pending manifest r
 after a directory rename. Per-stage timings cover the offline build and publication. The
 deployment runbook describes preparing a complete offline dependency store using retained
 lockfile-verified material. Isolated comparisons and regression evidence accompany the Draft PR.
+The Storefront compile step now allows 30 minutes. An isolated timeout regression
+covers the caller deadline, the failed plan's checkpoint, and a separately approved
+retry that resumes after compilation without compiling again.

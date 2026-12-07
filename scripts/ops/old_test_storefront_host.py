@@ -376,7 +376,7 @@ def stage(plan, target, data, guard):
         require(not stages.get("building"), "storefront_build_status_unknown_inspect_output")
         stages["building"] = True
         simple.persist(progress, stages)
-        sandbox("storefront-build", [spec["pnpm"], "build"])
+        sandbox("storefront-build", [spec["pnpm"], "build"], seconds=1800)
         stages["built"] = True
         simple.persist(progress, stages)
     sandbox("storefront-gtm", [str(node), "scripts/verify-gtm-build.mjs", "observe", ".", "disabled"])
