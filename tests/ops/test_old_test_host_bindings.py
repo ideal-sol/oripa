@@ -2,6 +2,7 @@ import contextlib
 import json
 from pathlib import Path
 import sys
+import tempfile
 import unittest
 from unittest.mock import Mock, patch
 
@@ -13,6 +14,35 @@ import old_test_worker_host as workers
 
 
 class HostBindingsTest(unittest.TestCase):
+    def test_scheduled_window_tracks_api_incarnation_and_pin_replacement(self):
+        from tests.ops.test_old_test_simple import Fixture, image, NEW, SHA
+        names = simple.PIN_ACCEPTANCE
+        plan = Fixture(["api"], active=names).plan
+        api = {"Image": NEW, "Id": "c"*64, "State": {"Running": True, "StartedAt": "one"},
+               "Config": {"Labels": {"org.opencontainers.image.revision": SHA}}}
+        with tempfile.TemporaryDirectory() as directory, contextlib.ExitStack() as stack:
+            pin = Path(directory) / "pin"
+            pin.touch()
+            settings = {"worker_specs": {w: {"file": str(pin)} for w in names}}
+            for obj, name, val in [(workers.host, "approved", (pin.parent, {"expires": 100})),
+                                   (workers.host, "config", settings), (workers.host, "container", api),
+                                   (workers.host, "cached", image("api")), (simple, "trusted", None)]:
+                stack.enter_context(patch.object(obj, name, return_value=val))
+            def generation():
+                return workers.scheduled_runtime(plan, names, lambda: None)
+            first = generation()
+            self.assertEqual(first, generation())
+            other = pin.with_name("replacement")
+            other.touch()
+            other.replace(pin)
+            replaced = generation()
+            self.assertNotEqual(first, replaced)
+            api["State"]["StartedAt"] = "two"
+            self.assertNotEqual(replaced, generation())
+            api["Config"]["Labels"]["org.opencontainers.image.revision"] = "f"*40
+            with self.assertRaisesRegex(simple.Hold, "selected_api_image"):
+                generation()
+
     def test_monitor_reconciliation_requires_missing_previous_container_and_accepted_api(self):
         from tests.ops.test_old_test_simple import Fixture, OLD, NEW, SHA, image
         host = workers.host

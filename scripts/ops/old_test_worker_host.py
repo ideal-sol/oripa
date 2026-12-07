@@ -214,6 +214,29 @@ def verify_monitor_replacement(plan, settings, reader, api, old_id, guard, *, wa
     require(reader["monitor_state"]() == state and reader["monitor_empty"](state), "monitor_transition_raced")
 
 
+def scheduled_runtime(plan, workers, guard):
+    host.approved(plan, guard)
+    settings = host.config(plan)
+    require(all(w in simple.PIN_ACCEPTANCE and plan["workers"].get(w) == "active" for w in workers),
+            "worker_acceptance_scope")
+    api = host.container(settings, "api")
+    item = host.cached(plan, "api")
+    image = simple.asset(plan, "api", item)
+    source = api["Config"]["Labels"]["org.opencontainers.image.revision"]
+    require(api["State"]["Running"] and api["Image"] == image and source == item["source"],
+            "worker_requires_selected_api_image")
+    # A restored pin (even with identical contents), container restart or reboot
+    # must start a new observation window. The regular reader proves each result.
+    pins = {}
+    for worker in workers:
+        path = Path(settings["worker_specs"][worker]["file"])
+        simple.trusted(path)
+        st = path.stat()
+        pins[worker] = [st.st_dev, st.st_ino, st.st_ctime_ns]
+    return simple.digest([Path("/proc/sys/kernel/random/boot_id").read_text().strip(), api["Id"],
+                          api["State"]["StartedAt"], image, source, pins])
+
+
 def scheduled_result(plan, worker, since, guard):
     settings, spec = scope(plan, worker, guard)
     require(worker in simple.PIN_ACCEPTANCE, "worker_acceptance_scope")
