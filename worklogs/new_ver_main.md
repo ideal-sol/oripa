@@ -5,6 +5,8 @@ The common migration controller requires an explicitly time-unlimited GO bound t
 
 The canonical runbook covers release-wide locking, scoped settings and consumer restoration, the shared LINE timer, and the migration-free path. The 31 public tests and 24 tests of a private OLD-source candidate passed on isolated synthetic fixtures. The latter caught a missing independent image-file check at start. The revised path checks the read-only image without opening a DB reader. Current NEW host issuer lifecycle, private runtime integration, restricted Docker/PostgreSQL qualification and NEW adoption remain pending. No production execution, authority update or deployable artifact.
 
+The NEW operator's read-only report confirms one Human decision recorded exclusively by the management operator, reuse of the existing container helpers, separate create/start and health operations, and a promotion lock held by the Codex terminal through public checks. The shared LINE delivery timer was added after the cutover. Terminal disconnection and migration approval closure still require host evidence. The Debian fix entered through the clean base sync after all five checks passed on main; both worklog entries were preserved.
+
 ## NEWPROD-20261208-LINE — Production Authority preparation
 
 R3 / Strict Change / Application Runtime Activation deferred. Issue none.

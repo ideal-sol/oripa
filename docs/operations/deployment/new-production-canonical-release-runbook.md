@@ -40,13 +40,13 @@ ChatGPT本番反映担当と以下の各Codexは、担当Repositoryの最新main
 
 工程6の判定単位は対象サービスの仕事と書込能力。Mail／SMSのアイドルポーリングだけで金融処理中とは判定しない。freeze前後でPID一致を求めず、対象unit・containerの停止、新規処理の抑止、処理中件数と外部結果を照合する。不明分を消すための再送・削除は禁止。
 
-工程5の一括GOはSite、Release ID、Source・Artifact、固定計画と範囲、承認者・承認時刻に結び付ける。同一作業のHOLD・中断・正式復旧をまたいで有効とし、経過時間による延長・再封印を求めない。完了、取消、中止、承認対象変更で終了する。安全条件を失った場合は停止し、同じ計画で復旧可能か照合する。Artifactの取得可能性、Security限定受容の条件、取引期限、処理タイムアウトと安全状態の実測は各工程で確認する。新Imageは正式Security Gateを通し、同一Imageの利用範囲拡大は変更範囲を停止前に評価する。
+12月8日はHumanの会話上の一括GOについて、管理側Codexが原文・計画SHA・両Artifact ID・承認条件の一致するイベントが1件であることを照合し、既存の保護領域に排他的に新規作成して読み戻した。承認するのはHuman、Codexの作業は確認と記録である。専用のGO発行サービスを追加しない。原本の `expires_at: null` と `valid_until: completion of this same release` は、Site、Release ID、承認済みSource・Artifact、固定計画・範囲、承認者・承認時刻に結び付く。同一作業のHOLD・中断・正式復旧をまたいで時間失効しない。完了、Human取消、中止、対象変更で終了する。安全条件を失えば停止して復旧可否を照合する。Artifactの取得可能性、Security限定受容、取引期限、処理タイムアウトと実測は各工程で確認する。新Imageは正式Security Gateを通し、同一Imageの利用範囲拡大は変更範囲を停止前に評価する。
 
-工程6の前に既存の反映経路で排他を取得し、通常経路のHealth確認後に解放する。実行プロセスが保持し、切断後はロック所有者と実行状態を照合する。Migration用ロックだけで反映全体の排他を証明することはできない。必要なWebhookを復帰し、ブラウザ受入と最終金融確認の後にALBを解除する。
+工程6の前に既存の反映用flockを取得する。12月8日はCodexの専用TTYで取得・保持し、通常公開後の確認を終えて同じTTYで解放した。Humanのロック専用端末は不要。各再開・切替前に元のロック所有プロセスと取得時の識別情報を照合する。端末切断・所有者変更・ロック喪失時は後続操作を停止し、進行中の要求、Writer・Runtime・流入の状態を照合する。再取得だけで連続保護を認定しない。Migration用ロックは反映全体の排他とは別に扱う。必要なWebhookを復帰し、ブラウザ受入と最終金融確認の後にALBを解除する。
 
-工程9では12月4日の設定反映と12月8日のLINE反映で使用したコンテナ作成経路を再利用する。保護ENV・Mount・Network・起動条件を照合し、ENV変更時は承認済みキーだけをHuman管理で更新する。旧コンテナ・Image・Storefront release・Consumer設定原本を保全する。Health異常時は既存の切戻し経路を使い、Migration後は旧RuntimeのDB互換性を先に確認する。Migrationなしでは専用実行器・Runner・Reader・Snapshotを使わない。
+工程9は既存の操作を順番に実施する。12月8日は12月4日の `helpers()`・`extract()` と同じ `update_environment_list()`・`create_runtime()` を再利用し、transportに固定Source・Imageを渡した。Human専用のAPI作成入口がroot・TTY、GO／Drain／lockのHuman確認、固定入力、排他的作成マーカーを検査し、未起動の作成までを担当する。次に旧APIを停止・退避し、新APIを起動してHealthを確認する。対象StorefrontはStage済みreleaseにcurrentリンクを置換し既存serviceを再起動する。ENV変更なしは空の置換で既存の保護ENV・Mount・Network・起動条件を維持する。変更時は承認済み項目だけHuman管理で更新する。旧コンテナ・Image・Storefront release・Consumer設定原本を保全する。Health異常時は既存の切戻し経路を使い、Migration後はDB互換性を先に確認する。Migrationなしは専用実行器・Runner・Reader・Snapshotを使わない。
 
-Workerは停止前の実測からAPI実ID・名前・Image・SourceとImage・独立サービスの参照方式を記録し、切替対象への追従と従前の有効状態を確認する。決済・景品自動交換・予約公開・バナー・会員ランクに加え、LINE一斉配信と個別チャットの共有Timerは `v2:line:resolve-deliveries`、`v2:line:work-delivery-batches` の順で両方を確認する。送信中・有効Lease・結果不明はDrainし、予約やOutboxを削除・再送しない。自動通知と機能別スイッチは実測とHuman指示に従う。busy skipは完了証跡に含めない。公開再開の安全条件が成立している場合、次回の実処理正常終了は工程11で確認する。
+Workerは停止前の実測からAPI実ID・名前・Image・SourceとImage・独立サービスの参照方式を記録する。12月8日の切替では決済・景品自動交換・予約公開・バナーの既存Timerと会員ランクWorkerの自然実行を確認した。反映完了後に追加されたLINE一斉配信・個別返信の共有Timerは、次回API切替で `v2:line:resolve-deliveries` と `v2:line:work-delivery-batches` の両方が同じ新API実コンテナIDを参照することを確認する。送信中・有効Lease・外部結果不明はDrainし、予約やOutboxを削除・再送しない。自動通知Worker・通知4種は現行OFFを維持する。対象数・ID・有効状態は最新Handoffと実測で決める。busy skipは完了証跡に含めない。公開再開の安全条件が成立している場合、次回の自然実行正常終了は工程11で確認する。
 
 ## 3. パターンと省略条件
 
