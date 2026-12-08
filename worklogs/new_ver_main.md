@@ -1,3 +1,12 @@
+## NEWPRODOPS-20261208 — NEW Production release procedure
+
+R3 / Strict Change / Application Runtime Activation none. Dedicated worktree, Issue none.
+The common migration controller requires an explicitly time-unlimited GO bound to the staged plan. Status reads its local journal. The adapter reuses the sealed continuous writer proof before send, waits for a successful exit before post reads, and preserves each rejected attempt. Recovery requires the original plan, fence, runner, ledger, terminal evidence and zero starts before retry.
+
+The canonical runbook covers release locking, scoped settings and consumer restoration, the shared LINE timer, and the migration-free path. All 34 public tests and 26 private binding tests passed on isolated synthetic fixtures. The candidate retains independent image-file and runner-history verification without opening a DB reader at start. The NEW operator confirmed the deployed binding matches the qualified OLD source. Earlier restricted Docker/PostgreSQL evidence covers the original one-shot, read-only gates and ordered recovery. The changed path was exercised in the isolated binding suite.
+
+The NEW operator confirmed one Human decision recorded exclusively by the management operator, separate create/start operations and a Codex-held terminal lock through public checks. The shared LINE timer was added after the cutover. Eligibility now ends on a bound closeout or protected Human cancellation/abort, independently of migration journal PASS. The private candidate connects the existing approval verifier, publisher and DB-free measurement hooks. NEW enrollment, host-specific acceptance and adoption require separate action. No runtime, authority, privileges, database or deployable artifact changed. Both worklog entries were retained when syncing the Debian fix after all five main checks passed.
+
 ## NEWPROD-20261208-LINE — Production Authority preparation
 
 R3 / Strict Change / Application Runtime Activation deferred. Issue none.

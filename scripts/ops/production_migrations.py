@@ -28,7 +28,7 @@ SHA = re.compile(r"[a-f0-9]{40}")
 GATES = ("db_identity", "schema_exact", "engine_identity", "ddl_capabilities",
          "existing_data_preserved", "feature_defaults", "financial_drain", "writers_fenced")
 ERRORS = {"creator_failed", "reader_failed", "starter_failed", "observation_failed",
-          "fence_lost", "snapshot_invalid", "financial_unknown", "sql_error"}
+          "fence_lost", "snapshot_invalid", "financial_unknown", "sql_error", "go_closed", "go_end_mismatch"}
 SQLSTATES = {"23503", "23505", "40001", "40P01", "55P03", "57014"}
 INSPECT_WAIT = 5
 REPLY_WAIT = 300
@@ -67,12 +67,27 @@ def private_file(path):
     return path.read_bytes()
 
 
-def evidence(kind):
+def evidence(kind, *, terminal=False):
     """Read the protected receipt from its enrolled publisher using the configured fields."""
     sources = json.loads(private_file(CONFIG / "evidence-sources.json"))
     spec = sources[kind]
     path = Path(spec["path"])
     require(path.is_absolute() and ".." not in path.parts, "invalid_evidence_source")
+    if terminal:
+        keys = {"site", "release", "stage_sha256", "go_sha256"}
+        if kind == "go_stop":
+            keys.add("reason")
+        require(set(spec["fields"]) >= keys and isinstance(spec["issuer"], str) and spec["issuer"].strip()
+                and all(isinstance(parts, list) and parts and all(isinstance(k, str) and k for k in parts)
+                        for parts in (spec["issuer_field"], *(spec["fields"][k] for k in keys))),
+                "invalid_evidence_source")
+        # Only a missing leaf in an enrolled, protected directory denotes open.
+        # Missing enrollment, a broken link or an absent parent must fail closed.
+        trusted(path.parent, directory=True)
+        try:
+            path.lstat()
+        except FileNotFoundError:
+            return None
     raw = private_file(path)
     source = json.loads(raw)
     def field(keys):
@@ -128,14 +143,23 @@ class Host:
 
     def authorized(self):
         self.check_binding()
-        go, _ = evidence("go")
+        go, go_hash = evidence("go")
         now = time.time()
         require(go["release"] == self.release and go["site"] == self.plan["site"]
                 and go["approved"] is True
                 and all(isinstance(go[k], str) and go[k].strip() for k in ("approver", "audit_event"))
                 and go["scope"] == "production_release" and go["stage_sha256"] == self.stage_hash
-                and type(go["issued"]) is int and type(go["expires"]) is int
-                and 0 < go["issued"] <= now < go["expires"], "go_invalid")
+                and type(go["issued"]) is int and 0 < go["issued"] <= now
+                and go["expires"] is None, "go_invalid")
+        for kind in ("go_stop", "cutover_complete"):
+            record = evidence(kind, terminal=True)
+            if record is not None:
+                end, _ = record
+                require(end["release"] == self.release and end["site"] == self.plan["site"]
+                        and end["stage_sha256"] == self.stage_hash and end["go_sha256"] == go_hash
+                        and (kind == "cutover_complete" or end["reason"] in ("cancelled", "aborted")),
+                        "go_end_mismatch")
+                raise Hold("go_closed")
 
     def call(self, phase, index, proof, *, recovery=False):
         inspect_wait = None
@@ -305,25 +329,13 @@ def recovery_view(db, host, report, *, recovery=False):
         return state, index, runners, fence, None
     require(reading["settled"] is True, "outstanding_effect")
     if state == "NOT_STARTED":
-        require(reading["no_start_intent"] is True, "start_unknown")
+        require(reading["no_start_intent"] is True or reading.get("rejected_before_send") is True, "start_unknown")
         verify_reader(host.plan, index, reading, runner, fence, False)
         return state, index, runners, fence, None
     require(state == "EXITED" and pre and reading["pre"] == pre[0], "outcome_unknown")
     evidence = verify_reader(host.plan, index, reading, runner, fence, True)
     require(evidence != pre[0], "post_identity")
     return "APPLIED", index, runners, fence, evidence
-
-
-def inspect_run(db, release):
-    report = status(db, release)
-    if report["result"] in ("NOT_STARTED", "PASS"):
-        return report
-    report["observation"] = "UNKNOWN"
-    try:
-        report["observation"] = recovery_view(db, Host(release), report)[0]
-    except Exception:
-        pass
-    return report
 
 
 def check_runners(plan, runners):
@@ -425,7 +437,7 @@ def main(args):
     uri = path.as_uri() + ("?mode=ro" if op == "status" else "?mode=rwc")
     with contextlib.closing(sqlite3.connect(uri, uri=True)) as db:
         if op == "status":
-            return inspect_run(db, release)
+            return status(db, release)
         db.execute("PRAGMA synchronous=FULL")
         initialize(db)
         host = Host(release)

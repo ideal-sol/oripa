@@ -1,6 +1,6 @@
 # オリポケ / オリパV2 — NEW Production 標準反映手順書（Canonical Release Runbook）
 
-**v1.1（制定 2026-10-20、正式採用は本改訂のmainへのMerge時）**。対象はPlatformおよび承認済みStorefront。正式採用、限定経路の実装・配備、個別Releaseの実行承認は別の決定である。
+**v1.2案（制定 2026-10-20、改訂 2026-12-08）**。対象はPlatformと承認済みStorefront。正式採用はレビュー・Merge後とし、NEWホストへの配備と個別ReleaseのGOは別途行う。
 
 ## 1. 担当交代時の起点
 
@@ -40,6 +40,14 @@ ChatGPT本番反映担当と以下の各Codexは、担当Repositoryの最新main
 
 工程6の判定単位は対象サービスの仕事と書込能力。Mail／SMSのアイドルポーリングだけで金融処理中とは判定しない。freeze前後でPID一致を求めず、対象unit・containerの停止、新規処理の抑止、処理中件数と外部結果を照合する。不明分を消すための再送・削除は禁止。
 
+12月8日はHumanの会話上の一括GOについて、管理側Codexが原文・計画SHA・両Artifact ID・承認条件の一致するイベントが1件であることを照合し、既存の保護領域に排他的に新規作成して読み戻した。承認するのはHuman、Codexの作業は確認と記録である。専用のGO発行サービスを追加しない。原本の `expires_at: null` と `valid_until: completion of this same release` は、Site、Release ID、承認済みSource・Artifact、固定計画・範囲、承認者・承認時刻に結び付く。同一作業のHOLD・中断・正式復旧をまたいで時間失効しない。完了、Human取消、中止、対象変更で終了する。安全条件を失えば停止して復旧可否を照合する。Artifactの取得可能性、Security限定受容、取引期限、処理タイムアウトと実測は各工程で確認する。新Imageは正式Security Gateを通し、同一Imageの利用範囲拡大は変更範囲を停止前に評価する。
+
+工程6の前に既存の反映用flockを取得する。12月8日はCodexの専用TTYで取得・保持し、通常公開後の確認を終えて同じTTYで解放した。Humanのロック専用端末は不要。各再開・切替前に元のロック所有プロセスと取得時の識別情報を照合する。端末切断・所有者変更・ロック喪失時は後続操作を停止し、進行中の要求、Writer・Runtime・流入の状態を照合する。再取得だけで連続保護を認定しない。Migration用ロックは反映全体の排他とは別に扱う。必要なWebhookを復帰し、ブラウザ受入と最終金融確認の後にALBを解除する。
+
+工程9は既存の操作を順番に実施する。12月8日は12月4日の `helpers()`・`extract()` と同じ `update_environment_list()`・`create_runtime()` を再利用し、transportに固定Source・Imageを渡した。Human専用のAPI作成入口がroot・TTY、GO／Drain／lockのHuman確認、固定入力、排他的作成マーカーを検査し、未起動の作成までを担当する。次に旧APIを停止・退避し、新APIを起動してHealthを確認する。対象StorefrontはStage済みreleaseにcurrentリンクを置換し既存serviceを再起動する。ENV変更なしは空の置換で既存の保護ENV・Mount・Network・起動条件を維持する。変更時は承認済み項目だけHuman管理で更新する。旧コンテナ・Image・Storefront release・Consumer設定原本を保全する。Health異常時は既存の切戻し経路を使い、Migration後はDB互換性を先に確認する。Migrationなしは専用実行器・Runner・Reader・Snapshotを使わない。
+
+Workerは停止前の実測からAPI実ID・名前・Image・SourceとImage・独立サービスの参照方式を記録する。12月8日の切替では決済・景品自動交換・予約公開・バナーの既存Timerと会員ランクWorkerの自然実行を確認した。反映完了後に追加されたLINE一斉配信・個別返信の共有Timerは、次回API切替で `v2:line:resolve-deliveries` と `v2:line:work-delivery-batches` の両方が同じ新API実コンテナIDを参照することを確認する。送信中・有効Lease・外部結果不明はDrainし、予約やOutboxを削除・再送しない。自動通知Worker・通知4種は現行OFFを維持する。対象数・ID・有効状態は最新Handoffと実測で決める。busy skipは完了証跡に含めない。公開再開の安全条件が成立している場合、次回の自然実行正常終了は工程11で確認する。
+
 ## 3. パターンと省略条件
 
 全パターンで工程1～5のScope・Authority・正式Artifact・非稼働Stage・一括GO、工程9の対象Health、工程11を適用する。Stageは同一性が有効なら既存証跡を使う。互換性と既存切替経路から無停止と判断できる場合はALB操作を省略する。停止が必要なら工程5・10でHumanが切替・解除する。DB変更を伴わないときは新規SnapshotとMigrationを省略できる。現行Release Gateのbackup／restore証跡は維持する。
@@ -76,7 +84,9 @@ ChatGPT本番反映担当と以下の各Codexは、担当Repositoryの最新main
 工程8の共通入口は [production-migrations](../../../scripts/ops/production-migrations) の `run RELEASE_ID`、`status RELEASE_ID`、明示復旧用の `resume RELEASE_ID`。Stage・切替・復帰は上表の既存経路で行い、Migrationなしの場合はこの入口を使わない。配備時は呼出者にこの入口だけを許可し、実行ファイル、Python、設定、証跡DB、ホストアダプターとその依存物は呼出者が変更できない所有・権限にする。呼出者にENV指定、インタープリター、Dockerソケット、DB接続を渡さない。
 
 - Stage発行元がPlatformおよび対象Storefrontの非稼働Stage結果を実測・検証し、その原本SHA256（`stage_receipts`）を固定計画に記録する。計画からSource・Tree・Authority、Artifact・Image・Build、対象サービス、運用条件とアダプターのSHA256、順序付きMigration名・SHA256・前後Ledger件数とdigestを解決する。Ledgerは順序付きMigration名（拡張子なし）のUTF-8 JSON配列を空白なしで符号化し、SHA256を取る。
-- 工程5でHumanが出した通常の一括GOを使う。既存の承認記録経路が、承認時のSite・Release・適用範囲・Stage原本の全バイトのSHA256・承認結果・承認者・記録参照・発行時刻・有効期限を保護領域に一度記録する。限定入口はホストに登録済みの発行元と項目対応（`evidence-sources.json`）からこの記録を読み、対象と期限を照合する。承認者と参照は非公開に保つ。実行担当には承認・設定の作成、差替え、対象拡張の権限を与えない。独立実証では同じ方式で未承認・期限切れ・対象違い・呼出者からの改変を拒否できることを確認する。署名鍵、独立認証サービス、都度のOS再認証は採用条件に含めない。
+- 共通制御と私有の `ordinary_go.authorized()` は、登録済み発行元の現行GOについて、Site・Release・scope・Stage原本digest、承認結果・承認者・記録参照・承認時刻を照合する。期限なしで承認された新規記録は既存の `expires` 項目を null とする。旧期限付きGOを無期限へ読み替えない。
+- 同じ保護済み `evidence-sources.json` に、Release専用の `cutover_complete`（既存の反映全体の完了原本）と `go_stop`（Human取消または中止）を登録する。両方ともSite・Release・Stage原本SHA-256・GO原本の全バイトのSHA-256に対応付ける。既存の完了記録を発行するときに結合項目を含め、別の完了票は作らない。取消・中止は承認管理側がHuman決定参照と理由を既存の排他的作成処理で一度だけ保護記録にする。呼出者による発行・変更・削除を許可しない。承認原本と終了記録は同じReleaseの再開可能期間を通じて保全する。
+- Creator・Starterは不可逆操作の直前に同じGOと終了状態を照合する。Migrationを含む反映ではRuntime切替・Worker復帰にも同じ検査を適用する。登録不備・信頼できない親ディレクトリ・結合不一致・終了済みはHOLD。既存JournalのMigration PASSは適用済み工程の再実行を防ぎ、反映全体のGOは終了させない。送信済み要求の結果不明は保全し、取消後の新規起動・無条件再送は行わない。
 - GO後に取得したSnapshotは別の証跡に記録する。承認済みStageのdigestを維持し、Humanが確認した対象DB、ReaderのDB実測、元のfreeze時刻・digest、Snapshotのavailable状態を照合する。
 - 固定アダプターとのやり取りはホスト内のJSON標準入力／出力に限る。[共通制御Source](../../../scripts/ops/production_migrations.py) の `Host.call` と `verify_reader` が入出力仕様である。アダプターは各呼出しでRelease・plan digest・phase・index・nonceを照合して応答に結合する。`fence` は最新の金融Drain、対象DB、連続Fenceと同じSnapshotがavailableである証跡を取得する。`create` はこのFenceを再確認し、成功版Creatorの固定Image・設定照合と未起動Runner作成を行う。既存Runnerとの衝突・作成状態不明なら停止する。
 - `pre`／`post` は修正版Readerの作成・起動・終了とObserverによる読取り専用トランザクションのrollback、Image内ファイルのhash、Ledger・Schema・履歴・金融検査を含む。`start` はStarterの責任で**起動直前**に同じGO・Fence・Snapshot、pre receiptのhashと鮮度、実測RunnerのID・Image・revision・コマンド・Mount・未起動状態を再照合し、排他的intent後に1件だけ起動する。postは同じRunnerの単一起動・終了0とpreへの結合を証明する。生ログ、ENV、照会結果はアダプター内部に留める。運用条件packと私有ヘルパーの同一性をアダプター側でも検証する。
@@ -84,19 +94,19 @@ ChatGPT本番反映担当と以下の各Codexは、担当Repositoryの最新main
 
 | NEW担当が接続する処理 | 成功版からの再利用と受入条件 |
 |---|---|
-| `measure`、`image`、`runner`、`runner_template`、`check_parity` | 実DB・金融・Writer・Snapshotの結合を再観測。固定Image・ID・設定と実体を元のprepare・candidate_parityで照合する。 |
+| `writer_proof`、`inspection_hashes`、`measure`、`image`、`runner`、`runner_template`、`check_parity` | pre/postで実DB・金融・Writer・Snapshotを照合する。起動直前は既存のwriter_proofでWriterの連続停止・再起動抑止と同じSnapshotを確認し、固定Imageの読取り専用コンテナでMigrationファイルhashを再照合する。両処理はDB接続を使わない。 |
 | `create_runners`、`created_set` | 成功版Creatorが衝突チェック後、作成前に排他的latchを実行する。latchが返すintent digestと順序付きID全体を保護記録に保存する。 |
-| `reader_spec`、`read`、`evaluate`、`inspect_read` | pre/postは成功版のspecification・Reader・Observer・gatesを通す。inspectと起動直前は同じ固定照会とrollbackを使い、Runner新設・起動、receipt書込みを行わない。 |
+| `reader_spec`、`read`、`evaluate`、`inspect_read` | pre/postは成功版のReader・Observer・検査を通す。明示復旧時のinspectは実行停止と要求終端を確認してから固定照会とrollbackを行う。 |
 | `start_runner` | 成功版Starterのpre検証と実体再照合の後にlatchを実行する。固定IDへの送信直前にbefore_sendでGO、元Fence・Snapshot、pre鮮度とintentを再確認する。開始受付後はpostで完了を確定する。 |
 | `runner_history`、`effect_history` | 他の起動経路を排除し、元IDの実測起動履歴を確認する。Release全体のCreator・Starter・Readerの発行前intentを、同じdigestの終端証跡（完了または確定拒否）と突合する。履歴の欠落、遅延発効の可能性、終端未確認はUNKNOWN。 |
 
-- 切断・HOLD後の入口はまず `status RELEASE_ID`。最終phase・index・post確定件数を保持し、最初の未確定ファイルだけを限定照会する。通常statusの照会は出力途中・終了待ちも含め5秒、実行応答は300秒が上限。明示resumeの読取り照合には、独立実証で同じ封印版の実行時間を測り、承認済み条件の `recovery_read_budget_ms` に記録した期限を使う（最大300秒）。期限超過は照会ならUNKNOWN、実行ならHOLDとし、Runner・DB・実行中アダプターには終了命令を送らない。この上限はDBの実行時間制限ではない。
+- 通常の `status RELEASE_ID` はローカルJournalのphase・index・post確定件数を返す。DB・Fence・Reader照会を起動しない。Docker状態で終了0を確認してpostを取得する。詳細照合は排他下の明示resumeで行う。応答待ちの上限は実行300秒、復旧照会は同じ封印版で実測した `recovery_read_budget_ms`（最大300秒）。タイムアウトでRunnerやDBを停止しない。
 - 復旧は同じReleaseの `resume RELEASE_ID` で明示する。`run` の再呼出しは既存記録を返す。排他ロックを実行アダプターにも継承し、前の呼出しが残る間は復旧を開始しない。NEW担当は私有原本からCreatorの設定照合、Reader・Observerの固定読取りと判定、実起動履歴、未処理要求の照合を接続する。OLD担当は共通制御・アダプター・判定契約を管理する。アダプターは非同期依頼の行方、Runner ID、元の連続Fence・Snapshotと最新のDB実測を照合する。RestartCountやintentの有無だけからsettledを確定することは禁止する。`settled` は先行する作成・起動要求が後から発効しないことまで確認できた場合だけ真とする。
 
 | 未確定ファイルの照会結果 | 正式な復旧経路 |
 |---|---|
-| NOT_STARTED（未実行） | 同じRunnerが未起動・起動intentなし、前Ledger・Schema・整合性が一致すれば、新しいpre照合から再開する。Creator直後なら元のRunner集合全体を検証して引き継ぐ。Runnerがなく作成・起動intentも保留要求も存在しないことを証明できた場合だけ作成に進む。 |
-| RUNNING（実行中） | Fenceを保持し、後でstatusを再照会する。再起動・強制終了はしない。 |
+| NOT_STARTED（未実行） | 同じRunnerの実起動0、前Ledger・Schema・整合性を照合する。起動intentがある場合は、全試行が確定拒否で、送信直前の永続記録が存在しない場合だけ再開する。拒否記録は保持する。Creatorの結果不明時は元の完全なRunner集合を照合し、作成・起動intentも保留要求も皆無の場合だけ作成できる。 |
+| RUNNING（実行中） | Fenceを保持しDocker状態で終了を待ち、後で明示resumeする。再起動・強制終了はしない。 |
 | APPLIED（適用済み） | 保存したpreに対応する同じRunnerの単一起動・終了0、実ファイル、後Ledger・Schema・履歴・金融整合性を含む新鮮なpost証跡が揃った場合のみ、resumeでpostを追記して次の未確定ファイルへ進む。 |
 | UNKNOWN（不明・失敗・照合不能） | 同じ試行とFenceを保全してHOLD。終了表示単独・部分適用・元証跡不足はこの区分。限定照会で解消できなければHumanの個別復旧判断へ引き継ぐ。 |
 

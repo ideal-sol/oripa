@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 from scripts.ops import production_migration_adapter as adapter
 from scripts.ops import production_migrations as ctl
-from tests.ops.test_production_migrations import approval, hash_of, publish_fixture, release
+from tests.ops.test_production_migrations import approval, hash_of, publish_fixture, recovery_observation, release
 
 
 class SiteFixture:
@@ -34,6 +34,10 @@ class SiteFixture:
         return dict(Image=plan["image"], Env=["PRIVATE=synthetic_value"],
                     Cmd=["php", "artisan", "migrate", "--path=database/migrations-v2/" + row["file"],
                          "--force", "--no-interaction", "--no-ansi"], HostConfig={"RestartPolicy": {"Name": "no"}})
+
+    def writer_proof(self, plan):
+        ctl.require(self.drain, "fence_lost")
+        return {}, {}, hash_of("fence")
 
     def check_parity(self, plan, index, actual, payload):
         return self.parity and actual["HostConfig"] == payload["HostConfig"]
@@ -65,6 +69,9 @@ class SiteFixture:
 
     def runner_history(self, plan, runner):
         return dict(runner=runner, complete=True, exclusive_start_path=True, starts=self.events.get(runner, 0))
+
+    def inspection_hashes(self, plan):
+        return {row["file"]: row["sha256"] for row in plan["migrations"]}
 
 
 class AdapterTest(unittest.TestCase):
@@ -169,10 +176,10 @@ class AdapterTest(unittest.TestCase):
         self.assertEqual((report["result"], report["phase"], len(self.starts)), ("HOLD", "start", 1))
         before = self.journal.total_changes
         self.site.settled = False
-        self.assertEqual(ctl.inspect_run(self.journal, self.host.release)["observation"], "UNKNOWN")
+        self.assertEqual(recovery_observation(self.journal, self.host)["observation"], "UNKNOWN")
         self.site.settled = True
-        self.assertEqual(ctl.inspect_run(self.journal, self.host.release)["observation"], "APPLIED")
-        self.assertIsNone(self.last_inspect_wait)
+        self.assertEqual(recovery_observation(self.journal, self.host)["observation"], "APPLIED")
+        self.assertEqual(self.last_inspect_wait, 8.7)
         self.assertEqual(self.journal.total_changes, before)
         report = ctl.execute(self.journal, self.host, resume=True)
         self.assertEqual(self.last_inspect_wait, 8.7)
@@ -180,6 +187,86 @@ class AdapterTest(unittest.TestCase):
         self.assertEqual(ctl.execute(self.journal, self.host), report)
         self.assertEqual(self.starts, [row["file"] for row in self.plan["migrations"]])
         self.assertNotIn("synthetic_value", json.dumps(report))
+
+    def test_start_uses_no_db_reader_or_live_db_measurement(self):
+        original = self.exchange
+        def exchange(request, *args, **kwargs):
+            if request["phase"] == "start":
+                with patch.object(self.site, "measure", side_effect=AssertionError("DB fence")), patch.object(
+                        self.site, "inspect_read", side_effect=AssertionError("DB inspection")), patch.object(
+                        self.site, "read", side_effect=AssertionError("DB reader")):
+                    return original(request, *args, **kwargs)
+            return original(request, *args, **kwargs)
+        with patch.object(ctl, "exchange", exchange):
+            self.assertEqual(ctl.execute(self.journal, self.host)["result"], "PASS")
+
+    def test_wrong_staged_image_files_stop_before_send(self):
+        self.site.inspection_hashes = lambda plan: {}
+        report = ctl.execute(self.journal, self.host)
+        self.assertEqual((report["phase"], report["error"], self.starts), ("start", "reader_identity", []))
+
+    def test_created_runner_with_send_marker_cannot_enter_recovery_reader(self):
+        def send(plan, index, identity, latch, before_send):
+            key = latch()
+            self.site.intents[key] = dict(kind="start", index=index)
+            before_send()
+            raise ctl.Hold("adapter_timeout")
+        self.site.start_runner = send
+        self.assertEqual(ctl.execute(self.journal, self.host)["result"], "HOLD")
+        self.site.measure = lambda *_: self.fail("DB fence before resolving send")
+        with self.assertRaisesRegex(ctl.Hold, "outcome_unknown"):
+            ctl.execute(self.journal, self.host, resume=True)
+
+    def test_running_runner_cannot_enter_post_reader(self):
+        def start(plan, index, identity, latch, before_send):
+            key = latch()
+            self.site.intents[key] = dict(kind="start", index=index)
+            before_send()
+            runner = next(r for r in self.containers.values() if r["Id"] == identity["runner"])
+            runner["State"].update(Status="running", Running=True)
+            self.site.terminal[key] = "COMPLETED"
+            self.site.measure = lambda *_: self.fail("DB measurement before exit")
+            self.site.read = lambda *_: self.fail("post reader before exit")
+        self.site.start_runner = start
+        with patch.object(ctl, "REPLY_WAIT", 0):
+            report = ctl.execute(self.journal, self.host)
+        self.assertEqual((report["phase"], report["error"], report["confirmed"]), ("post", "runner_state", 0))
+
+    def test_migration_pass_leaves_go_open_until_release_ends(self):
+        self.assertEqual(ctl.execute(self.journal, self.host)["result"], "PASS")
+        self.host.authorized()
+        self.assertEqual(ctl.execute(self.journal, self.host)["confirmed"], 2)
+        self.assertEqual(len(self.starts), 2)
+        go, go_hash = ctl.evidence("go")
+        bound = dict(site=go["site"], release=go["release"], stage_sha256=go["stage_sha256"], go_sha256=go_hash)
+        for kind, facts, error in (
+            ("go_stop", dict(bound, reason="cancelled"), "go_closed"),
+            ("go_stop", dict(bound, reason="aborted"), "go_closed"),
+            ("cutover_complete", bound, "go_closed"),
+            ("cutover_complete", dict(bound, go_sha256="0"*64), "go_end_mismatch"),
+        ):
+            with self.subTest(kind=kind, facts=facts):
+                publish_fixture(self.folder, dict(self.records, **{kind: facts}))
+                with self.assertRaisesRegex(ctl.Hold, error):
+                    self.host.authorized()
+                self.assertEqual(ctl.evidence("go")[1], go_hash)
+                (self.folder / (kind + "-receipt")).unlink()
+
+    def test_unenrolled_end_record_cannot_authorize(self):
+        path = self.folder / "evidence-sources.json"
+        mapping = json.loads(path.read_bytes())
+        del mapping["cutover_complete"]["fields"]["go_sha256"]
+        path.write_bytes(adapter.canonical(mapping))
+        with self.assertRaisesRegex(ctl.Hold, "invalid_evidence_source"):
+            self.host.authorized()
+
+    def test_status_reads_only_controller_journal(self):
+        self.lose_reply = True
+        with sqlite3.connect(self.folder / "journal.sqlite") as journal:
+            ctl.initialize(journal)
+            interrupted = ctl.execute(journal, self.host)
+        with patch.object(ctl, "Host", side_effect=AssertionError("status accessed host")):
+            self.assertEqual(ctl.main(["status", self.host.release]), interrupted)
 
     def test_denies_start_without_original_readonly_evidence(self):
         self.site.rollback = False
@@ -211,7 +298,7 @@ class AdapterTest(unittest.TestCase):
         self.assertEqual(ctl.execute(self.journal, self.host)["result"], "HOLD")
         runner, = self.site.events
         self.site.events[runner] = 2
-        self.assertEqual(ctl.inspect_run(self.journal, self.host.release)["observation"], "UNKNOWN")
+        self.assertEqual(recovery_observation(self.journal, self.host)["observation"], "UNKNOWN")
         with self.assertRaises(ctl.Hold):
             ctl.execute(self.journal, self.host, resume=True)
         self.assertEqual(len(self.starts), 1)
@@ -221,9 +308,9 @@ class AdapterTest(unittest.TestCase):
         self.assertEqual(ctl.execute(self.journal, self.host)["result"], "HOLD")
         last = next(reversed(self.site.intents))
         del self.site.terminal[last]
-        self.assertEqual(ctl.inspect_run(self.journal, self.host.release)["observation"], "UNKNOWN")
+        self.assertEqual(recovery_observation(self.journal, self.host)["observation"], "UNKNOWN")
         self.site.terminal[last] = "DEFINITIVELY_REJECTED"
-        self.assertEqual(ctl.inspect_run(self.journal, self.host.release)["observation"], "UNKNOWN")
+        self.assertEqual(recovery_observation(self.journal, self.host)["observation"], "UNKNOWN")
         self.site.terminal[last] = "COMPLETED"
         self.site.intents[hash_of("pending reader")] = dict(kind="reader", index=0)
         with self.assertRaises(ctl.Hold):
@@ -236,7 +323,7 @@ class AdapterTest(unittest.TestCase):
             raise ctl.Hold("adapter_timeout")
         self.site.create_runners = lose_response
         self.assertEqual(ctl.execute(self.journal, self.host)["phase"], "create")
-        self.assertEqual(ctl.inspect_run(self.journal, self.host.release)["observation"], "NOT_STARTED")
+        self.assertEqual(recovery_observation(self.journal, self.host)["observation"], "NOT_STARTED")
         self.assertEqual(ctl.execute(self.journal, self.host, resume=True)["result"], "PASS")
         self.assertEqual(len(self.starts), 2)
 
@@ -250,10 +337,26 @@ class AdapterTest(unittest.TestCase):
             raise ctl.Hold("adapter_timeout")
         self.site.start_runner = running
         self.assertEqual(ctl.execute(self.journal, self.host)["phase"], "start")
-        self.assertEqual(ctl.inspect_run(self.journal, self.host.release)["observation"], "RUNNING")
+        self.site.measure = lambda *_: self.fail("live measurement during migration")
+        self.site.read = lambda *_: self.fail("reader during migration")
         with self.assertRaisesRegex(ctl.Hold, "recovery_wait"):
             ctl.execute(self.journal, self.host, resume=True)
         self.assertEqual(len(self.site.intents), 2)
+
+    def test_proven_pre_send_rejection_resumes_without_rewriting_history(self):
+        def reject(plan, index, identity, latch, before_send):
+            key = latch()
+            self.site.intents[key] = dict(kind="start", index=index)
+            self.site.terminal[key] = "DEFINITIVELY_REJECTED"
+            raise ctl.Hold("starter_failed")
+        self.site.start_runner = reject
+        self.assertEqual(ctl.execute(self.journal, self.host)["result"], "HOLD")
+        self.assertFalse(self.starts)
+        rejected = next(reversed(self.site.terminal))
+        self.site.start_runner = self.start_runner
+        self.assertEqual(ctl.execute(self.journal, self.host, resume=True)["result"], "PASS")
+        self.assertEqual(len(self.starts), 2)
+        self.assertEqual(self.site.terminal[rejected], "DEFINITIVELY_REJECTED")
 
     def test_revoked_fence_between_latch_and_send_prevents_start(self):
         def change(plan, index, identity, latch, before_send):

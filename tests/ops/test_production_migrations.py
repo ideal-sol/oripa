@@ -32,6 +32,12 @@ def publish_fixture(folder, records):
         path.chmod(0o600)
         sources[kind] = dict(path=str(path), issuer="fixture-" + kind, issuer_field=["issuer"],
                              fields={key: ["facts", key] for key in data})
+    for kind in ("go_stop", "cutover_complete"):
+        keys = ["site", "release", "stage_sha256", "go_sha256"]
+        if kind == "go_stop":
+            keys.append("reason")
+        sources[kind] = dict(path=str(folder / (kind + "-receipt")), issuer="fixture-" + kind,
+                             issuer_field=["issuer"], fields={key: ["facts", key] for key in keys})
     mapping = folder / "evidence-sources.json"
     mapping.write_text(json.dumps(sources))
     mapping.chmod(0o600)
@@ -40,8 +46,17 @@ def publish_fixture(folder, records):
 def approval(plan, stage_hash):
     now = int(time.time())
     return dict(release=plan["release"], site=plan["site"], approved=True, stage_sha256=stage_hash,
-                issued=now - 1, expires=now + 600, scope="production_release",
+                issued=now - 1, expires=None, scope="production_release",
                 approver="fixture-owner", audit_event="fixture-event")
+
+
+def recovery_observation(db, host):
+    report = m.status(db, host.release)
+    try:
+        report["observation"] = m.recovery_view(db, host, report, recovery=True)[0]
+    except m.Hold:
+        report["observation"] = "UNKNOWN"
+    return report
 
 
 class SyntheticHost:
@@ -152,17 +167,17 @@ class ControllerTest(unittest.TestCase):
                 self.assertEqual(report["phase"],stage)
                 self.assertNotIn("synthetic_private_value",json.dumps(report))
 
-    def test_status_after_disconnect_is_read_only(self):
+    def test_recovery_observation_after_disconnect_is_read_only(self):
         def disconnect(phase, reply):
             if phase == "start":
                 raise SystemExit
         self.host.modify = disconnect
         with self.assertRaises(SystemExit):
             m.execute(self.db, self.host)
-        self.host.modify = lambda phase, r: r.update(state="EXITED")
+        self.host.modify = lambda phase, r: r.update(state="EXITED", settled=False)
         writes_before = self.db.total_changes
         with patch.object(m, "Host", return_value=self.host):
-            report = m.inspect_run(self.db, self.host.release)
+            report = recovery_observation(self.db, self.host)
         self.assertEqual((report["observation"], report["result"], report["confirmed"]), ("UNKNOWN","INTENT",0))
         self.assertEqual(self.db.total_changes, writes_before)
         self.assertEqual(self.host.calls[-1], ("inspect",0))
@@ -180,7 +195,7 @@ class ControllerTest(unittest.TestCase):
                              ledger=1, ledger_sha256=row["after_ledger_sha256"])
         self.host.modify = reconcile
         with patch.object(m, "Host", return_value=self.host):
-            self.assertEqual(m.inspect_run(self.db, self.host.release)["observation"], "APPLIED")
+            self.assertEqual(recovery_observation(self.db, self.host)["observation"], "APPLIED")
         self.assertEqual(m.execute(self.db, self.host, resume=True)["confirmed"], 2)
         self.assertEqual(self.host.calls.count(("start",0)), 1)
         self.assertEqual(self.host.calls.count(("create",None)), 1)
@@ -333,6 +348,9 @@ class HostBoundaryTest(unittest.TestCase):
         host.plan={"site":"SITE"}
         host.stage_hash = host.binding = hash_of("bound")
         valid = approval(dict(site="SITE", release="TEST"), host.stage_hash)
+        with patch.object(host, "check_binding"), patch.object(m, "evidence", side_effect=[(valid, "digest"), None, None]), patch.object(
+                m.time, "time", return_value=valid["issued"] + 86400):
+            host.authorized()
         for bad in ({"release":"OTHER"},{"site":"OTHER"},{"expires":0},{"approved":1},{"stage_sha256":"other"},
                     {"approved":False},{"scope":"stage"},{"issued":int(time.time())+30},
                     {"approver":""},{"audit_event":" "}):
