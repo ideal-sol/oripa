@@ -14988,3 +14988,11 @@ retains the post-switch observation boundary for the same boot, API incarnation
 and worker pins. Resume reads actual systemd invocation results again. The final
 locked checks still validate identities, pins and health. Isolated tests cover
 real advisory lock contention, expiry, runtime changes and failed results.
+
+## LIBCPIN-20261208 — Bookworm linux-libc-dev pin
+
+R3 / Strict Change / Application Runtime Activation deferred. Production and preview
+now require linux-libc-dev 6.1.194-1. The release policy and its regression
+fixture use the same pin and reject the superseded preview version. The Bookworm
+archive signatures, amd64 and arm64 indices, and downloads were verified for
+all seven fixed Debian packages on each architecture.
