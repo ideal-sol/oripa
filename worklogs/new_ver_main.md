@@ -15006,6 +15006,22 @@ fixture use the same pin and reject the superseded preview version. The Bookworm
 archive signatures, amd64 and arm64 indices, and downloads were verified for
 all seven fixed Debian packages on each architecture.
 
+## GUIDESEC-20261208 — Security maintenance for LINE callback guidance
+
+Strict Change / R3, Application Runtime Activation deferred. On Platform main
+`b0fb58f3457b170914517bb77b366a080f3ed3ed`, fresh locked audits reproduced 14 PHP runtime
+findings and the same low-severity ESLint advisory in two development scopes.
+Under PHP 8.4, resolving only cbor-php 3.4.0 → 3.4.3, otphp 11.5.1 → 11.5.2
+and pki-framework 1.6.2 → 1.6.4 required no other Composer package changes.
+The workspace and legacy exact minimatch pins move from 11.0.8 to 11.0.10.
+The policy validator and its fixture enforce that exact patched version.
+Both frozen pnpm locks validate; the tarball SHA-512 matches npm. All five
+fresh audit commands returned zero findings after the updates. Laravel,
+Stripe, WebAuthn, COSE, both minimatch child resolutions, contract candidates
+and immutable release records retain their base versions. The Draft PR records
+the advisory inventory, fixed-head CI and review. PR #770 retains its own
+branch for integration after this separate maintenance change reaches main.
+
 ## OLDCONTRACT-20261208 — First enrollment of an OLD Test contract
 
 Strict Change, R3, Application Runtime Activation deferred. The administrator
