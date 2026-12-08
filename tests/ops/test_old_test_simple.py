@@ -223,13 +223,74 @@ class OrdinaryPolicyTest(unittest.TestCase):
             self.assertFalse(held)
             samples.append(worker)
             return samples.count(worker) == 2
-        with mock.patch.object(f, "scheduled_result", side_effect=sample, create=True):
+        with mock.patch.object(f, "scheduled_result", side_effect=sample, create=True), \
+                mock.patch.object(f, "scheduled_runtime", return_value="same-generation", create=True):
             deploy.deploy(f.plan, f.targets, None, f.journal, lambda j: None, f, lambda: None,
                           lambda: f.clock, f.sleeps.append, enter_runtime=acquire, leave_runtime=held.pop)
         self.assertTrue(held)
         self.assertEqual(f.journal["scheduled_results"], dict.fromkeys(deploy.PIN_ACCEPTANCE, "PASS"))
         self.assertEqual(f.journal["terminal"], "Technical PASS")
         self.assertEqual(f.calls.count(("switch", "api")), 1)
+
+    def test_f2b_reacquisition_waits_for_real_owner_with_a_deadline(self):
+        lock = self.folder / "f2b"
+        lock.touch()
+        with lock.open() as owner:
+            fcntl.flock(owner, fcntl.LOCK_EX)
+            elapsed = [0.0]
+            def tick(seconds):
+                elapsed[0] += seconds
+                if elapsed[0] == 5:
+                    fcntl.flock(owner, fcntl.LOCK_UN)
+            with mock.patch.object(deploy.time, "monotonic", side_effect=lambda: elapsed[0]), \
+                    mock.patch.object(deploy.time, "sleep", side_effect=tick):
+                with self.assertRaisesRegex(deploy.Hold, "deployment_lock_busy"), deploy.runtime_lock(lock):
+                    self.fail("concurrent owner")
+                self.assertEqual(elapsed[0], 0.5)
+                with deploy.runtime_lock(lock, wait_for_f2b=True) as check:
+                    check()
+                self.assertEqual(elapsed[0], 5)
+                fcntl.flock(owner, fcntl.LOCK_EX)
+                with self.assertRaisesRegex(deploy.Hold, "f2b_lock_busy"), deploy.runtime_lock(lock, wait_for_f2b=True):
+                    self.fail("concurrent owner")
+                self.assertEqual(elapsed[0], 25)
+
+    def test_resume_revalidates_scheduled_invocations_on_same_runtime_only(self):
+        for scenario in ("same", "different", "expired", "failed-result", "changed-during-wait"):
+            with self.subTest(scenario=scenario):
+                f = Fixture(["api"], active=deploy.PIN_ACCEPTANCE)
+                f.plan["ordinary_policy"] = deploy.ordinary_policy(f.targets)
+                f.journal.update(plan=deploy.digest(f.plan), progress_at=10,
+                                 sources={source.PLATFORM: dict(source_sha=SHA, source_pr=1)})
+                now = [1_000_000]
+                f.scheduled_runtime = mock.Mock(return_value="first")
+                f.scheduled_result = mock.Mock(return_value=True)
+                def run(lock):
+                    deploy.deploy(f.plan, f.targets, None, f.journal, lambda j: None, f, lambda: None,
+                                  lambda: f.clock, f.sleeps.append, enter_runtime=lock, leave_runtime=lambda: None)
+                with mock.patch.object(deploy.time, "monotonic_ns", side_effect=lambda: now[0] * 1000):
+                    with self.assertRaisesRegex(deploy.Hold, "f2b_lock_busy"):
+                        run(mock.Mock(side_effect=[lambda: None, deploy.Hold("f2b_lock_busy")]))
+                    original = now[0]
+                    now[0] += 421_000_000 if scenario == "expired" else 60_000_000
+                    f.scheduled_result.reset_mock()
+                    if scenario == "different":
+                        f.scheduled_runtime.return_value = "second"
+                    if scenario == "failed-result":
+                        f.scheduled_result.side_effect = deploy.Hold("f2b_scheduled_result_failed")
+                    if scenario == "changed-during-wait":
+                        f.scheduled_runtime.side_effect = ["first", "changed"]
+                    if scenario in ("failed-result", "changed-during-wait"):
+                        with self.assertRaisesRegex(deploy.Hold, "failed|changed"):
+                            run(lambda: lambda: None)
+                        self.assertNotIn("terminal", f.journal)
+                    else:
+                        run(lambda: lambda: None)
+                        since = now[0] if scenario in ("expired", "different") else original
+                        self.assertCountEqual(f.scheduled_result.call_args_list,
+                                              [mock.call(w, since) for w in deploy.PIN_ACCEPTANCE])
+                        self.assertEqual(f.journal["terminal"], "Technical PASS")
+                    self.assertEqual(f.calls.count(("switch", "api")), 1)
 
     def test_registry_handoff_binds_immutable_plan_and_preserves_site_profile(self):
         path = self.folder / "bindings.json"

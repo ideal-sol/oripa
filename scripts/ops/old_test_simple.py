@@ -212,17 +212,19 @@ def verify_registry(plan, raw):
 
 
 @contextlib.contextmanager
-def runtime_lock(path=LOCK, *, session_directory=False):
+def runtime_lock(path=LOCK, *, session_directory=False, wait_for_f2b=False):
     trusted(path, directory=session_directory, private=session_directory)
     fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | (os.O_DIRECTORY if session_directory else 0))
     try:
-        deadline = time.monotonic() + (20 if path == LOCK else 0.5)
+        deadline = time.monotonic() + (20 if path == LOCK or wait_for_f2b else 0.5)
         while True:
             try:
                 fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
                 break
             except BlockingIOError:
                 if session_directory or time.monotonic() >= deadline:
+                    if wait_for_f2b:
+                        raise Hold("f2b_lock_busy") from None
                     raise Hold("session_lock_busy" if session_directory else "deployment_lock_busy") from None
                 time.sleep(0.25)
 
@@ -474,6 +476,10 @@ class Site:
                 return {"starting":True}
             return http_health(target, value)
         return value
+
+    def scheduled_runtime(self, workers):
+        import old_test_worker_host
+        return old_test_worker_host.scheduled_runtime(self.plan, workers, self.guard)
 
     def scheduled_result(self, worker, since):
         import old_test_worker_host
@@ -1139,17 +1145,29 @@ def deploy(plan, targets, approval, journal, save, site, lock_check, now=time.ti
         if scheduled and leave_runtime is not None:
             # Keep the session lock. F2B must acquire its own lock to produce
             # a real result. Only observe existing scheduled invocations here.
+            step, target = "scheduled-results", ""
+            generation = site.scheduled_runtime(scheduled)
+            started_us = time.monotonic_ns() // 1000
+            window_us = 420_000_000
+            previous = journal.get("scheduled_window", {})
+            since = previous.get("since_us")
+            if (previous.get("runtime") != generation or type(since) is not int
+                    or not 0 < since <= started_us < since + window_us):
+                since = started_us
+                journal["scheduled_window"] = {"runtime": generation, "since_us": since}
+                progress()
             runtime_check = None
             leave_runtime()
-            since = time.monotonic_ns() // 1000
             pending = set(scheduled)
             while pending:
                 guard()
-                pending = {w for w in pending if not site.scheduled_result(w, since)}
+                earliest = max(since, time.monotonic_ns() // 1000 - window_us)
+                pending = {w for w in pending if not site.scheduled_result(w, earliest)}
                 if pending:
-                    require(time.monotonic_ns() // 1000 - since < 420_000_000, "scheduled_worker_result_timeout")
+                    require(time.monotonic_ns() // 1000 - started_us < window_us, "scheduled_worker_result_timeout")
                     sleep(3)
             runtime_check = enter_runtime()
+            require(site.scheduled_runtime(scheduled) == generation, "scheduled_runtime_changed")
             preflight = inspect_host()
             for target in affected:
                 identity = acquired[asset_role(target)]["identity"]
@@ -1246,6 +1264,7 @@ def main(argv=None):
         operator_check = None
         def enter_runtime():
             nonlocal operator_check
+            reacquiring = operator_check is not None
             if operator_check is None:
                 try:
                     operator_check = operator.enter_context(runtime_lock(SESSIONS, session_directory=True))
@@ -1263,7 +1282,7 @@ def main(argv=None):
                     from . import old_test_deploy as canonical
                 else:
                     import old_test_deploy as canonical
-                f2b=runtime.enter_context(runtime_lock(canonical.F2B_LOCK))
+                f2b=runtime.enter_context(runtime_lock(canonical.F2B_LOCK, wait_for_f2b=reacquiring))
                 def check_both():
                     locked()
                     f2b()

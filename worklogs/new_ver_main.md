@@ -14979,3 +14979,12 @@ lockfile-verified material. Isolated comparisons and regression evidence accompa
 The Storefront compile step now allows 30 minutes. An isolated timeout regression
 covers the caller deadline, the failed plan's checkpoint, and a separately approved
 retry that resumes after compilation without compiling again.
+
+## OLDWORKERLOCK-20261207 — OLD Test scheduled worker acceptance
+
+R3 / Strict Change / Application Runtime Activation deferred. Final F2B lock
+reacquisition uses the existing bounded timer wait. A protected plan journal
+retains the post-switch observation boundary for the same boot, API incarnation
+and worker pins. Resume reads actual systemd invocation results again. The final
+locked checks still validate identities, pins and health. Isolated tests cover
+real advisory lock contention, expiry, runtime changes and failed results.
