@@ -32,6 +32,12 @@ def publish_fixture(folder, records):
         path.chmod(0o600)
         sources[kind] = dict(path=str(path), issuer="fixture-" + kind, issuer_field=["issuer"],
                              fields={key: ["facts", key] for key in data})
+    for kind in ("go_stop", "cutover_complete"):
+        keys = ["site", "release", "stage_sha256", "go_sha256"]
+        if kind == "go_stop":
+            keys.append("reason")
+        sources[kind] = dict(path=str(folder / (kind + "-receipt")), issuer="fixture-" + kind,
+                             issuer_field=["issuer"], fields={key: ["facts", key] for key in keys})
     mapping = folder / "evidence-sources.json"
     mapping.write_text(json.dumps(sources))
     mapping.chmod(0o600)
@@ -342,7 +348,7 @@ class HostBoundaryTest(unittest.TestCase):
         host.plan={"site":"SITE"}
         host.stage_hash = host.binding = hash_of("bound")
         valid = approval(dict(site="SITE", release="TEST"), host.stage_hash)
-        with patch.object(host, "check_binding"), patch.object(m, "evidence", return_value=(valid, "digest")), patch.object(
+        with patch.object(host, "check_binding"), patch.object(m, "evidence", side_effect=[(valid, "digest"), None, None]), patch.object(
                 m.time, "time", return_value=valid["issued"] + 86400):
             host.authorized()
         for bad in ({"release":"OTHER"},{"site":"OTHER"},{"expires":0},{"approved":1},{"stage_sha256":"other"},

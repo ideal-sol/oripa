@@ -205,6 +205,18 @@ class AdapterTest(unittest.TestCase):
         report = ctl.execute(self.journal, self.host)
         self.assertEqual((report["phase"], report["error"], self.starts), ("start", "reader_identity", []))
 
+    def test_created_runner_with_send_marker_cannot_enter_recovery_reader(self):
+        def send(plan, index, identity, latch, before_send):
+            key = latch()
+            self.site.intents[key] = dict(kind="start", index=index)
+            before_send()
+            raise ctl.Hold("adapter_timeout")
+        self.site.start_runner = send
+        self.assertEqual(ctl.execute(self.journal, self.host)["result"], "HOLD")
+        self.site.measure = lambda *_: self.fail("DB fence before resolving send")
+        with self.assertRaisesRegex(ctl.Hold, "outcome_unknown"):
+            ctl.execute(self.journal, self.host, resume=True)
+
     def test_running_runner_cannot_enter_post_reader(self):
         def start(plan, index, identity, latch, before_send):
             key = latch()
@@ -219,6 +231,34 @@ class AdapterTest(unittest.TestCase):
         with patch.object(ctl, "REPLY_WAIT", 0):
             report = ctl.execute(self.journal, self.host)
         self.assertEqual((report["phase"], report["error"], report["confirmed"]), ("post", "runner_state", 0))
+
+    def test_migration_pass_leaves_go_open_until_release_ends(self):
+        self.assertEqual(ctl.execute(self.journal, self.host)["result"], "PASS")
+        self.host.authorized()
+        self.assertEqual(ctl.execute(self.journal, self.host)["confirmed"], 2)
+        self.assertEqual(len(self.starts), 2)
+        go, go_hash = ctl.evidence("go")
+        bound = dict(site=go["site"], release=go["release"], stage_sha256=go["stage_sha256"], go_sha256=go_hash)
+        for kind, facts, error in (
+            ("go_stop", dict(bound, reason="cancelled"), "go_closed"),
+            ("go_stop", dict(bound, reason="aborted"), "go_closed"),
+            ("cutover_complete", bound, "go_closed"),
+            ("cutover_complete", dict(bound, go_sha256="0"*64), "go_end_mismatch"),
+        ):
+            with self.subTest(kind=kind, facts=facts):
+                publish_fixture(self.folder, dict(self.records, **{kind: facts}))
+                with self.assertRaisesRegex(ctl.Hold, error):
+                    self.host.authorized()
+                self.assertEqual(ctl.evidence("go")[1], go_hash)
+                (self.folder / (kind + "-receipt")).unlink()
+
+    def test_unenrolled_end_record_cannot_authorize(self):
+        path = self.folder / "evidence-sources.json"
+        mapping = json.loads(path.read_bytes())
+        del mapping["cutover_complete"]["fields"]["go_sha256"]
+        path.write_bytes(adapter.canonical(mapping))
+        with self.assertRaisesRegex(ctl.Hold, "invalid_evidence_source"):
+            self.host.authorized()
 
     def test_status_reads_only_controller_journal(self):
         self.lose_reply = True

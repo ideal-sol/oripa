@@ -229,7 +229,6 @@ class Adapter:
             attempt_path = self.record("attempt-" + str(index) + "-" + proof["pre"])
 
             def validate_start():
-                self.host.authorized()
                 # The sealed writer_proof checks the continuous witness and local
                 # writer admission. The pre reader already verified the drained DB.
                 _, _, freeze_hash = self.site.writer_proof(self.plan)
@@ -242,6 +241,7 @@ class Adapter:
                 original = json.loads(ctl.private_file(self.record("pre-" + proof["pre"])))
                 require(ctl.verify_reader(self.plan, index, original, latest["Id"], frozen, False)
                         == proof["pre"], "start_identity")
+                self.host.authorized()
 
             def latch():
                 validate_start()
@@ -356,6 +356,8 @@ class Adapter:
         if phase == "inspect":
             runner = self.current(index, missing=True)
             require(runner is None or runner["State"]["Status"] != "running", "recovery_wait")
+            if runner is not None and runner["State"]["Status"] == "created":
+                require(not self.record("start-" + str(index)).exists(), "outcome_unknown")
             snapshot, _ = ctl.evidence("snapshot")
             self.effect_history(snapshot)
         # The post reader measures the live fence after the runner exits.
