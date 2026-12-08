@@ -1,3 +1,10 @@
+## NEWPRODOPS-20261208 — NEW Production release procedure
+
+R3 / Strict Change / Application Runtime Activation none. Dedicated worktree, Issue none.
+The common migration controller requires an explicitly time-unlimited GO bound to the staged plan. Status reads its local journal. The adapter reuses the sealed continuous writer proof before send, waits for a successful exit before post reads, and preserves each rejected attempt. Recovery requires the original plan, fence, runner, ledger, terminal evidence and zero starts before retry.
+
+The canonical runbook covers release-wide locking, scoped settings and consumer restoration, the shared LINE timer, and the migration-free path. Local synthetic controller/adapter tests cover time advance, cancellation, disconnection, duplicate prevention and pre-send rejection. Host issuer lifecycle, private Starter/Creator integration, Docker/PostgreSQL qualification and NEW adoption remain pending. No production execution, authority update or deployable artifact.
+
 ## NEWPROD-20261208-LINE — Production Authority preparation
 
 R3 / Strict Change / Application Runtime Activation deferred. Issue none.

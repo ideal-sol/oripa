@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import re
+import secrets
 import sys
 import time
 from types import SimpleNamespace
@@ -52,7 +53,7 @@ def load_site(plan):
     functions = {}
     exec(compile(source, "<sealed-measurement>", "exec"), functions)
     return SimpleNamespace(**{k: functions[k] for k in
-                             ("measure", "image", "runner", "runner_template", "check_parity",
+                             ("measure", "writer_proof", "image", "runner", "runner_template", "check_parity",
                               "create_runners", "created_set", "start_runner", "reader_spec",
                               "read", "inspect_read", "evaluate", "runner_history", "effect_history")}), conditions, json.loads(pack)
 
@@ -190,7 +191,9 @@ class Adapter:
                       runner_state=actual["State"]["Status"], starts=history["starts"],
                       exit=actual["State"]["ExitCode"], readonly_rollback=True,
                       ledger=len(ledger), ledger_sha256=ctl.digest(canonical(ledger)))
-        result["receipt_sha256"] = ctl.digest(canonical([self.host.binding,index,post,result,ctl.digest(canonical(capture))]))
+        # Distinguish repeated pre observations even within one clock tick.
+        result["receipt_sha256"] = ctl.digest(canonical([self.host.binding,index,post,result,
+                                                         ctl.digest(canonical(capture)),secrets.token_hex(16)]))
         return result
 
     def observed(self, phase, index, proof, frozen):
@@ -206,9 +209,11 @@ class Adapter:
                 time.sleep(.25)
                 actual = self.current(index)
                 require(actual["Id"] == proof["runner"], "runner_identity")
+            require(actual["State"]["Status"] == "exited" and actual["State"]["ExitCode"] == 0, "runner_state")
         post = phase == "post"
-        result = self.reading(index, actual, post, inspect=(phase == "start"))
-        ctl.verify_reader(self.plan,index,result,actual["Id"],frozen,post)
+        if phase != "start":
+            result = self.reading(index, actual, post)
+            ctl.verify_reader(self.plan,index,result,actual["Id"],frozen,post)
         if post:
             intent = json.loads(ctl.private_file(start_path))
             require(intent == {"runner":actual["Id"],"pre":proof["pre"],"fence":frozen}, "start_identity")
@@ -221,24 +226,32 @@ class Adapter:
                 stamp(path, result)
         else:
             intent = dict(runner=actual["Id"], pre=proof["pre"], fence=frozen)
+            attempt_path = self.record("attempt-" + str(index) + "-" + proof["pre"])
 
             def validate_start():
-                self.guard(frozen)
+                self.host.authorized()
+                # The sealed writer_proof checks the continuous witness and local
+                # writer admission. The pre reader already verified the drained DB.
+                _, _, freeze_hash = self.site.writer_proof(self.plan)
+                _, snapshot_hash = ctl.evidence("snapshot")
+                require(ctl.digest(canonical([snapshot_hash, freeze_hash])) == frozen, "fence_lost")
                 latest = self.current(index)
                 require(latest["Id"] == intent["runner"] and latest["State"]["Status"] == "created",
                         "start_identity")
+                require(not start_path.exists(), "start_identity")
                 original = json.loads(ctl.private_file(self.record("pre-" + proof["pre"])))
                 require(ctl.verify_reader(self.plan, index, original, latest["Id"], frozen, False)
                         == proof["pre"], "start_identity")
 
             def latch():
                 validate_start()
-                stamp(start_path, intent)
-                return ctl.digest(ctl.private_file(start_path))
+                stamp(attempt_path, intent)
+                return ctl.digest(ctl.private_file(attempt_path))
 
             def before_send():
-                require(json.loads(ctl.private_file(start_path)) == intent, "start_identity")
+                require(json.loads(ctl.private_file(attempt_path)) == intent, "start_identity")
                 validate_start()
+                stamp(start_path, intent)
 
             self.site.start_runner(self.plan, index, intent, latch, before_send)
             require(json.loads(ctl.private_file(start_path)) == intent, "start_identity")
@@ -263,19 +276,23 @@ class Adapter:
                     and terminal[key] in ("COMPLETED", "DEFINITIVELY_REJECTED"), "outstanding_effect")
         local = [(self.record("create"), {"kind": "create", "index": None})]
         local.extend((self.record("start-" + str(i)), {"kind": "start", "index": i}) for i in range(len(self.files)))
+        for i in range(len(self.files)):
+            local.extend((p, {"kind": "start", "index": i})
+                         for p in ctl.STATE.glob(self.prefix + "-attempt-" + str(i) + "-*.json"))
         for path, attempt in local:
             if path.exists():
                 require(intents.get(ctl.digest(ctl.private_file(path))) == attempt, "outstanding_effect")
         for path in completed:
             require(terminal.get(ctl.digest(ctl.private_file(path))) == "COMPLETED", "outcome_unknown")
-        return list(intents.values())
+        return intents, terminal
 
     def inspect(self,index,proof,fence):
         all_runners = [self.current(i,missing=True) for i in range(len(self.files))]
         create = self.record("create")
         state = dict(fence, settled=False)
         if not any(all_runners):
-            attempts = self.effect_history(fence)
+            intents, _ = self.effect_history(fence)
+            attempts = intents.values()
             state["settled"] = True
             return dict(state, state="NOT_STARTED", runners=[],
                         no_create_intent=not any(a["kind"] == "create" for a in attempts),
@@ -297,7 +314,7 @@ class Adapter:
         require(status in ("created","exited"), "outcome_unknown")
         post = status == "exited"
         intent = self.record("start-"+str(index))
-        attempts = self.effect_history(fence, (create, intent) if post else (create,))
+        intents, terminal = self.effect_history(fence, (create, intent) if post else (create,))
         state["settled"] = True
         state.update(self.reading(index,actual,post,inspect=True))
         require(state["fence_snapshot_sha256"] == fence["fence_snapshot_sha256"], "fence_lost")
@@ -306,7 +323,14 @@ class Adapter:
             expected = dict(runner=actual["Id"],pre=proof["pre"],fence=state["fence_snapshot_sha256"])
             require(json.loads(ctl.private_file(intent)) == expected, "start_identity")
             return dict(state,state="EXITED",pre=proof["pre"])
-        return dict(state,state="NOT_STARTED",no_start_intent={"kind": "start", "index": index} not in attempts)
+        attempts = {key for key, item in intents.items() if item == {"kind": "start", "index": index}}
+        # A rejected attempt is retryable only if the send callback never committed,
+        # all attempts are accounted for and independent history proves zero starts.
+        recorded = {ctl.digest(ctl.private_file(p)) for p in
+                    ctl.STATE.glob(self.prefix + "-attempt-" + str(index) + "-*.json")}
+        excluded = not intent.exists() and attempts == recorded and all(
+            terminal[key] == "DEFINITIVELY_REJECTED" for key in attempts)
+        return dict(state,state="NOT_STARTED",no_start_intent=not attempts, rejected_before_send=bool(attempts) and excluded)
 
     def dispatch(self,q):
         require(set(q)=={"release","plan_sha256","phase","index","nonce","proof"}
@@ -323,8 +347,14 @@ class Adapter:
             self.host.check_binding()
         else:
             self.host.authorized()
-        live = self.fence()
-        frozen = live["fence_snapshot_sha256"]
+        if phase == "inspect":
+            runner = self.current(index, missing=True)
+            require(runner is None or runner["State"]["Status"] != "running", "recovery_wait")
+            snapshot, _ = ctl.evidence("snapshot")
+            self.effect_history(snapshot)
+        # The post reader measures the live fence after the runner exits.
+        live = None if phase in ("start", "post") else self.fence()
+        frozen = live["fence_snapshot_sha256"] if live is not None else proof["fence"]
         require(proof.get("fence") in (None,frozen), "fence_lost")
         if phase == "fence":
             data = live
