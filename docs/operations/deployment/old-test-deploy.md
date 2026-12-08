@@ -834,3 +834,67 @@ another 30 seconds for termination. Other Storefront sandbox steps retain their
 preserve the journal and verify the unit and its children exited, the release
 and admission record are absent, and the prior release still serves traffic.
 Use a newly approved plan with its own session for a confirmed failed build.
+
+## First enrollment of a published contract
+
+Continue to use the ordinary prepare command and its pinned manifest for every
+registered contract. Only a first enrollment runs the administrator command
+below, before preparing a deployment plan. Use the installed, reviewed code,
+the existing OLD Test administrator environment and a local Docker socket.
+
+```sh
+/usr/bin/python3 -I -S -B /usr/local/lib/oripa-old-test-simple/scripts/ops/old_test_contract_enrollment.py \
+  --platform-source "$platform_sha" --storefront-source "$storefront_sha" \
+  --ledger-source "$reconciliation_sha" --contract "sha256:$manifest_sha256" \
+  --order platform-first
+```
+
+Supply full squash SHAs from the registered repositories. For a Storefront-only
+change supply the running Platform SHA and `storefront-first`. For a Platform-only
+change omit the Storefront argument. For a coordinated release specify the actual
+order. Keep the local protected-main tracking refs current through the existing
+source acquisition route. Use the reconciled ledger commit for the desired
+publication. The reviewed publisher's retained release directory supplies its
+merge, run, artifact metadata, exact-ID readback and verified bundle. If missing,
+use the existing formal retrieval/readback procedure before enrollment. The
+command consumes those files locally. Source identity, vendored package/lock
+pins, package digests, published Public API and the intermediate serving pair
+must pass. A difference outside the supported compatibility checks requires
+review. The operation appends only the requested digest to the site selection.
+
+Keep this command in the administrator boundary. The normal deployment identity
+keeps its existing entry points. The command holds the existing session and
+deployment locks. Resolve an unfinished current-registry plan through its own
+closeout/recovery path first. The protected before-copy and intent are durable
+before withdrawal of the executor's required bindings file. The ledger and
+adoption are read back before publishing bindings last. After interruption,
+repeat the identical command. It checks the actual bytes, restores any partial
+registration, then rechecks eligibility. Conflicting changes require manual
+reconciliation against the private before-copy. Create the new plan after
+registration succeeds. Existing sessions retain their original plan hash.
+
+## Conditional API recipe and Debian pin checks
+
+When the selected application's backend Dockerfile changes, compare its exact
+Git bytes and SHA-256 with the protected PHP stage recipe before scheduling a
+build. Compare the running release separately. The API from #762 used
+`9b6189a7070c20d8063daadb7f965ce0c058109b508765d1bc4a7eae2c9351a8`.
+The Dockerfile from #768 has SHA-256
+`62206310da65b6172486711cd0c16beceb406b8f698e6ab2a7b0f172f821a400`.
+For a mismatch, review the exact diff, stages, base identities, architecture
+and effective package pins. Use the existing protected recipe registration at
+the approved transition, retaining the previous mapping, Image, security
+material and rollback registration. Verify that the current API and api-env
+still have a matching mapping before any independent use. Preserve the PHP
+Gate, Policy, and operation receipts. An unrelated merge alone needs no check.
+
+Keep exact Debian package versions. On a pin update or a retrieval error, reuse
+the #768 procedure: authenticate Bookworm InRelease with the archive keyring,
+verify Packages index sizes and digests, locate the exact version for both
+amd64 and arm64, then verify actual downloads against the index sizes and
+SHA-256 values. Review the security changelog and compare both Dockerfile
+stages with the policy constant and regression tests. A package still present
+in a pool can already be absent from the signed installable index. These
+checks shorten diagnosis and do not prevent withdrawal. Run them only when
+needed. Existing migration classification, writer selection and ordered
+ledger reconciliation continue to govern ordinary migrations.

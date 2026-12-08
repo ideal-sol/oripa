@@ -15005,3 +15005,13 @@ now require linux-libc-dev 6.1.194-1. The release policy and its regression
 fixture use the same pin and reject the superseded preview version. The Bookworm
 archive signatures, amd64 and arm64 indices, and downloads were verified for
 all seven fixed Debian packages on each architecture.
+
+## OLDCONTRACT-20261208 — First enrollment of an OLD Test contract
+
+Strict Change, R3, Application Runtime Activation deferred. The administrator
+can enroll one reviewed published contract against fixed source, release and
+consumer identities. Enrollment reuses publication readback, the immutable
+release verifier and existing deployment locks. Interrupted publication keeps
+the ordinary executor closed until a consistent registry is available. The
+ordinary registered-contract path stays as deployed. The OLD Test runbook
+records conditional PHP recipe and signed Debian package checks.
