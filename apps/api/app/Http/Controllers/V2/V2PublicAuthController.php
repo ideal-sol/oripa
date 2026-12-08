@@ -221,7 +221,21 @@ final class V2PublicAuthController
     {
         if ($request->expectsJson()) return $this->completeExternal($request, 'line');
         $sessionHash = $this->externalIdentities->lineBrowserReturnSession($request);
-        if ($sessionHash === null) return $this->completeExternal($request, 'line');
+        if ($sessionHash === null) {
+            $stateHash = $this->externalIdentities->lineGuidanceStateHash($request);
+            if ($stateHash === null) {
+                return $this->completeExternal($request, 'line');
+            }
+
+            try {
+                return $this->completeExternal($request, 'line', $stateHash);
+            } catch (V2AuthenticationException|\Illuminate\Validation\ValidationException) {
+                $redirect = new RedirectResponse('/line-link/retry', 303);
+                $redirect->headers->set('Cache-Control', 'private, no-store');
+                $redirect->headers->set('Referrer-Policy', 'no-referrer');
+                return $redirect;
+            }
+        }
         try {
             $response = $this->completeExternal($request, 'line');
             $redirect = new \Symfony\Component\HttpFoundation\RedirectResponse('/mypage/line', 303);
@@ -237,7 +251,7 @@ final class V2PublicAuthController
         return $redirect;
     }
 
-    private function completeExternal(Request $request, string $provider): JsonResponse
+    private function completeExternal(Request $request, string $provider, ?string $guidanceStateHash = null): JsonResponse
     {
         $data = $this->validate($request, [
             'code' => ['required', 'string', 'max:4096'],
@@ -261,8 +275,14 @@ final class V2PublicAuthController
             'v2_identity.external_identity.transaction_cookie',
             '__Host-oripa_oidc_transaction'
         );
-        $binding = $request->cookies->get($cookieName);
+        // InputBag::get rejects array-valued cookies before their format can be classified.
+        $binding = $guidanceStateHash === null ? $request->cookies->get($cookieName) : ($request->cookies->all()[$cookieName] ?? null);
         if (! is_string($binding) || ! preg_match('/\A[0-9a-f]{64}\z/', $binding)) {
+            if ($guidanceStateHash !== null) {
+                $this->externalIdentities->recordLineGuidanceBindingFailure(
+                    $guidanceStateHash, $request->ip() ?? 'unknown', $request->cookies->has($cookieName)
+                );
+            }
             throw new V2AuthenticationException(
                 'EXTERNAL_IDENTITY_AUTHENTICATION_FAILED',
                 401,

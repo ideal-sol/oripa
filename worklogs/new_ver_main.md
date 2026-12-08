@@ -15015,3 +15015,9 @@ release verifier and existing deployment locks. Interrupted publication keeps
 the ordinary executor closed until a consistent registry is available. The
 ordinary registered-contract path stays as deployed. The OLD Test runbook
 records conditional PHP recipe and signed Debian package checks.
+
+## LINE-GUIDE-20261208 — LINE連携の別ブラウザ復帰案内
+
+Strict Change / R3 / Application Runtime Activation deferred。Platform main `b0fb58f3457b170914517bb77b366a080f3ed3ed` を基点とし、レビュー5件反映済みの改修1指示v1.1（SHA-256 `901e9a9e0228f330452e8ab85cd489958d3c6bf58a7eb39a1b632d5c91b9d39d`）の§4.1・4.3・5を実装。対象の保存済みLINE連携・再認証の失敗を固定303で案内する。Cookie確認まで到達した際の欠落・形式不正だけを、既存の監査基盤でstate hashとIPの組につき5回／600秒まで記録する。認証成功判定・同一ブラウザ処理・Google・特典付与は既存経路を維持。
+
+Public OpenAPI alpha.54、Client／Testkit alpha.60を未発行の候補として登録。正式版はbundle alpha.59、Public alpha.53。Schema alpha.23と既発行履歴を維持。公開経路は101件。Migration・外部依存・Storefront変更なし。Draftの固定HEADに対応する検証・Self-reviewはPRに記録する。OLD Test・NEW Productionの各環境でStorefrontの案内ページを先に確認する。

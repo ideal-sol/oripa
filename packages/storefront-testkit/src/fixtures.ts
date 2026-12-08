@@ -1816,6 +1816,7 @@ export const PUBLIC_AUTH_FIXTURE = Object.freeze({
 });
 
 export const PUBLIC_EXTERNAL_IDENTITY_FIXTURE = Object.freeze({
+  line_browser_retry: { status: 303, location: "/line-link/retry" },
   start: {
     provider: "google",
     purpose: "link",
