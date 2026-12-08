@@ -1051,6 +1051,7 @@ final class LineLoginVerticalSliceTest extends TestCase
         $request = $this->guidanceRequest($started);
         match ($case) {
             'json' => $request->headers->set('Accept', 'application/json'),
+            'head' => $request->setMethod('HEAD'),
             'provider' => ExternalIdentityTransaction::query()->update(['provider' => 'google']),
             'absent' => $request->query->set('state', str_repeat('0', 64)),
             'invalid' => $request->query->set('state', 'invalid'),
@@ -1064,7 +1065,7 @@ final class LineLoginVerticalSliceTest extends TestCase
 
     public static function guidanceExclusions(): array
     {
-        return array_map(fn ($case) => [$case], ['login', 'other_path', 'provider', 'absent', 'invalid', 'json']);
+        return array_map(fn ($case) => [$case], ['login', 'other_path', 'provider', 'absent', 'invalid', 'json', 'head']);
     }
 
     public function test_guidance_input_validation_precedes_cookie_audit(): void

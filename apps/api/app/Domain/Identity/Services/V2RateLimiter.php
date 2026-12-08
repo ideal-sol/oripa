@@ -35,7 +35,8 @@ final class V2RateLimiter
     {
         [$maximum, $decay] = $this->limits($name);
         // Use the increment result so concurrent callbacks cannot both take the last slot.
-        return $this->limiter->hit($this->accountKey($name, $account, $ip), $decay) <= $maximum;
+        $attempt = $this->limiter->hit($this->accountKey($name, $account, $ip), $decay);
+        return $attempt > 0 && $attempt <= $maximum;
     }
 
     private function accountKey(string $name, #[SensitiveParameter] string $account, string $ip): string

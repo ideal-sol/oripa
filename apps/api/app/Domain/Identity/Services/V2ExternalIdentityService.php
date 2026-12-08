@@ -334,7 +334,8 @@ final class V2ExternalIdentityService
     public function lineGuidanceStateHash(Request $request): ?string
     {
         $state = $request->query('state');
-        if (! is_string($state) || ! preg_match('/\A[0-9a-f]{64}\z/', $state)) {
+        if (! $request->isMethod('GET') || ! is_string($state) || $state !== $request->input('state')
+            || ! preg_match('/\A[0-9a-f]{64}\z/', $state)) {
             return null;
         }
         $hash = $this->tokens->hash($state);
