@@ -3,7 +3,7 @@ import type {
   SiteManifest,
 } from "@oripa/site-schema";
 import type { StorefrontResponseMetadata } from "@oripa/storefront-client";
-import type { PublicComponents } from "@oripa/storefront-client";
+import type { PublicComponents, PublicOperations } from "@oripa/storefront-client";
 
 export {
   PUBLIC_CONTRACT_FIXTURE,
@@ -1858,6 +1858,7 @@ export const PUBLIC_EXTERNAL_IDENTITY_FIXTURE = Object.freeze({
     },
   },
 } as const satisfies {
+  line_browser_retry: { status: 303; location: NonNullable<PublicOperations["completeLineLogin"]["responses"][303]["headers"]["Location"]> };
   start: PublicComponents["schemas"]["ExternalIdentityStart"];
   line_start: PublicComponents["schemas"]["ExternalIdentityStart"];
   linked: PublicComponents["schemas"]["ExternalIdentityCollection"];
