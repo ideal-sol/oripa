@@ -92,7 +92,7 @@ Workerは停止前の実測からAPI実ID・名前・Image・SourceとImage・�
 
 | NEW担当が接続する処理 | 成功版からの再利用と受入条件 |
 |---|---|
-| `writer_proof`、`measure`、`image`、`runner`、`runner_template`、`check_parity` | pre/postで実DB・金融・Writer・Snapshotを照合する。起動直前は封印済みの既存writer_proofを接続し、DBに接続せずWriterの連続停止・再起動抑止と同じSnapshotを確認する。固定Image・実体と設定の照合を維持する。 |
+| `writer_proof`、`inspection_hashes`、`measure`、`image`、`runner`、`runner_template`、`check_parity` | pre/postで実DB・金融・Writer・Snapshotを照合する。起動直前は既存のwriter_proofでWriterの連続停止・再起動抑止と同じSnapshotを確認し、固定Imageの読取り専用コンテナでMigrationファイルhashを再照合する。両処理はDB接続を使わない。 |
 | `create_runners`、`created_set` | 成功版Creatorが衝突チェック後、作成前に排他的latchを実行する。latchが返すintent digestと順序付きID全体を保護記録に保存する。 |
 | `reader_spec`、`read`、`evaluate`、`inspect_read` | pre/postは成功版のReader・Observer・検査を通す。明示復旧時のinspectは実行停止と要求終端を確認してから固定照会とrollbackを行う。 |
 | `start_runner` | 成功版Starterのpre検証と実体再照合の後にlatchを実行する。固定IDへの送信直前にbefore_sendでGO、元Fence・Snapshot、pre鮮度とintentを再確認する。開始受付後はpostで完了を確定する。 |

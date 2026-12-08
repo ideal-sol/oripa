@@ -53,7 +53,7 @@ def load_site(plan):
     functions = {}
     exec(compile(source, "<sealed-measurement>", "exec"), functions)
     return SimpleNamespace(**{k: functions[k] for k in
-                             ("measure", "writer_proof", "image", "runner", "runner_template", "check_parity",
+                             ("measure", "writer_proof", "inspection_hashes", "image", "runner", "runner_template", "check_parity",
                               "create_runners", "created_set", "start_runner", "reader_spec",
                               "read", "inspect_read", "evaluate", "runner_history", "effect_history")}), conditions, json.loads(pack)
 
@@ -245,6 +245,12 @@ class Adapter:
 
             def latch():
                 validate_start()
+                require(self.site.inspection_hashes(self.plan) == {r["file"]: r["sha256"] for r in self.files},
+                        "reader_identity")
+                history = self.site.runner_history(self.plan, actual["Id"])
+                require(history["runner"] == actual["Id"] and history["complete"] is True
+                        and history["exclusive_start_path"] is True and type(history["starts"]) is int
+                        and history["starts"] == 0, "runner_history")
                 stamp(attempt_path, intent)
                 return ctl.digest(ctl.private_file(attempt_path))
 

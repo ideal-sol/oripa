@@ -70,6 +70,9 @@ class SiteFixture:
     def runner_history(self, plan, runner):
         return dict(runner=runner, complete=True, exclusive_start_path=True, starts=self.events.get(runner, 0))
 
+    def inspection_hashes(self, plan):
+        return {row["file"]: row["sha256"] for row in plan["migrations"]}
+
 
 class AdapterTest(unittest.TestCase):
     def setUp(self):
@@ -196,6 +199,11 @@ class AdapterTest(unittest.TestCase):
             return original(request, *args, **kwargs)
         with patch.object(ctl, "exchange", exchange):
             self.assertEqual(ctl.execute(self.journal, self.host)["result"], "PASS")
+
+    def test_wrong_staged_image_files_stop_before_send(self):
+        self.site.inspection_hashes = lambda plan: {}
+        report = ctl.execute(self.journal, self.host)
+        self.assertEqual((report["phase"], report["error"], self.starts), ("start", "reader_identity", []))
 
     def test_running_runner_cannot_enter_post_reader(self):
         def start(plan, index, identity, latch, before_send):
