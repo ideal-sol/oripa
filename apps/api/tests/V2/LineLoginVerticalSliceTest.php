@@ -14,6 +14,7 @@ use App\Domain\Identity\Services\V2ExternalIdentityService;
 use App\Domain\Identity\Services\V2IdentityCorrelation;
 use App\Domain\Identity\Services\V2LineOidcHttpTransport;
 use App\Domain\Identity\Services\V2PasswordPolicy;
+use App\Domain\Identity\Services\V2SecureToken;
 use App\Domain\Identity\Services\V2SessionManager;
 use App\Domain\Line\Enums\V2LineDeliveryPurpose;
 use App\Domain\Line\Enums\V2LineRecipientGroup;
@@ -28,6 +29,7 @@ use App\Models\V2\LineMessagingSetting;
 use App\Models\V2\LinePendingFollow;
 use App\Models\V2\User;
 use App\Models\V2\Wallet;
+use App\Support\V2DatabaseTimestamp;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
@@ -925,7 +927,7 @@ final class LineLoginVerticalSliceTest extends TestCase
             'missing_session' => $request->cookies->remove('__Host-oripa_user_session'),
             'other_user' => $request->cookies->set('__Host-oripa_user_session', $this->authenticatedRequest($this->user('other-browser@example.test'))[1]),
             'other_session' => $request->cookies->set('__Host-oripa_user_session', $this->authenticatedRequest($user)[1]),
-            'expired_session' => DB::table('user_sessions')->update(['idle_expires_at' => now()->addMinute()]),
+            'expired_session' => DB::table('user_sessions')->update(['idle_expires_at' => V2DatabaseTimestamp::format(now()->addMinute())]),
             'expired' => $this->travel(11)->minutes(),
         };
         if ($mutation === 'expired_session') $this->travel(2)->minutes();
@@ -1048,11 +1050,21 @@ final class LineLoginVerticalSliceTest extends TestCase
             'other_path' => $this->start('link', $user, $initial, '/'),
             default => $this->start('link', $user, $initial, '/mypage/line'),
         };
+        if ($case === 'provider') {
+            // A different provider with the same purpose and return path must remain excluded.
+            $tokens = app(V2SecureToken::class);
+            $started['state'] = $tokens->generate();
+            $other = ExternalIdentityTransaction::query()->sole()->replicate(['public_id', 'line_login_revision', 'line_bot_id', 'line_bot_revision']);
+            $other->fill([
+                'provider' => 'google', 'state_hash' => $tokens->hash($started['state']),
+                'redirect_uri' => config('v2_identity.external_identity.google.redirect_uri'),
+                'request_id' => (string) Str::uuid7(),
+            ])->save();
+        }
         $request = $this->guidanceRequest($started);
         match ($case) {
             'json' => $request->headers->set('Accept', 'application/json'),
             'head' => $request->setMethod('HEAD'),
-            'provider' => ExternalIdentityTransaction::query()->update(['provider' => 'google']),
             'absent' => $request->query->set('state', str_repeat('0', 64)),
             'invalid' => $request->query->set('state', 'invalid'),
             default => null,
@@ -1060,7 +1072,7 @@ final class LineLoginVerticalSliceTest extends TestCase
         $this->expectCode($case === 'invalid' ? 'INVALID_REQUEST' : 'EXTERNAL_IDENTITY_AUTHENTICATION_FAILED',
             fn () => app(V2PublicAuthController::class)->completeLine($request));
         self::assertSame(0, AuditLog::query()->where('action_code', 'identity.oidc.state.rejected')->count());
-        self::assertSame('pending', ExternalIdentityTransaction::query()->sole()->status);
+        self::assertSame(array_fill(0, $case === 'provider' ? 2 : 1, 'pending'), ExternalIdentityTransaction::query()->pluck('status')->all());
     }
 
     public static function guidanceExclusions(): array
