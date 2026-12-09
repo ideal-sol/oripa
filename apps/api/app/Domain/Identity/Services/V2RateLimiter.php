@@ -22,13 +22,26 @@ final class V2RateLimiter
 
     public function assertAccount(string $name, #[SensitiveParameter] string $account, string $ip): void
     {
-        $key = $name.':account:'.$this->opaque($account).'|'.$this->opaque($ip);
+        $key = $this->accountKey($name, $account, $ip);
         $this->assertNotLimited($key, $name);
     }
 
     public function hitAccount(string $name, #[SensitiveParameter] string $account, string $ip): void
     {
-        $this->hit($name.':account:'.$this->opaque($account).'|'.$this->opaque($ip), $name);
+        $this->hit($this->accountKey($name, $account, $ip), $name);
+    }
+
+    public function takeAccountAttempt(string $name, #[SensitiveParameter] string $account, string $ip): bool
+    {
+        [$maximum, $decay] = $this->limits($name);
+        // Use the increment result so concurrent callbacks cannot both take the last slot.
+        $attempt = $this->limiter->hit($this->accountKey($name, $account, $ip), $decay);
+        return $attempt > 0 && $attempt <= $maximum;
+    }
+
+    private function accountKey(string $name, #[SensitiveParameter] string $account, string $ip): string
+    {
+        return $name.':account:'.$this->opaque($account).'|'.$this->opaque($ip);
     }
 
     public function assertSubject(string $name, #[SensitiveParameter] string $subject, bool $hit = true): void

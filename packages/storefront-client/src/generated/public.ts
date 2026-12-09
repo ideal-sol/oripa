@@ -5242,10 +5242,10 @@ export interface operations {
                     "application/json": components["schemas"]["ExternalIdentitySession"];
                 };
             };
-            /** @description 本人SessionとBrowser Bindingで検証したLINE連携・再認証のブラウザ復帰。JSONクライアントは従来の200応答を使用する。 */
+            /** @description 本人SessionとBrowser Bindingを確認したブラウザは連携画面へ戻る。連携・再認証の対象Transactionを確認でき、認証に失敗した別ブラウザ等には固定の再試行案内を返す。JSON応答は従来どおり。 */
             303: {
                 headers: {
-                    Location?: "/mypage/line";
+                    Location?: "/mypage/line" | "/line-link/retry";
                     [name: string]: unknown;
                 };
                 content?: never;

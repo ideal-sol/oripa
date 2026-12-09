@@ -3,6 +3,9 @@
 namespace Tests\V2;
 
 use App\Domain\Identity\Contracts\V2LineOidcTransport;
+use App\Domain\Identity\Contracts\V2SecurityEventSink;
+use App\Domain\Identity\Services\V2RateLimiter;
+use App\Http\Controllers\V2\V2PublicAuthController;
 use App\Domain\Identity\Enums\V2Realm;
 use App\Domain\Identity\Enums\V2UserState;
 use App\Domain\Identity\Exceptions\V2AuthenticationException;
@@ -11,6 +14,7 @@ use App\Domain\Identity\Services\V2ExternalIdentityService;
 use App\Domain\Identity\Services\V2IdentityCorrelation;
 use App\Domain\Identity\Services\V2LineOidcHttpTransport;
 use App\Domain\Identity\Services\V2PasswordPolicy;
+use App\Domain\Identity\Services\V2SecureToken;
 use App\Domain\Identity\Services\V2SessionManager;
 use App\Domain\Line\Enums\V2LineDeliveryPurpose;
 use App\Domain\Line\Enums\V2LineRecipientGroup;
@@ -25,6 +29,7 @@ use App\Models\V2\LineMessagingSetting;
 use App\Models\V2\LinePendingFollow;
 use App\Models\V2\User;
 use App\Models\V2\Wallet;
+use App\Support\V2DatabaseTimestamp;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
@@ -884,8 +889,13 @@ final class LineLoginVerticalSliceTest extends TestCase
             self::assertLessThan(time(), $cookies['__Host-oripa_oidc_transaction']->getExpiresTime());
             self::assertSame($user->id, ExternalIdentityAccount::query()->sole()->user_id);
             self::assertNull(app(V2ExternalIdentityService::class)->lineBrowserReturnSession($request));
-            $this->expectCode('EXTERNAL_IDENTITY_AUTHENTICATION_FAILED', fn () =>
-                app(\App\Http\Controllers\V2\V2PublicAuthController::class)->completeLine($request));
+            if ($request->expectsJson()) {
+                $this->expectCode('EXTERNAL_IDENTITY_AUTHENTICATION_FAILED', fn () =>
+                    app(V2PublicAuthController::class)->completeLine($request));
+            } else {
+                $this->assertGuidance($request);
+            }
+            self::assertSame('completed', ExternalIdentityTransaction::query()->sole()->status);
         } finally {
             date_default_timezone_set($timezone);
         }
@@ -917,17 +927,181 @@ final class LineLoginVerticalSliceTest extends TestCase
             'missing_session' => $request->cookies->remove('__Host-oripa_user_session'),
             'other_user' => $request->cookies->set('__Host-oripa_user_session', $this->authenticatedRequest($this->user('other-browser@example.test'))[1]),
             'other_session' => $request->cookies->set('__Host-oripa_user_session', $this->authenticatedRequest($user)[1]),
+            'expired_session' => DB::table('user_sessions')->update(['idle_expires_at' => V2DatabaseTimestamp::format(now()->addMinute())]),
             'expired' => $this->travel(11)->minutes(),
         };
+        if ($mutation === 'expired_session') $this->travel(2)->minutes();
         self::assertNull(app(V2ExternalIdentityService::class)->lineBrowserReturnSession($request));
-        $this->expectCode('EXTERNAL_IDENTITY_AUTHENTICATION_FAILED', fn () =>
-            app(\App\Http\Controllers\V2\V2PublicAuthController::class)->completeLine($request));
+        $sessions = DB::table('user_sessions')->count();
+        $this->assertGuidance($request);
+        $reason = in_array($mutation, ['binding', 'expired'], true) ? 'state_or_transaction_rejected' : 'session_binding_rejected';
+        self::assertSame([$reason], AuditLog::query()->where('action_code', 'identity.oidc.state.rejected')->pluck('reason_code')->all());
+        self::assertSame($mutation === 'expired' ? 'expired' : 'pending', ExternalIdentityTransaction::query()->sole()->status);
+        self::assertSame($sessions, DB::table('user_sessions')->count());
+        self::assertSame(0, LineFriendship::query()->count());
         self::assertSame(0, ExternalIdentityAccount::query()->count());
     }
 
     public static function unsafeBrowserCallbacks(): array
     {
-        return array_map(fn ($value) => [$value], ['binding', 'missing_session', 'other_user', 'other_session', 'expired']);
+        return array_map(fn ($value) => [$value], ['binding', 'missing_session', 'other_user', 'other_session', 'expired_session', 'expired']);
+    }
+
+    private function guidanceRequest(array $started, ?string $session = null): Request
+    {
+        $request = $this->callbackRequest($started['binding'], $session);
+        $request->query->replace(['state' => $started['state'], 'code' => 'synthetic-guidance-code']);
+        $request->headers->set('Accept', 'text/html');
+        $request->cookies->remove('__Host-oripa_oidc_transaction');
+        return $request;
+    }
+
+    private function assertGuidance(Request $request): void
+    {
+        $response = app(V2PublicAuthController::class)->completeLine($request);
+        self::assertSame(303, $response->getStatusCode());
+        self::assertSame('/line-link/retry', $response->headers->get('Location'));
+        self::assertSame('no-referrer', $response->headers->get('Referrer-Policy'));
+        self::assertTrue($response->headers->hasCacheControlDirective('no-store'));
+        self::assertTrue($response->headers->hasCacheControlDirective('private'));
+        self::assertStringStartsWith('text/html', (string) $response->headers->get('Content-Type'));
+        self::assertSame([], $response->headers->getCookies());
+    }
+
+    public static function guidanceCookies(): array
+    {
+        return [['link', null], ['link', 'malformed'], ['link', ['invalid']], ['reauthentication', null], ['reauthentication', '']];
+    }
+
+    #[DataProvider('guidanceCookies')]
+    public function test_browser_guidance_cookie_failure_is_redacted_and_read_only(string $purpose, string|array|null $cookie): void
+    {
+        $user = $this->user('guidance@example.test');
+        if ($purpose === 'reauthentication') $this->account($user, 'guidance-subject');
+        [$initial, $session] = $this->authenticatedRequest($user);
+        $started = $this->start($purpose, $user, $initial, '/mypage/line');
+        $request = $this->guidanceRequest($started, $session);
+        if ($cookie !== null) $request->cookies->set('__Host-oripa_oidc_transaction', $cookie);
+        $transaction = ExternalIdentityTransaction::query()->sole()->getRawOriginal();
+        $this->assertGuidance($request);
+        self::assertSame($transaction, ExternalIdentityTransaction::query()->sole()->getRawOriginal());
+        $audit = AuditLog::query()->where('action_code', 'identity.oidc.state.rejected')->sole();
+        self::assertSame($cookie === null ? 'browser_binding_missing' : 'browser_binding_malformed', $audit->reason_code);
+        self::assertSame('system', $audit->auth_realm);
+        self::assertSame('line', $audit->metadata_redacted->method);
+        foreach ([$started['state'], $started['binding'], $session, 'synthetic-guidance-code', 'guidance-subject'] as $value) {
+            self::assertStringNotContainsString($value, $audit->toJson());
+        }
+        self::assertSame(0, $this->provider->exchangeCalls);
+        self::assertSame($purpose === 'reauthentication' ? 1 : 0, ExternalIdentityAccount::query()->count());
+        self::assertSame(1, DB::table('user_sessions')->count());
+        self::assertSame(0, LineFriendship::query()->count());
+    }
+
+    public function test_guidance_audit_limit_is_scoped_to_state_and_ip_and_expires(): void
+    {
+        $user = $this->user('guidance-limit@example.test');
+        [$initial] = $this->authenticatedRequest($user);
+        $this->freezeSecond();
+        $first = $this->guidanceRequest($this->start('link', $user, $initial, '/mypage/line'));
+        $audits = AuditLog::query()->where('reason_code', 'browser_binding_missing');
+        for ($i = 1; $i <= 7; $i++) {
+            $this->assertGuidance($first);
+            self::assertSame(min(5, $i), $audits->count());
+        }
+        $hash = app(V2ExternalIdentityService::class)->lineGuidanceStateHash($first);
+        app(V2RateLimiter::class)->assertAccount('oidc_callback_failure', $hash, $first->ip());
+        $otherIp = clone $first;
+        $otherIp->server->set('REMOTE_ADDR', '192.0.2.150');
+        $this->assertGuidance($otherIp);
+        $this->assertGuidance($this->guidanceRequest($this->start('link', $user, $initial, '/mypage/line')));
+        self::assertSame(7, $audits->count());
+        $this->travel(599)->seconds();
+        $this->assertGuidance($first);
+        self::assertSame(7, $audits->count());
+        $this->travel(2)->seconds();
+        $this->assertGuidance($first);
+        self::assertSame(8, $audits->count());
+    }
+
+    public function test_guidance_still_rejects_authentication_when_audit_fails(): void
+    {
+        $user = $this->user('guidance-audit@example.test');
+        [$initial] = $this->authenticatedRequest($user);
+        $request = $this->guidanceRequest($this->start('link', $user, $initial, '/mypage/line'));
+        $sink = $this->createMock(V2SecurityEventSink::class);
+        $sink->expects(self::once())->method('record')->willThrowException(new \RuntimeException('Synthetic audit outage'));
+        $this->app->instance(V2SecurityEventSink::class, $sink);
+        $this->assertGuidance($request);
+        self::assertSame('pending', ExternalIdentityTransaction::query()->sole()->status);
+        self::assertSame(0, ExternalIdentityAccount::query()->count());
+        self::assertSame(1, DB::table('user_sessions')->count());
+        self::assertSame(0, LineFriendship::query()->count());
+        self::assertSame(0, $this->provider->exchangeCalls);
+    }
+
+    #[DataProvider('guidanceExclusions')]
+    public function test_guidance_exclusions_keep_the_previous_response(string $case): void
+    {
+        $user = $this->user('guidance-exclusions@example.test');
+        [$initial] = $this->authenticatedRequest($user);
+        $started = match ($case) {
+            'login' => $this->start('login'),
+            'other_path' => $this->start('link', $user, $initial, '/'),
+            default => $this->start('link', $user, $initial, '/mypage/line'),
+        };
+        if ($case === 'provider') {
+            // A different provider with the same purpose and return path must remain excluded.
+            $tokens = app(V2SecureToken::class);
+            $started['state'] = $tokens->generate();
+            $other = ExternalIdentityTransaction::query()->sole()->replicate(['public_id', 'line_login_revision', 'line_bot_id', 'line_bot_revision']);
+            $other->fill([
+                'provider' => 'google', 'state_hash' => $tokens->hash($started['state']),
+                'redirect_uri' => config('v2_identity.external_identity.google.redirect_uri'),
+                'request_id' => (string) Str::uuid7(),
+            ])->save();
+        }
+        $request = $this->guidanceRequest($started);
+        match ($case) {
+            'json' => $request->headers->set('Accept', 'application/json'),
+            'head' => $request->setMethod('HEAD'),
+            'absent' => $request->query->set('state', str_repeat('0', 64)),
+            'invalid' => $request->query->set('state', 'invalid'),
+            default => null,
+        };
+        $this->expectCode($case === 'invalid' ? 'INVALID_REQUEST' : 'EXTERNAL_IDENTITY_AUTHENTICATION_FAILED',
+            fn () => app(V2PublicAuthController::class)->completeLine($request));
+        self::assertSame(0, AuditLog::query()->where('action_code', 'identity.oidc.state.rejected')->count());
+        self::assertSame(array_fill(0, $case === 'provider' ? 2 : 1, 'pending'), ExternalIdentityTransaction::query()->pluck('status')->all());
+    }
+
+    public static function guidanceExclusions(): array
+    {
+        return array_map(fn ($case) => [$case], ['login', 'other_path', 'provider', 'absent', 'invalid', 'json', 'head']);
+    }
+
+    public function test_guidance_input_validation_precedes_cookie_audit(): void
+    {
+        $user = $this->user('guidance-validation@example.test');
+        [$initial] = $this->authenticatedRequest($user);
+        $request = $this->guidanceRequest($this->start('link', $user, $initial, '/mypage/line'));
+        $request->query->remove('code');
+        $this->assertGuidance($request);
+        self::assertSame('pending', ExternalIdentityTransaction::query()->sole()->status);
+        self::assertSame(0, AuditLog::query()->where('action_code', 'identity.oidc.state.rejected')->count());
+    }
+
+    public function test_line_browser_login_success_keeps_json(): void
+    {
+        config(['v2_identity.external_identity.line.email_scope_enabled' => true]);
+        $started = $this->start('login');
+        $this->provider->claims($started['query']['nonce'], 'guidance-login', 'guidance-login@example.test');
+        $request = $this->guidanceRequest($started);
+        $request->cookies->set('__Host-oripa_oidc_transaction', $started['binding']);
+        $response = app(V2PublicAuthController::class)->completeLine($request);
+        self::assertSame(200, $response->getStatusCode());
+        self::assertTrue($response->getData(true)['authenticated']);
+        self::assertSame('login', $response->getData(true)['purpose']);
     }
 
     public function test_browser_line_link_returns_to_exact_path_and_session_bound_notice(): void

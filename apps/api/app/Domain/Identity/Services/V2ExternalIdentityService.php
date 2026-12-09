@@ -330,10 +330,42 @@ final class V2ExternalIdentityService
             ]);
     }
 
+    /** Selects a failure representation only. The callback still validates and claims its own transaction. */
+    public function lineGuidanceStateHash(Request $request): ?string
+    {
+        $state = $request->query('state');
+        if (! $request->isMethod('GET') || ! is_string($state) || $state !== $request->input('state')
+            || ! preg_match('/\A[0-9a-f]{64}\z/', $state)) {
+            return null;
+        }
+        $hash = $this->tokens->hash($state);
+        $eligible = ExternalIdentityTransaction::query()->where('state_hash', $hash)
+            ->where('provider', 'line')->whereIn('purpose', ['link', 'reauthentication'])
+            ->where('return_path', '/mypage/line')->exists();
+
+        return $eligible ? $hash : null;
+    }
+
+    public function recordLineGuidanceBindingFailure(string $stateHash, string $ip, bool $cookiePresent): void
+    {
+        try {
+            if ($this->rateLimiter->takeAccountAttempt('oidc_callback_guidance', $stateHash, $ip)) {
+                $this->events->record('oidc_state_rejected', [
+                    'realm' => 'system',
+                    'method' => 'line',
+                    'reason' => $cookiePresent ? 'browser_binding_malformed' : 'browser_binding_missing',
+                ]);
+            }
+        } catch (Throwable) {
+            // Best-effort failure telemetry must not change the failed authentication response.
+        }
+    }
+
     public function lineBrowserReturnSession(Request $request): ?string
     {
         $state = $request->query('state');
-        $binding = $request->cookies->get((string) config('v2_identity.external_identity.transaction_cookie', '__Host-oripa_oidc_transaction'));
+        $cookieName = (string) config('v2_identity.external_identity.transaction_cookie', '__Host-oripa_oidc_transaction');
+        $binding = $request->cookies->all()[$cookieName] ?? null;
         if (! is_string($state) || ! preg_match('/\A[0-9a-f]{64}\z/', $state) || ! is_string($binding)) return null;
         $transaction = ExternalIdentityTransaction::query()->where('state_hash', $this->tokens->hash($state))
             ->where('provider', 'line')->whereIn('purpose', ['link', 'reauthentication'])

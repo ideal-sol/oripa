@@ -6,6 +6,14 @@ ROOT = Path(__file__).resolve().parents[3]
 
 
 class LineFriendContractTest(unittest.TestCase):
+    def test_browser_callback_has_two_fixed_destinations_and_preserves_json(self):
+        api = json.loads((ROOT / 'openapi/bundled/public.openapi.json').read_text())
+        responses = api['paths']['/auth/external/line/callback']['get']['responses']
+        self.assertEqual(responses['303']['headers']['Location']['schema'],
+                         {'type': 'string', 'enum': ['/mypage/line', '/line-link/retry']})
+        self.assertIn('application/json', responses['200']['content'])
+        self.assertNotIn('303', api['paths']['/auth/external/google/callback']['get']['responses'])
+
     def test_reward_and_recheck_are_additive_and_private_data_is_absent(self):
         schemas = json.loads((ROOT / 'openapi/bundled/public.openapi.json').read_text())['components']['schemas']
         presentation = schemas['LineFriendStatePresentation']

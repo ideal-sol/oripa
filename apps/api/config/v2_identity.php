@@ -157,6 +157,7 @@ return [
         'sms_verify' => [5, 300],
         'oidc_login_start' => [10, 600],
         'oidc_callback_failure' => [5, 600],
+        'oidc_callback_guidance' => [5, 600],
         'oidc_link_start' => [5, 600],
         'user_password_reauthentication' => [5, 300],
         'oidc_unlink' => [5, 3600],
