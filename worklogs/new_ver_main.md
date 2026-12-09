@@ -15039,3 +15039,7 @@ Strict Change / R3 / Application Runtime Activation deferred。Platform main `b0
 Public OpenAPI alpha.54、Client／Testkit alpha.60を未発行の候補として登録。正式版はbundle alpha.59、Public alpha.53。Schema alpha.23と既発行履歴を維持。公開経路は101件。Migration・外部依存・Storefront変更なし。Draftの固定HEADに対応する検証・Self-reviewはPRに記録する。OLD Test・NEW Productionの各環境でStorefrontの案内ページを先に確認する。
 
 Draft PR #770。初回のTask ID形式とTestkitの303 fixture型を修正。security-gateは候補の内部Pin更新を依存差分と判定し、Composerの14件と開発用minimatchの2経路を未承認として検出した。対象の外部バージョンはbaseと同一。最終ゲート結果と再開条件はPRに記録する。
+
+## REL-060 — Bundle alpha.60 publication ledger
+
+R3 / Strict Change / Runtime Activation none. Reconciled Artifact 16235794306 against its exact-ID readback, preserving all 39 predecessors and clearing the candidate. Storefront adoption is a separate change. Artifact Release Lock stays held through ledger merge and closeout. [Release record](../docs/operations/releases/storefront-contract-artifact.md#rel-060-line-callback-guidance-contract-alpha60-reconciliation).
