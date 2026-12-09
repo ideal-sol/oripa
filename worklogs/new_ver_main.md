@@ -15047,3 +15047,7 @@ R3 / Strict Change / Runtime Activation none. Reconciled Artifact 16235794306 ag
 ## OLDCALLBACK-20261209 — Verify the OLD Test LINE retry transition
 
 R3 / Strict Change / Application Runtime Activation deferred. The first-enrollment verifier checks the published Public alpha.53 and alpha.54 byte identities and the accepted Storefront #284 release before allowing the reviewed 303 Location expansion. Its registered listener must serve the retry instructions. The exact-head review and Required Checks are recorded in the PR. Application deployment and browser acceptance are tracked in the OLD Test host records.
+
+## OLDSTAGE-20261209 — Isolated Storefront startup and pre-handover recovery
+
+R3 / Strict Change / Application Runtime Activation deferred. The private staging probe waits for exec and pins the verified network namespace for its HTTP check. An interrupted ordinary Storefront-only handover can reuse its admitted build when the original serving process, proxy and listener still match, the successor and fallback marker are absent, and the plan, journal and receipt agree. Both recent and idle sessions recheck under the runtime lock and obtain a fresh receipt. Focused tests and the isolated HTTP fixture passed. Fixed-head review and checks are recorded in the PR.

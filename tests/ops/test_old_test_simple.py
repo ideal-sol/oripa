@@ -195,6 +195,48 @@ class OrdinaryPolicyTest(unittest.TestCase):
         self.assertEqual([f.journal["results"][target] for target in workers], ["PASS"] * 3)
         self.assertIn(("security", "api"), f.calls)
 
+    def test_storefront_pre_handover_proof_and_fresh_receipt_under_lock(self):
+        for age in (0, deploy.IDLE_LIMIT + 10):
+            for observations in (["untouched", "untouched"], ["ready"], ["done"], ["untouched", "unknown"]):
+                with self.subTest(age=age, observations=observations):
+                    f = Fixture(["storefront"])
+                    f.clock += age
+                    f.plan["ordinary_policy"] = deploy.ordinary_policy(f.targets)
+                    f.journal.update(plan=deploy.digest(f.plan), progress_at=10, assets=f.items.copy(),
+                                     sources={source.SITE: dict(source_sha=SHA, source_pr=1)},
+                                     results={"storefront": "FAIL"},
+                                     completed={"prepare-build/storefront": "PASS", "switch/storefront": "STARTED"})
+                    events = []
+                    def acquire():
+                        self.assertFalse(events)
+                        events.append("lock")
+                        return lambda: self.assertIn("lock", events)
+                    proofs = iter(observations)
+                    def call(op, target="", data=None):
+                        if op == "observe" and data["operation"] == "confirm-pre-handover":
+                            self.assertIn("lock", events)
+                            events.append("proof")
+                            return next(proofs)
+                        value = Fixture.call(f, op, target, data)
+                        if op == "security":
+                            events.append("fresh receipt")
+                            value.update(measured=f.clock, expires=f.clock+10)
+                        if op == "switch":
+                            events.append("switch")
+                        return value
+                    f.call = call
+                    succeed = observations == ["untouched", "untouched"]
+                    with (contextlib.nullcontext() if succeed else self.assertRaises(deploy.Hold)):
+                        deploy.deploy(f.plan, f.targets, None, f.journal, lambda j: None, f, lambda: None,
+                                      lambda: f.clock, f.sleeps.append, enter_runtime=acquire)
+                    if succeed:
+                        self.assertEqual(events, ["lock", "proof", "fresh receipt", "proof", "switch"])
+                        self.assertEqual(f.journal["terminal"], "Technical PASS")
+                    else:
+                        self.assertNotIn("switch", events)
+                        self.assertEqual(f.journal["completed"]["switch/storefront"], "STARTED")
+                    self.assertNotIn(("prepare-build", "storefront"), f.calls)
+
     def test_common_lock_waits_for_timer_and_stops_at_deadline(self):
         lock = self.folder / "common"
         lock.touch()

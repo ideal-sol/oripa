@@ -52,6 +52,119 @@ class StorefrontBuildTest(unittest.TestCase):
         self.assertEqual(cli.stat().st_mtime, 42)
         self.assertEqual(stat.S_IMODE(self.release.stat().st_mode), 0o700)
 
+    def test_staged_http_requires_node_in_the_exact_unit_and_a_private_namespace(self):
+        proc = self.root / "fixture-process"
+        (proc / "ns").mkdir(parents=True)
+        node = self.root / "node"
+        node.touch()
+        (proc / "exe").symlink_to(node)
+        unit = "oldtest-simple-stage-a.service"
+        group = proc / "cgroup"
+        group.write_text("0::/system.slice/" + unit + "\n")
+        namespace = proc / "ns/net"
+        namespace.symlink_to("/proc/self/ns/net")
+        def probe(args, *, pass_fds, **kwargs):
+            fd, = pass_fds
+            self.assertIn("--net=/proc/self/fd/" + str(fd), args)
+            self.assertTrue(os.path.samestat(os.fstat(fd), namespace.stat()))
+            return SimpleNamespace(returncode=0, stdout=b"200")
+        with patch.object(subprocess, "run", side_effect=probe) as curl:
+            with self.assertRaisesRegex(ValueError, "not_isolated"):
+                storefront.staged_http(proc, unit, node)
+            namespace.unlink()
+            namespace.touch()  # namespace-fd transport fixture
+            group.write_text("0::/system.slice/" + unit + "-other\n")
+            with self.assertRaisesRegex(ValueError, "not_isolated"):
+                storefront.staged_http(proc, unit, node)
+            group.write_text("0::/system.slice/" + unit + "\n")
+            with self.assertRaisesRegex(ValueError, "not_isolated"):
+                storefront.staged_http(proc, unit, group)
+            curl.assert_not_called()
+            self.assertTrue(storefront.staged_http(proc, unit, node))
+
+    def test_staged_service_waits_for_exec_and_stops_on_isolation_failure(self):
+        commands = []
+        def run(argv):
+            commands.append(argv)
+            if argv[-2:] == ["MainPID", "--value"]:
+                return b"12"
+            if argv[-2:] == ["Transient", "--value"]:
+                return b"yes"
+            return b""
+        with patch.object(storefront.host, "run", side_effect=run), \
+                patch.object(storefront, "staged_http", side_effect=storefront.simple.Hold("staged_listener_not_isolated")):
+            with self.assertRaisesRegex(ValueError, "not_isolated"):
+                storefront.staged_listener({}, self.release, {"node": "/node", "user": "fixture"}, lambda: None)
+        self.assertIn("--service-type=exec", commands[0])
+        self.assertIn("--property=PrivateNetwork=yes", commands[0])
+        self.assertEqual(commands[-1][1], "stop")
+        self.assertIn("--unit=" + commands[-1][2], commands[0])
+
+    def test_proof_of_untouched_serving_unit_rejects_partial_or_ambiguous_state(self):
+        s = storefront.simple
+        plan = dict(targets=["storefront"], workers={}, ordinary_policy="policy", configuration="config",
+                    migration=dict(files=[], writers=[], backup=False), contract="contract", previous={"storefront": "old"})
+        item = dict(identity="new", source="source")
+        receipt = dict(result="PASS", measured=20, expires=100, binding=storefront.security_scope(plan, item, 100))
+        receipt["receipt_digest"] = s.digest([receipt["binding"], 20])
+        journal = dict(plan=s.digest(plan), completed={"prepare-build/storefront":"PASS", "switch/storefront":"STARTED"},
+                       assets={"storefront":item}, results={"storefront":"FAIL"}, security={"switch/storefront":dict(
+                           binding=s.digest(receipt["binding"]), measured=20, expires=100, receipt_digest=receipt["receipt_digest"])})
+        for name, value in (("plan", plan), ("journal", journal), ("storefront-health", receipt),
+                            ("storefront-build-progress", dict(plan=s.digest(plan), source="source", built=True, publication=item))):
+            (self.root / (name + ".json")).write_text(json.dumps(value))
+        old = "old.service"
+        new = "next.service"
+        state = dict(ExecMainStartTimestamp="@1", ActiveEnterTimestamp="@1", NRestarts="0", MainPID="12", ExecMainPID="12")
+        target = dict(LoadState="not-found", ActiveState="inactive", SubState="dead", MainPID="0", FragmentPath="")
+        transient = [b""]
+        def run(argv):
+            if "list-units" in argv:
+                return transient[0]
+            if "list-jobs" in argv:
+                return b""
+            unit = state if old in argv else target
+            return "\n".join(k + "=" + v for k, v in unit.items()).encode()
+        def prove():
+            return storefront.confirm_pre_handover(plan, self.root, "new", lambda: None)
+        with contextlib.ExitStack() as stack:
+            stack.enter_context(patch.object(s, "trusted"))
+            stack.enter_context(patch.object(storefront.host, "config", return_value={"routes":{}}))
+            stack.enter_context(patch.object(storefront, "local_asset", return_value=item))
+            stack.enter_context(patch.object(storefront, "paths", return_value=({},self.root,new)))
+            stack.enter_context(patch.object(storefront, "live", return_value=(old,self.release,b"unit")))
+            manifest = stack.enter_context(patch.object(storefront, "ref", return_value="old"))
+            stack.enter_context(patch.object(storefront.host, "run", side_effect=run))
+            stack.enter_context(patch.object(storefront, "serving_plan", return_value={}))
+            stack.enter_context(patch.object(storefront.host, "pinned", return_value={"route":lambda *args: {}}))
+            http = stack.enter_context(patch.object(s, "http_health", return_value=dict(
+                internal=200, external=401, tls=True, proxy_route=True, challenge='Basic realm="Restricted"')))
+            self.assertEqual(prove(), "untouched")  # expired receipt proves provenance only
+            for fields, key, wrong in ((state, "NRestarts", "1"), (state, "ActiveEnterTimestamp", "@9999999999"),
+                                        (target, "LoadState", "loaded"), (target, "MainPID", "123")):
+                with self.subTest(key=key), patch.dict(fields, {key: wrong}), self.assertRaises(ValueError):
+                    prove()
+            marker = self.root / "storefront-fallback.json"
+            marker.touch()
+            with self.assertRaisesRegex(ValueError, "handover_may_have_started"):
+                prove()
+            marker.unlink()
+            transient[0] = b"oldtest-simple-stage-live.service"
+            with self.assertRaisesRegex(ValueError, "staging_busy"):
+                prove()
+            transient[0] = b""
+            manifest.return_value = "new"
+            with self.assertRaisesRegex(ValueError, "handover_may_have_started"):
+                prove()
+            manifest.return_value = "old"
+            http.return_value["internal"] = 503
+            with self.assertRaisesRegex(ValueError, "http_health_failed"):
+                prove()
+            receipt["binding"]["source"] = "other"
+            (self.root / "storefront-health.json").write_text(json.dumps(receipt))
+            with self.assertRaisesRegex(ValueError, "receipt_changed"):
+                prove()
+
     def test_invalid_members_do_not_publish(self):
         cases = [
             [("../invalid", tarfile.REGTYPE, b"x")],

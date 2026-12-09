@@ -850,6 +850,7 @@ def deploy(plan, targets, approval, journal, save, site, lock_check, now=time.ti
     security_role, security_details, valid_until = "", {}, 0
     measuring = False
     runtime_check = None
+    resume_storefront = delegated and targets == ["storefront"] and completed.get("switch/storefront") == "STARTED"
     fence = None
     fence_active = False
 
@@ -928,6 +929,13 @@ def deploy(plan, targets, approval, journal, save, site, lock_check, now=time.ti
                     sleep(5)
             raise Hold("build_still_running")
         observed = observe()
+        retry_storefront = resume_storefront and key == "switch/storefront"
+        if retry_storefront:
+            # Persist the fresh verifier receipt, then recheck the old listener
+            # and absence of every handover effect under the same runtime lock.
+            require(observed == "ready", "storefront_handover_state_changed")
+            save(journal)
+            confirm_storefront(data)
         if observed == "done":
             if completed.get(key) != "PASS":
                 completed[key] = "PASS"
@@ -938,7 +946,7 @@ def deploy(plan, targets, approval, journal, save, site, lock_check, now=time.ti
         retry_pin = (delegated and op == "switch" and target in PIN_ACCEPTANCE
                      and completed.get(key) == "STARTED" and observed == "ready"
                      and completed.get("switch/api") == results.get("api") == "PASS")
-        require(resumable or retry_pin or (key not in completed and observed == "ready"),
+        require(resumable or retry_pin or retry_storefront or (key not in completed and observed == "ready"),
                 "effect_requires_reconciliation")
         completed[key] = "STARTED"
         save(journal)
@@ -946,6 +954,11 @@ def deploy(plan, targets, approval, journal, save, site, lock_check, now=time.ti
         require(observe() == "done", "effect_unconfirmed")
         completed[key] = "PASS"
         progress()
+
+    def confirm_storefront(identity):
+        require(runtime_check is not None and call("observe", "storefront",
+                {"operation": "confirm-pre-handover", "input": identity}) == "untouched",
+                "storefront_handover_requires_reconciliation")
 
     def inspect_host():
         preflight = call("preflight")
@@ -974,6 +987,11 @@ def deploy(plan, targets, approval, journal, save, site, lock_check, now=time.ti
             proofs = journal.setdefault("sources", {})
             if repo not in proofs:
                 proofs[repo] = merged_source(repo, src["pr"], src["sha"], lambda path: call("github-read", data=path))
+        if resume_storefront:
+            require(enter_runtime is not None and set(acquired) == {"storefront"}, "storefront_resume_scope")
+            runtime_check = enter_runtime()
+            guard()
+            confirm_storefront(asset(plan, "storefront", acquired["storefront"]))
         preflight = inspect_host()
         if delegated and started - journal["progress_at"] >= IDLE_LIMIT:
             # The previous process cannot renew this session by polling. This
@@ -981,6 +999,8 @@ def deploy(plan, targets, approval, journal, save, site, lock_check, now=time.ti
             for key, status in completed.items():
                 if status != "STARTED":
                     continue
+                if resume_storefront and key == "switch/storefront":
+                    continue  # positively reconciled under the runtime lock above
                 op, subject = key.split("/", 1)
                 if op == "prepare-build":
                     value = subject.split("+")
@@ -1035,7 +1055,8 @@ def deploy(plan, targets, approval, journal, save, site, lock_check, now=time.ti
                     step, target = "prepare-evidence", role
                     call(step, role, acquired[role])
             step, target = "runtime-lock", ""
-            runtime_check = enter_runtime()
+            if runtime_check is None:
+                runtime_check = enter_runtime()
             guard()
             step = "preflight"
             preflight = inspect_host()

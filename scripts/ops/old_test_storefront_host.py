@@ -439,8 +439,82 @@ def clean_work(work, root, session):
     (work / "source.tar").unlink(missing_ok=True)
 
 
+def serving_plan(identity):
+    # The pinned route reader validates the release, actual unit, MainPID,
+    # cgroup, proxy and listening socket using its accepted deployment plan.
+    for path in simple.SESSIONS.glob("*/journal.json"):
+        journal = json.loads(host.checked_file(path, True))
+        item = journal.get("assets", {}).get("storefront", {})
+        if (item.get("identity") == identity and journal.get("terminal") == "Technical PASS"
+                and journal.get("results", {}).get("storefront") == "PASS"):
+            previous = json.loads(host.checked_file(path.with_name("plan.json"), True))
+            require(journal["plan"] == simple.digest(previous)
+                    and simple.asset(previous, "storefront", item) == identity, "serving_plan_changed")
+            return previous
+    raise simple.Hold("serving_plan_unavailable")
+
+
+def security_scope(plan, item, deadline):
+    return dict(source=item["source"], identity=item["identity"], configuration=plan["configuration"],
+                contract=plan["contract"], plan=simple.digest(plan), operation="switch", target="storefront",
+                deadline=deadline)
+
+
+def confirm_pre_handover(plan, folder, identity, guard):
+    settings = host.config(plan)
+    journal = json.loads(host.checked_file(folder / "journal.json", True))
+    item = local_asset(plan)
+    require("ordinary_policy" in plan and plan["targets"] == ["storefront"] and not plan["workers"]
+            and plan["migration"] == {"files": [], "writers": [], "backup": False}
+            and journal.get("completed") == {"prepare-build/storefront": "PASS", "switch/storefront": "STARTED"}
+            and journal.get("results") == {"storefront": "FAIL"} and not journal.get("terminal")
+            and item is not None and item["identity"] == identity and journal.get("assets") == {"storefront": item},
+            "storefront_resume_scope")
+    progress = json.loads(host.checked_file(folder / "storefront-build-progress.json", True))
+    require(progress["plan"] == journal["plan"] == simple.digest(plan) and progress.get("built") is True
+            and progress["source"] == item["source"] and progress["publication"] == item, "storefront_build_changed")
+    receipt = json.loads(host.checked_file(folder / "storefront-health.json", True))
+    expected = security_scope(plan, item, receipt["binding"]["deadline"])
+    measured, expires = receipt["measured"], receipt["expires"]
+    require(receipt["result"] == "PASS" and receipt["binding"] == expected
+            and 0 < measured <= time.time() and measured < expires <= min(measured + 300, expected["deadline"])
+            and receipt["receipt_digest"] == simple.digest([expected, measured])
+            and journal["security"]["switch/storefront"] == dict(measured=measured, expires=expires,
+                binding=simple.digest(expected), receipt_digest=receipt["receipt_digest"]), "storefront_receipt_changed")
+    spec, _, new = paths(plan)
+    old, previous, _ = live(spec)
+    old_identity = ref(previous / "artifact-manifest.json")
+    require(old_identity == plan["previous"]["storefront"] and old_identity != identity and old != new
+            and not os.path.lexists(folder / "storefront-fallback.json")
+            and not os.path.lexists(Path("/run/systemd/system") / new), "storefront_handover_may_have_started")
+    def unit_state(name, fields):
+        out = host.run(["/usr/bin/systemctl", "--timestamp=unix", "show", name, "--property=" + fields])
+        return dict(line.split("=", 1) for line in out.decode().splitlines())
+    state = unit_state(old, "MainPID,ExecMainPID,ExecMainStartTimestamp,ActiveEnterTimestamp,NRestarts")
+    plan_second = (folder / "plan.json").stat().st_mtime_ns // 1_000_000_000
+    require(state["NRestarts"] == "0" and int(state["MainPID"]) > 1 and state["ExecMainPID"] == state["MainPID"]
+            and all(re.fullmatch(r"@[1-9][0-9]*", state[key]) and int(state[key][1:]) < plan_second
+                    for key in ("ExecMainStartTimestamp", "ActiveEnterTimestamp")), "serving_unit_restarted")
+    target = unit_state(new, "LoadState,ActiveState,SubState,MainPID,FragmentPath")
+    require(target == dict(LoadState="not-found", ActiveState="inactive", SubState="dead", MainPID="0",
+                           FragmentPath=""), "successor_unit_exists")
+    staged = host.run(["/usr/bin/systemctl", "list-units", "--all", "--no-legend", "--plain", "--no-pager",
+                       "oldtest-simple-stage-*.service"])
+    jobs = host.run(["/usr/bin/systemctl", "list-jobs", "--no-legend", "--plain", "--no-pager"]).split()
+    require(not staged.strip() and not any(word in (old.encode(), new.encode())
+            or word.startswith(b"oldtest-simple-stage-") for word in jobs)
+            and not any(Path("/sys/fs/cgroup/system.slice").glob("oldtest-simple-stage-*.service")),
+            "storefront_staging_busy")
+    route = host.pinned(settings["routes"])["route"](serving_plan(old_identity), "storefront", None, guard)
+    require(simple.health("storefront", simple.http_health("storefront", route)), "serving_route_changed")
+    guard()
+    return "untouched"
+
+
 def observe(plan, op, expected, guard):
-    host.approved(plan, guard)
+    folder, _ = host.approved(plan, guard)
+    if op == "confirm-pre-handover":
+        return confirm_pre_handover(plan, folder, expected, guard)
     if op == "prepare-build":
         if local_asset(plan):
             return "done"
@@ -454,6 +528,25 @@ def observe(plan, op, expected, guard):
     return "ready"
 
 
+def staged_http(proc, unit, node):
+    # Keep the proven namespace open across the HTTP read. Looking up the PID
+    # again in nsenter could select a different process after an early exit.
+    fd = os.open(proc / "ns/net", os.O_RDONLY)
+    try:
+        groups = (proc / "cgroup").read_text().splitlines()
+        require(any(line.split(":", 2)[-1] == "/system.slice/" + unit for line in groups)
+                and (proc / "exe").samefile(node)
+                and not os.path.samestat(os.fstat(fd), Path("/proc/self/ns/net").stat()),
+                "staged_listener_not_isolated")
+        result = subprocess.run(["/usr/bin/nsenter", "--net=/proc/self/fd/" + str(fd), "--", "/usr/bin/curl",
+                                 "--disable", "--noproxy", "*", "--max-time", "2", "--silent", "--output",
+                                 "/dev/null", "--write-out", "%{http_code}", "http://127.0.0.1:3279/"],
+                                pass_fds=(fd,), capture_output=True, timeout=5)
+        return result.returncode == 0 and result.stdout == b"200"
+    finally:
+        os.close(fd)
+
+
 def staged_listener(plan, release, spec, guard):
     import secrets
 
@@ -463,6 +556,7 @@ def staged_listener(plan, release, spec, guard):
         "/usr/bin/systemd-run",
         "--quiet",
         "--collect",
+        "--service-type=exec",
         "--unit=" + unit,
         "--uid=" + spec["user"],
         "--working-directory=" + str(release),
@@ -490,40 +584,8 @@ def staged_listener(plan, release, spec, guard):
         for attempt in range(30):
             guard()
             pid = int(host.run(["/usr/bin/systemctl", "show", unit, "-p", "MainPID", "--value"]).strip() or 0)
-            if pid > 1:
-                proc = Path("/proc") / str(pid)
-                require(
-                    unit in (proc / "cgroup").read_text()
-                    and (proc / "ns/net").stat().st_ino != Path("/proc/self/ns/net").stat().st_ino,
-                    "staged_listener_not_isolated",
-                )
-                try:
-                    http = host.run(
-                        [
-                            "/usr/bin/nsenter",
-                            "--target",
-                            str(pid),
-                            "--net",
-                            "--",
-                            "/usr/bin/curl",
-                            "--disable",
-                            "--noproxy",
-                            "*",
-                            "--max-time",
-                            "2",
-                            "--silent",
-                            "--output",
-                            "/dev/null",
-                            "--write-out",
-                            "%{http_code}",
-                            "http://127.0.0.1:3279/",
-                        ],
-                        timeout=5,
-                    )
-                    if http == b"200":
-                        return
-                except subprocess.CalledProcessError:
-                    pass
+            if pid > 1 and staged_http(Path("/proc") / str(pid), unit, spec["node"]):
+                return
             time.sleep(0.5)
         raise simple.Hold("storefront_staged_listener_timeout")
     finally:
@@ -536,16 +598,7 @@ def verify(plan, target, data, guard):
     spec, release, _ = paths(plan)
     item = local_asset(plan)
     require(target in plan["targets"] and target == "storefront", "storefront_not_selected")
-    expected = dict(
-        source=item["source"],
-        identity=item["identity"],
-        configuration=plan["configuration"],
-        contract=plan["contract"],
-        plan=simple.digest(plan),
-        operation="switch",
-        target=target,
-        deadline=go["expires"],
-    )
+    expected = security_scope(plan, item, go["expires"])
     require(data == expected, "storefront_outside_approved_scope")
     require(ref(Path(spec["node"])) == spec["node_digest"], "storefront_node_changed")
     staged_listener(plan, release, spec, guard)
