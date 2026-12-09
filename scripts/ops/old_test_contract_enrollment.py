@@ -24,6 +24,11 @@ from scripts.release import storefront_contract_artifact as artifact
 
 EVIDENCE = Path("/var/lib/oripa-v2-evidence")
 LEDGER = artifact.GOVERNANCE_PATH
+RETRY_STOREFRONT = "c4a25bab8996e2d123cfcf0caac608f7a5935ade"
+PUBLIC_53 = "99e9bea0900edd062cea1a1017274002357ca73dfddc104f419585bb49817cc6"
+PUBLIC_54 = "7bbc4a3a04f144bf00959709230151195230379e406e63e7a0c3bb76df7eb5bd"
+BUNDLE_59 = "be9e4becf58e858c3570fe1065d7a3f1cf93fed5e7c453a3d444da1f30fdda85"
+BUNDLE_60 = "3ed4d1a9479176fd326871ad9da14ccbd72d5373e4ff6e32f6c1ec6a993e7dea"
 
 
 def sha(raw):
@@ -144,7 +149,39 @@ def storefront_contract(repo, source, history):
     return selected
 
 
-def compatible(provider, consumer, repo, history):
+def verify_retry_page(settings, live):
+    require(live["source_sha"] == RETRY_STOREFRONT and live["contract"] == "sha256:" + BUNDLE_59,
+            "retry_storefront_identity_mismatch")
+    # Use the completed ordinary release plan with the existing pinned proxy,
+    # process, listener, admitted manifest, and build identity reader.
+    for path in simple.SESSIONS.glob("*/plan.json"):
+        plan = json.loads(host.checked_file(path, True))
+        if (plan.get("sources", {}).get(storefront.SITE) != {"pr": 284, "sha": RETRY_STOREFRONT}
+                or "storefront" not in plan["targets"] or plan["contract"] != live["contract"]):
+            continue
+        journal_path = path.with_name("journal.json")
+        if not journal_path.exists():
+            continue
+        journal = json.loads(host.checked_file(journal_path, True))
+        if (journal.get("plan") == simple.digest(plan) and journal.get("terminal") == "Technical PASS"
+                and journal.get("results", {}).get("storefront") == "PASS"):
+            break
+    else:
+        raise simple.Hold("accepted_retry_storefront_required")
+    route = host.pinned(settings["routes"])["route"](plan, "storefront", None, lambda: None)
+    require(route.get("proxy_route") is True and route.get("listener_owned") is True,
+            "retry_storefront_listener_mismatch")
+    response = host.run(["/usr/bin/curl", "--disable", "--silent", "--noproxy", "*", "--max-time", "10",
+                         "--max-filesize", "4194304", "--write-out", "\\n%{http_code} %{content_type}",
+                         "http://127.0.0.1:3241/line-link/retry"])
+    page, status = response.rsplit(b"\n", 1)
+    require(status.split(b";")[0] == b"200 text/html"
+            and "LINE連携を完了できませんでした".encode() in page
+            and "このブラウザでログインし、もう一度LINE連携をお試しください。".encode() in page,
+            "retry_guidance_unavailable")
+
+
+def compatible(provider, consumer, repo, history, *, verify_intermediate=None):
     provider_sha = sha(provider)
     digest = consumer["public_openapi"]["sha256"]
     if provider_sha == digest:
@@ -155,6 +192,24 @@ def compatible(provider, consumer, repo, history):
     previous = blob(repo, consumer["source_commit"], artifact.PUBLIC_OPENAPI_PATH)
     require(sha(previous) == digest, "consumer_public_proof_missing")
     old, new = json.loads(previous), json.loads(provider)
+    if verify_intermediate and (digest, provider_sha) == (PUBLIC_53, PUBLIC_54):
+        require(consumer == released(history, BUNDLE_59)
+                and released(history, BUNDLE_60)["public_openapi"]["sha256"] == provider_sha,
+                "callback_publication_mismatch")
+        verify_intermediate()
+        # Only the exact published byte pair can reach this transformation.
+        # Compare the entire operation again below after projecting the two
+        # reviewed 303 fields onto the previous document.
+        path = "/auth/external/line/callback"
+        operation = old["paths"][path]["get"]
+        require(operation["operationId"] == "completeLineLogin", "callback_operation_mismatch")
+        before = operation["responses"]["303"]
+        after = new["paths"][path]["get"]["responses"]["303"]
+        schema = before["headers"]["Location"]["schema"]
+        require(schema == {"type": "string", "const": "/mypage/line"}, "callback_origin_mismatch")
+        del schema["const"]
+        schema["enum"] = ["/mypage/line", "/line-link/retry"]
+        before["description"] = after["description"]
     # The shared comparator covers operation IDs and schemas. For existing
     # routes also require unchanged wire definitions (parameters, bodies, etc.).
     routes_match = all(all(new.get("paths", {}).get(path, {}).get(key) == value
@@ -201,7 +256,10 @@ def verify_selection(settings, selection, document, row):
         require(site, "storefront_source_required")
         compatible(blob(repo, current, artifact.PUBLIC_OPENAPI_PATH), target_sf, repo, history)
     else:
-        compatible(target_api, active, repo, history)
+        proof = None
+        if row["manifest_sha256"] == BUNDLE_60 and site and target_sf == row:
+            proof = lambda: verify_retry_page(settings, live)
+        compatible(target_api, active, repo, history, verify_intermediate=proof)
     compatible(target_api, target_sf, repo, history)
     return publication(document, row, ledger_sha, repo)
 

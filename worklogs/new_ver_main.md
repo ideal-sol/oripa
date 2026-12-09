@@ -15043,3 +15043,7 @@ Draft PR #770。初回のTask ID形式とTestkitの303 fixture型を修正。sec
 ## REL-060 — Bundle alpha.60 publication ledger
 
 R3 / Strict Change / Runtime Activation none. Reconciled Artifact 16235794306 against its exact-ID readback, preserving all 39 predecessors and clearing the candidate. Storefront adoption is a separate change. Artifact Release Lock stays held through ledger merge and closeout. [Release record](../docs/operations/releases/storefront-contract-artifact.md#rel-060-line-callback-guidance-contract-alpha60-reconciliation).
+
+## OLDCALLBACK-20261209 — Verify the OLD Test LINE retry transition
+
+R3 / Strict Change / Application Runtime Activation deferred. The first-enrollment verifier checks the published Public alpha.53 and alpha.54 byte identities and the accepted Storefront #284 release before allowing the reviewed 303 Location expansion. Its registered listener must serve the retry instructions. The exact-head review and Required Checks are recorded in the PR. Application deployment and browser acceptance are tracked in the OLD Test host records.

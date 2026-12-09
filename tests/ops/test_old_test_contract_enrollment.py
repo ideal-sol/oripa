@@ -13,6 +13,79 @@ from unittest.mock import patch
 from scripts.ops import old_test_contract_enrollment as module
 
 
+class CallbackCompatibilityTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        repo = module.ROOT
+        cls.history = json.loads((repo / module.LEDGER).read_bytes())["immutable_history"]
+        cls.consumer = module.released(cls.history, module.BUNDLE_59)
+        cls.new = module.released(cls.history, module.BUNDLE_60)
+        cls.provider = module.blob(repo, cls.new["source_commit"], module.artifact.PUBLIC_OPENAPI_PATH)
+
+    def test_exact_published_pair_requires_intermediate_proof(self):
+        self.assertEqual(self.new["public_openapi"]["sha256"], module.sha(self.provider))
+        with self.assertRaisesRegex(ValueError, "incompatible_public"):
+            module.compatible(self.provider, self.consumer, module.ROOT, self.history)
+        with patch.object(module, "verify_retry_page") as proof:
+            module.compatible(self.provider, self.consumer, module.ROOT, self.history, verify_intermediate=proof)
+            proof.assert_called_once_with()
+        wrong = dict(self.consumer, manifest_sha256="0" * 64)
+        with self.assertRaisesRegex(ValueError, "callback_publication_mismatch"):
+            module.compatible(self.provider, wrong, module.ROOT, self.history, verify_intermediate=lambda: None)
+
+    def test_unapproved_wire_changes_rejected_even_with_a_released_provider(self):
+        for mutation in ("extra", "removed", "security", "request", "response"):
+            with self.subTest(mutation=mutation):
+                doc = json.loads(self.provider)
+                op = doc["paths"]["/auth/external/line/callback"]["get"]
+                locations = op["responses"]["303"]["headers"]["Location"]["schema"]["enum"]
+                if mutation == "extra":
+                    locations.append("/other")
+                elif mutation == "removed":
+                    locations.remove("/mypage/line")
+                elif mutation == "security":
+                    op["security"] = [{"different": []}]
+                elif mutation == "request":
+                    op["parameters"] = []
+                else:
+                    del op["responses"]["200"]
+                raw = json.dumps(doc).encode()
+                history = [*self.history, {"handoff_status": "released", "public_openapi": {"sha256": module.sha(raw)}}]
+                with self.assertRaisesRegex(ValueError, "incompatible_public"):
+                    module.compatible(raw, self.consumer, module.ROOT, history, verify_intermediate=lambda: None)
+
+    def test_running_release_listener_page_and_journal(self):
+        live = {"source_sha": module.RETRY_STOREFRONT, "contract": "sha256:" + module.BUNDLE_59}
+        with self.assertRaisesRegex(ValueError, "retry_storefront_identity"):
+            module.verify_retry_page({}, dict(live, source_sha="e7750613e43dff05931e03761c15fba12d47de8a"))
+        page = "LINE連携を完了できませんでした このブラウザでログインし、もう一度LINE連携をお試しください。".encode()
+        with tempfile.TemporaryDirectory() as tmp, contextlib.ExitStack() as stack:
+            root = Path(tmp)
+            session = root / "SITE-284"
+            session.mkdir()
+            plan = {"sources": {module.storefront.SITE: {"pr": 284, "sha": module.RETRY_STOREFRONT}},
+                    "targets": ["storefront"], "contract": live["contract"]}
+            (session / "plan.json").write_text(json.dumps(plan))
+            stack.enter_context(patch.object(module.simple, "SESSIONS", root))
+            stack.enter_context(patch.object(module.host, "checked_file", side_effect=lambda path, private: path.read_bytes()))
+            route = {"proxy_route": True, "listener_owned": True}
+            stack.enter_context(patch.object(module.host, "pinned", return_value={"route": lambda *args: route}))
+            http = stack.enter_context(patch.object(module.host, "run"))
+            with self.assertRaisesRegex(ValueError, "accepted_retry_storefront"):
+                module.verify_retry_page({"routes": {}}, live)
+            (session / "journal.json").write_text(json.dumps({"terminal": "Technical PASS", "plan": module.simple.digest(plan),
+                                                              "results": {"storefront": "PASS"}}))
+            for body in (page + b"\n404 text/html", b"unrelated page\n200 text/html", page + b"\n200 text/plain"):
+                http.return_value = body
+                with self.assertRaisesRegex(ValueError, "retry_guidance_unavailable"):
+                    module.verify_retry_page({"routes": {}}, live)
+            http.return_value = page + b"\n200 text/html; charset=utf-8"
+            module.verify_retry_page({"routes": {}}, live)
+            route["listener_owned"] = False
+            with self.assertRaisesRegex(ValueError, "listener_mismatch"):
+                module.verify_retry_page({"routes": {}}, live)
+
+
 class EnrollmentTest(unittest.TestCase):
     def setUp(self):
         self.stack = contextlib.ExitStack()
