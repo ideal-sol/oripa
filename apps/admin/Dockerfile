@@ -1,4 +1,4 @@
-FROM node:22.23.5-alpine@sha256:1314fb30ec37592d5845e5a160d522c0e680972aa534549940b8d73bde88481a AS build
+FROM node:22.24.0-alpine3.24@sha256:c61d3350ca158f233d0089b94230c2225bbad04cf25d7c7b9f7dd1a113ff8a75 AS build
 
 WORKDIR /workspace
 
@@ -20,7 +20,7 @@ COPY apps/admin apps/admin
 
 RUN pnpm --filter @oripa/admin build
 
-FROM node:22.23.5-alpine@sha256:1314fb30ec37592d5845e5a160d522c0e680972aa534549940b8d73bde88481a AS production
+FROM node:22.24.0-alpine3.24@sha256:c61d3350ca158f233d0089b94230c2225bbad04cf25d7c7b9f7dd1a113ff8a75 AS production
 
 RUN apk add --no-cache \
     busybox=1.37.0-r32 \

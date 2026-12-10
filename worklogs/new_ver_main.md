@@ -1,3 +1,8 @@
+## NODESEC-20261210 — Node.js 22.24.0 security maintenance
+
+R3 / Strict Change / Application Runtime Activation deferred. Dedicated worktree, Draft only.
+Update active CI, Admin and Agency image pins, package engines and future contract publication toolchain metadata. Retain Alpine 3.24 and exact image digests. Preserve prior approved Production composition and published artifacts. The Admin-only candidate accepts the exact new transition and retains its image-bound inverse. External dependency locks, runtime and deployment are unchanged. See the Draft PR for current audit and exact-head check results.
+
 ## NEWPRODOPS-20261208 — NEW Production release procedure
 
 R3 / Strict Change / Application Runtime Activation none. Dedicated worktree, Issue none.

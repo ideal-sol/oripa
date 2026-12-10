@@ -130,10 +130,10 @@ class DeploymentTest(unittest.TestCase):
         self.candidate["services"] = ["admin"]
         self.candidate["images"] = {"admin": {"image_id": NEW_IMAGE}}
         self.candidate["image_environment_changes"] = {
-            "admin": {"NODE_VERSION": {"before": "22.22.3", "after": "22.23.5"}}}
+            "admin": {"NODE_VERSION": {"before": "22.23.5", "after": "22.24.0"}}}
         current = self.runtime("admin")
-        current["Config"]["Env"] = ["NODE_VERSION=22.22.3", "APP_SETTING=unchanged"]
-        effective = {"NODE_VERSION": "22.23.5", "APP_SETTING": "unchanged"}
+        current["Config"]["Env"] = ["NODE_VERSION=22.23.5", "APP_SETTING=unchanged"]
+        effective = {"NODE_VERSION": "22.24.0", "APP_SETTING": "unchanged"}
         self.operation.check_image_environment("admin", NEW_IMAGE, effective, current)
         for key, value in (("NODE_VERSION", "22.23.6"), ("APP_SETTING", "changed"), ("EXTRA", "value")):
             with self.subTest(key=key), self.assertRaises(deploy.Hold):
@@ -141,18 +141,18 @@ class DeploymentTest(unittest.TestCase):
         with self.assertRaises(deploy.Hold):
             self.operation.check_image_environment("admin", "sha256:" + "f" * 64, effective, current)
         current["Image"] = NEW_IMAGE
-        current["Config"]["Env"] = ["NODE_VERSION=22.23.5", "APP_SETTING=unchanged"]
+        current["Config"]["Env"] = ["NODE_VERSION=22.24.0", "APP_SETTING=unchanged"]
         self.operation.check_image_environment("admin", OLD_IMAGE,
-            effective | {"NODE_VERSION": "22.22.3"}, current)
+            effective | {"NODE_VERSION": "22.23.5"}, current)
         self.candidate["migrations"] = ["unexpected.php"]
         with self.assertRaises(deploy.Hold):
             self.operation.check_image_environment("admin", OLD_IMAGE, effective, current)
 
     def test_node_environment_change_requires_exact_candidate_authorization(self):
         current = self.runtime("admin")
-        current["Config"]["Env"] = ["NODE_VERSION=22.22.3"]
+        current["Config"]["Env"] = ["NODE_VERSION=22.23.5"]
         with self.assertRaises(deploy.Hold):
-            self.operation.check_image_environment("admin", NEW_IMAGE, {"NODE_VERSION": "22.23.5"}, current)
+            self.operation.check_image_environment("admin", NEW_IMAGE, {"NODE_VERSION": "22.24.0"}, current)
 
     def test_changed_candidate_and_missing_go_stop_before_mutation(self):
         with self.assertRaises(deploy.Hold):
