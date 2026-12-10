@@ -15051,3 +15051,9 @@ R3 / Strict Change / Application Runtime Activation deferred. The first-enrollme
 ## OLDSTAGE-20261209 — Isolated Storefront startup and pre-handover recovery
 
 R3 / Strict Change / Application Runtime Activation deferred. The private staging probe waits for exec and pins the verified network namespace for its HTTP check. An interrupted ordinary Storefront-only handover can reuse its admitted build when the original serving process, proxy and listener still match, the successor and fallback marker are absent, and the plan, journal and receipt agree. Both recent and idle sessions recheck under the runtime lock and obtain a fresh receipt. Focused tests and the isolated HTTP fixture passed. Fixed-head review and checks are recorded in the PR.
+
+## CARBONSEC-20261210 — Carbon security maintenance
+
+Strict Change / R3 / Application Runtime Activation deferred. Issue none. Dedicated worktree and Draft PR.
+The targeted Composer resolution updates nesbot/carbon 3.11.4 to 3.15.2 and adds its required symfony/polyfill-time v1.42.0. A structured lock comparison verified all other runtime records, dev records and lock metadata. Composer validation passed and the updated locked audit reported zero advisories, including CVE-2026-141398 and CVE-2026-140253.
+Reuse the existing UTC/JST boundary, monthly rank, scheduled publication, point/prize expiry, SMS, Stripe and daily login tests. The Draft PR records final-head CI and review evidence. Runtime acceptance is deferred. PR #775 retains its independent source head.
