@@ -15057,3 +15057,13 @@ R3 / Strict Change / Application Runtime Activation deferred. The private stagin
 Strict Change / R3 / Application Runtime Activation deferred. Issue none. Dedicated worktree and Draft PR.
 The targeted Composer resolution updates nesbot/carbon 3.11.4 to 3.15.2 and adds its required symfony/polyfill-time v1.42.0. A structured lock comparison verified all other runtime records, dev records and lock metadata. Composer validation passed and the updated locked audit reported zero advisories, including CVE-2026-141398 and CVE-2026-140253.
 Reuse the existing UTC/JST boundary, monthly rank, scheduled publication, point/prize expiry, SMS, Stripe and daily login tests. The Draft PR records final-head CI and review evidence. Runtime acceptance is deferred. PR #775 retains its independent source head.
+
+## OTNODE-20261211 — OLD Test Storefront toolchain registration
+
+R3 / Strict Change / Application Runtime Activation deferred. Issue none.
+Bind the enrolled Node to the recipe, pnpm, both verifier passes, the sealed
+manifest and the successor unit. Verify the serving process against its own
+release and preserve the recovery definition. Recognize an explicitly enrolled
+Canonical build for reuse and read-only route verification. The PR records the
+fixed-head checks. Host adoption is recorded separately under the existing lock.
+The next requested feature deployment measures ordinary end-to-end acceptance.
