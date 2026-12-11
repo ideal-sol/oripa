@@ -13928,27 +13928,18 @@ components:
       enum: [normal, qa, all]
       default: all
     ExportFilter:
-      oneOf:
-        - {$ref: '#/components/schemas/PeriodExportFilter'}
-        - type: object
-          additionalProperties: false
-          required: [report_type, period_type, gacha_id]
-          properties:
-            report_type: {const: gacha_purchase_rights}
-            period_type: {const: gacha}
-            gacha_id: {type: string, format: uuid}
-            remaining_only: {type: boolean, default: false}
-    PeriodExportFilter:
       type: object
       additionalProperties: false
       required: [report_type, period_type]
       properties:
         report_type:
           type: string
-          enum: [sales, adjustments, point_ledger, draw_results, point_snapshots]
+          enum: [sales, adjustments, point_ledger, draw_results, point_snapshots, gacha_purchase_rights]
         period_type:
           type: string
-          enum: [month, date]
+          enum: [month, date, gacha]
+        gacha_id: {type: string, format: uuid}
+        remaining_only: {type: boolean, default: false}
         month:
           type: [string, 'null']
           pattern: '^[0-9]{4}-(0[1-9]|1[0-2])$'
@@ -13957,6 +13948,19 @@ components:
           format: date
         qa_filter:
           $ref: '#/components/schemas/QaFilter'
+      oneOf:
+        - properties:
+            report_type: {enum: [sales, adjustments, point_ledger, draw_results, point_snapshots]}
+            period_type: {enum: [month, date]}
+            gacha_id: false
+            remaining_only: false
+        - required: [gacha_id]
+          properties:
+            report_type: {const: gacha_purchase_rights}
+            period_type: {const: gacha}
+            month: false
+            date: false
+            qa_filter: false
     ExportJob:
       type: object
       additionalProperties: false

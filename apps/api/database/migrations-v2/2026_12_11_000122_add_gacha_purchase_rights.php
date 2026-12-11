@@ -21,7 +21,7 @@ return new class extends Migration
                         AND NOT (purchase_count_mode = 'lt' AND purchase_count_value = 1))
                 );
             ALTER TABLE catalog_gachas ADD COLUMN purchase_right_closed_at timestamptz;
-            CREATE FUNCTION v2_catalog_guard_purchase_right_close() RETURNS trigger LANGUAGE plpgsql AS $$
+            CREATE OR REPLACE FUNCTION v2_catalog_guard_purchase_right_close() RETURNS trigger LANGUAGE plpgsql AS $$
             BEGIN
                 IF OLD.purchase_right_closed_at IS NOT NULL
                     AND NEW.purchase_right_closed_at IS DISTINCT FROM OLD.purchase_right_closed_at THEN
