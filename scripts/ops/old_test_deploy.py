@@ -470,14 +470,16 @@ class Deployment:
         if changes:
             # This is part of the exact candidate, not an ambient deployment flag.
             require(self.candidate["services"] == ["admin"] and not self.candidate["migrations"]
-                    and changes == {"admin": {"NODE_VERSION": {"before": "22.22.3", "after": "22.23.5"}}},
+                    and changes in ({"admin": {"NODE_VERSION": {"before": "22.22.3", "after": "22.23.5"}}},
+                                    {"admin": {"NODE_VERSION": {"before": "22.23.5", "after": "22.24.0"}}}),
                     "image_environment_change_scope_invalid")
             require(role == "admin", "image_environment_change_role_invalid")
             old = self.candidate["previous"][role]["image"]
             new = self.candidate["images"][role]["image_id"]
             require(old != new and current["Image"] in (old, new) and image_id in (old, new),
                     "image_environment_change_identity_invalid")
-            versions = {old: "22.22.3", new: "22.23.5"}
+            delta = changes["admin"]["NODE_VERSION"]
+            versions = {old: delta["before"], new: delta["after"]}
             require(expected.get("NODE_VERSION") == versions[current["Image"]],
                     "current_image_node_version_changed")
             expected["NODE_VERSION"] = versions[image_id]

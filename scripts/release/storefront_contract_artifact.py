@@ -615,7 +615,7 @@ def create_manifest(repository: Path, source_commit: str, created_at: str, asset
             "breaking_change": candidate.get("breaking_change", False),
         },
         "packages": package_rows,
-        "toolchain": {"node": "22.22.3", "pnpm": "10.12.1"},
+        "toolchain": {"node": "22.24.0", "pnpm": "10.12.1"},
         "installation": {
             "registry_publish_performed": False,
             "workspace_dependency_required": False,

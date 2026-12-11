@@ -1,4 +1,4 @@
-FROM node:22.22.3-alpine@sha256:e58326d0d441090181ac150dc2078d3e2cf6a0d42e809aebba3ef5880935ffdd AS build
+FROM node:22.24.0-alpine3.24@sha256:c61d3350ca158f233d0089b94230c2225bbad04cf25d7c7b9f7dd1a113ff8a75 AS build
 WORKDIR /workspace
 ENV NEXT_TELEMETRY_DISABLED=1
 RUN corepack enable && corepack prepare pnpm@10.12.1 --activate
@@ -17,7 +17,7 @@ COPY apps/admin/src/components/agencies/agency-aggregate-table.tsx apps/admin/sr
 COPY apps/admin/src/lib/format/jpy.ts apps/admin/src/lib/format/jpy.ts
 RUN pnpm --filter @oripa/agency build
 
-FROM node:22.22.3-alpine@sha256:e58326d0d441090181ac150dc2078d3e2cf6a0d42e809aebba3ef5880935ffdd AS production
+FROM node:22.24.0-alpine3.24@sha256:c61d3350ca158f233d0089b94230c2225bbad04cf25d7c7b9f7dd1a113ff8a75 AS production
 ARG OCI_VERSION
 ARG OCI_REVISION
 ARG OCI_CREATED

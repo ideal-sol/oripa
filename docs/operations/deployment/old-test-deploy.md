@@ -423,6 +423,13 @@ not authorize execution. Source review/merge and one exact-candidate OLD Test
 Runtime GO are separate. No Production, feature activation, grants, provider
 requests, ENV, S3, Nginx, or CI configuration changes belong to this command.
 
+## Node 22.24.0 Admin preparation
+
+For the next approved Admin-only candidate, bind the exact 22.23.5 to 22.24.0
+NODE_VERSION transition and its old/new image identities. Use the established
+Admin-only procedure below, with the base digest from the reviewed Dockerfile.
+Preserve the previous image for rollback. Agency needs independent source approval.
+
 ## Node 22.23.5: Admin-only preparation
 
 The protected OLD Test Workflow, Source Authority validator, archive verifier
