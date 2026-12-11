@@ -15119,3 +15119,10 @@ The Public/Admin contract candidates are alpha.55/alpha.50. Storefront Client
 and Testkit candidates are alpha.61. Operational applications and activations are
 zero. The PR records final-head verification. Rollback before activation is a
 source revert. Any later database correction is forward-only.
+
+Human requested a pause with Draft PR #780 open. The base-relative contract
+comparison and a fresh replay of migrations 000001–000122 passed after the
+first CI corrections. The next quality check identified a synchronous state
+reset in the Admin report effect. The checkpoint moves the reset to the
+filter and pagination controls. Resume by checking the checkpoint's five
+required checks and browser results before issuing its Strict self-review.

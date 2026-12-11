@@ -771,13 +771,21 @@ function PurchaseRightStatus({ id }: { id: string }) {
   const jobRequest = useRef<{ remainingOnly: boolean; key: string } | null>(null);
   useEffect(() => {
     const controller = new AbortController();
-    setResult(null);
-    setError("");
     void client.listGachaPurchaseRights(id, page, remainingOnly, controller.signal)
       .then((response) => { if (!controller.signal.aborted) setResult(response); })
       .catch(() => { if (!controller.signal.aborted) setError("権利の状況を取得できませんでした。"); });
     return () => controller.abort();
   }, [client, id, page, remainingOnly]);
+  function showPage(nextPage: number, nextRemainingOnly = remainingOnly) {
+    if (nextRemainingOnly !== remainingOnly) {
+      setJob(null);
+      jobRequest.current = null;
+    }
+    setError("");
+    setResult(null);
+    setRemainingOnly(nextRemainingOnly);
+    setPage(nextPage);
+  }
   async function exportCsv() {
     setExporting(true);
     setError("");
@@ -822,7 +830,7 @@ function PurchaseRightStatus({ id }: { id: string }) {
   }
   return <section className="catalog-detail" aria-label="権利の状況">
     <h2>権利の状況</h2>
-    <label><input type="checkbox" checked={remainingOnly} onChange={(event) => { setPage(1); setRemainingOnly(event.target.checked); }} />残り1回以上の会員のみ</label>
+    <label><input type="checkbox" checked={remainingOnly} disabled={exporting} onChange={(event) => showPage(1, event.target.checked)} />残り1回以上の会員のみ</label>
     {hasPermission("reporting.financial.export") && <button type="button" onClick={exportCsv} disabled={exporting}>CSV出力</button>}
     {job && <div role="status">
       {{ queued: "CSVを受け付けました。", processing: "CSVを作成中です。", completed: "CSVを作成しました。", failed: "CSVの作成に失敗しました。", expired: "CSVの有効期限が切れました。" }[job.status]}
@@ -832,8 +840,8 @@ function PurchaseRightStatus({ id }: { id: string }) {
     {result === null ? !error && <p role="status">読み込み中</p> : result.data.length === 0 ? <p>対象の会員はいません。</p> :
       <table><thead><tr>{["会員ID", "対象購入額（円）", "得た回数", "引いた回数", "残りの回数"].map((title) => <th key={title}>{title}</th>)}</tr></thead>
         <tbody>{result.data.map((row) => <tr key={row.user_id}><td>{row.user_id}</td><td>{row.counted_amount}</td><td>{row.earned_count}</td><td>{row.used_count}</td><td>{row.remaining_count}</td></tr>)}</tbody></table>}
-    <button type="button" disabled={page === 1} onClick={() => setPage(page - 1)}>前へ</button>
-    <button type="button" disabled={!result?.has_more} onClick={() => setPage(page + 1)}>次へ</button>
+    <button type="button" disabled={page === 1} onClick={() => showPage(page - 1)}>前へ</button>
+    <button type="button" disabled={!result?.has_more} onClick={() => showPage(page + 1)}>次へ</button>
   </section>;
 }
 
