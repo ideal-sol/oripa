@@ -113,7 +113,10 @@ def call(plan, guard, operation, target="", data=None):
 
 def cached(plan, role):
     repo = SITE if role == "storefront" else PLATFORM
-    sha = plan["sources"][repo]["sha"]
+    return cached_source(role, plan["sources"][repo]["sha"])
+
+
+def cached_source(role, sha):
     require(simple.SHA.fullmatch(sha) and role in ("api", "admin", "sms", "storefront"), "asset_key_invalid")
     path = simple.SESSIONS / "assets" / role / (sha + ".json")
     if path.exists():
@@ -160,11 +163,42 @@ def stable_container(current):
     )
 
 
+def admin_node_images(settings):
+    registration = settings.get("admin_gate", {}).get("node_22_24_transition")
+    if registration is None:
+        return None
+    require(isinstance(registration, dict) and set(registration) == {"previous_image", "source"}
+            and isinstance(registration["previous_image"], str) and simple.DIGEST.fullmatch(registration["previous_image"])
+            and isinstance(registration["source"], str) and simple.SHA.fullmatch(registration["source"]),
+            "admin_node_registration_invalid")
+    item = cached_source("admin", registration["source"])
+    if item is None:
+        return None  # Cold acquisition has not admitted a successor yet.
+    require(item["role"] == "admin" and item["repository"] == PLATFORM and item["target"] == "old-test"
+            and item["arch"] == "linux/amd64" and item["source"] == item["revision"] == registration["source"]
+            and item["identity"] == item["verified_local_identity"] and simple.DIGEST.fullmatch(item["identity"])
+            and item["identity"] != registration["previous_image"], "admin_node_admission_changed")
+    return registration["previous_image"], item["identity"]
+
+
 def container(settings, role):
     spec = settings["containers"][role]
     current = canonical.inspect(spec["name"])
+    measured = current
+    images = admin_node_images(settings) if role == "admin" else None
+    if images and current["Image"] == images[1]:
+        # Compare the verified successor to the enrolled predecessor fingerprint.
+        # Preserve the real inspect result for the exact-image and runtime gates.
+        cfg = current["Config"]
+        env = cfg["Env"]
+        source = settings["admin_gate"]["node_22_24_transition"]["source"]
+        require([v for v in env if v.startswith("NODE_VERSION=")] == ["NODE_VERSION=22.24.0"]
+                and cfg["Labels"].get("org.opencontainers.image.revision") == source,
+                "admin_node_successor_changed")
+        prior_env = ["NODE_VERSION=22.23.5" if v == "NODE_VERSION=22.24.0" else v for v in env]
+        measured = dict(current, Config=dict(cfg, Env=prior_env))
     require(
-        current["Name"] == "/" + spec["name"] and stable_container(current) == spec["configuration"],
+        current["Name"] == "/" + spec["name"] and stable_container(measured) == spec["configuration"],
         "old_container_configuration_changed_" + role,
     )
     return current
@@ -219,19 +253,32 @@ def service_switch(plan, role, image, guard):
     require(role in plan["targets"] and role in ("api", "admin"), "service_outside_plan")
     item = cached(plan, role)
     require(simple.asset(plan, role, item) == image, "unadmitted_switch_image")
-    current = container(config(plan), role)
+    settings = config(plan)
+    current = container(settings, role)
     require(
         current["State"]["Running"] and current["Image"] == plan["previous"][role], "service_identity_changed"
     )
-    return dict(
+    spec = dict(
         environment="old-test",
         target=role,
         plan=simple.digest(plan),
         identity=image,
         container=current["Id"],
         previous=current["Image"],
-        compose_digest=compose_binding(current, config(plan)["containers"][role]),
+        compose_digest=compose_binding(current, settings["containers"][role]),
     )
+    if plan["targets"] == ["admin"] and not plan["migration"]["files"]:
+        images = admin_node_images(settings)
+        if images and {current["Image"], image} == set(images):
+            before, after = images
+            expected_node = "v22.24.0" if image == after else "v22.23.5"
+            require(settings["admin_gate"]["node"] == expected_node, "admin_node_destination_changed")
+            spec["admin_node_candidate"] = {
+                "services": ["admin"], "migrations": [],
+                "previous": {"admin": {"image": before}}, "images": {"admin": {"image_id": after}},
+                "image_environment_changes": {"admin": {"NODE_VERSION": {"before": "22.23.5", "after": "22.24.0"}}},
+            }
+    return spec
 
 
 def observed_service(plan, role, desired):

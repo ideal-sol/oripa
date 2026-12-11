@@ -312,6 +312,84 @@ class HostBindingsTest(unittest.TestCase):
         wire = dict(payload, inputs=dict(payload["inputs"], pr_number="21"))
         post.assert_called_once_with("POST", build.FLOW + "/dispatches", wire)
 
+    def test_admin_recipe_requires_the_enrolled_base_in_both_stages(self):
+        new = b"node:22.24.0-alpine3.24@sha256:c61d3350ca158f233d0089b94230c2225bbad04cf25d7c7b9f7dd1a113ff8a75"
+        old = b"node:22.23.5-alpine@sha256:1314fb30ec37592d5845e5a160d522c0e680972aa534549940b8d73bde88481a"
+        recipe = (Path(__file__).resolve().parents[2] / "apps/admin/Dockerfile").read_bytes()
+        self.assertEqual(recipe.count(new), 2)
+        admin.validate_recipe(recipe, "v22.24.0")
+        admin.validate_recipe(recipe.replace(new, old), "v22.23.5")
+        for wrong in (
+            recipe.replace(new, old, 1),
+            recipe.replace(new + b" AS production", old + b" AS production"),
+            recipe.replace(b"alpine3.24@", b"alpine@"),
+            recipe.replace(b"c61d3350", b"c61d3351"),
+            recipe + b"\n  from scratch AS extra\n",
+            recipe.replace(b"USER node", b"USER root"),
+        ):
+            with self.subTest(recipe=wrong), self.assertRaisesRegex(simple.Hold, "admin_recipe_baseline_changed"):
+                admin.validate_recipe(wrong, "v22.24.0")
+        for version in ("v22.23.5", "v22.24.1"):
+            with self.assertRaisesRegex(simple.Hold, "admin_recipe_baseline_changed"):
+                admin.validate_recipe(recipe, version)
+
+    def test_admin_node_binding_uses_the_admitted_pair_and_canonical_env_check(self):
+        from tests.ops.test_old_test_simple import Fixture, image, OLD, NEW, SHA
+        host = admin.host
+        item = image("admin")
+        plan = Fixture(["admin"]).plan
+        gate = {"node": "v22.24.0", "node_22_24_transition": {"source": SHA, "previous_image": OLD}}
+        settings = {"admin_gate": gate, "containers": {"admin": {"compose": "registered"}}}
+        live = {"State": {"Running": True}, "Id": "container", "Image": OLD,
+                "Config": {"Env": ["NODE_VERSION=22.23.5", "KEEP=yes"]}}
+        def binding():
+            return host.service_switch(plan, "admin", item["identity"], lambda: None)
+        with patch.object(host, "approved"), patch.object(host, "config", return_value=settings), \
+                patch.object(host, "cached", return_value=item), patch.object(host, "cached_source", return_value=dict(item)) as admission, \
+                patch.object(host, "container", return_value=live), patch.object(host, "compose_binding", return_value="compose"):
+            spec = binding()
+            deployment = host.canonical.Deployment(spec["admin_node_candidate"], Path("/unused"))
+            env = {"NODE_VERSION": "22.24.0", "KEEP": "yes"}
+            deployment.check_image_environment("admin", NEW, env, live)
+            with self.assertRaisesRegex(host.canonical.Hold, "new_image_environment_changed"):
+                deployment.check_image_environment("admin", NEW, dict(env, KEEP="drift"), live)
+            for targets, files in ((["admin", "api"], []), (["admin"], ["migration"])):
+                with patch.dict(plan, targets=targets, migration={"files": files}):
+                    self.assertNotIn("admin_node_candidate", binding())
+            with patch.dict(gate, node="v22.23.5"), self.assertRaisesRegex(simple.Hold, "destination_changed"):
+                binding()
+            with patch.dict(item, source="b"*40, revision="b"*40, identity=OLD, verified_local_identity=OLD), \
+                    patch.dict(plan, previous={"admin": NEW}, sources={host.PLATFORM: {"sha": "b"*40}}), \
+                    patch.dict(live, Image=NEW, Config={"Env": ["NODE_VERSION=22.24.0", "KEEP=yes"]}), \
+                    patch.dict(gate, node="v22.23.5"):
+                recovered = host.canonical.Deployment(binding()["admin_node_candidate"], Path("/unused"))
+                recovered.check_image_environment("admin", OLD, dict(env, NODE_VERSION="22.23.5"), live)
+            admission.return_value = None
+            self.assertNotIn("admin_node_candidate", binding())
+            admission.return_value = dict(item, verified_local_identity=OLD)
+            with self.assertRaisesRegex(simple.Hold, "admin_node_admission_changed"):
+                binding()
+
+    def test_admin_successor_preserves_every_other_enrolled_setting(self):
+        from tests.ops.test_old_test_simple import image, OLD, NEW, SHA
+        host = admin.host
+        cfg = {"Env": ["NODE_VERSION=22.23.5", "KEEP=yes"], "Labels": {"org.opencontainers.image.revision": SHA}}
+        cur = {"Name": "/admin", "Image": OLD, "Config": cfg, "HostConfig": {}, "Mounts": [],
+               "NetworkSettings": {"Networks": {}}}
+        settings = {"admin_gate": {"node_22_24_transition": {"source": SHA, "previous_image": OLD}},
+                    "containers": {"admin": {"name": "admin", "configuration": host.stable_container(cur)}}}
+        with patch.object(host, "cached_source", return_value=image("admin")), patch.object(host.canonical, "inspect", return_value=cur):
+            self.assertIs(host.container(settings, "admin"), cur)
+            cur["Image"] = NEW
+            cfg["Env"][0] = "NODE_VERSION=22.24.0"
+            self.assertIs(host.container(settings, "admin"), cur)
+            self.assertEqual(cfg["Env"][0], "NODE_VERSION=22.24.0")
+            with patch.dict(cur, Image="sha256:" + "d"*64), self.assertRaisesRegex(simple.Hold, "configuration_changed"):
+                host.container(settings, "admin")
+            cfg["Env"][1] = "KEEP=drift"
+            with self.assertRaisesRegex(simple.Hold, "configuration_changed"):
+                host.container(settings, "admin")
+
     def test_scan_and_sbom(self):
         identity = "sha256:" + "a" * 64
         sha = "b" * 40

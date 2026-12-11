@@ -1,3 +1,13 @@
+## ADMINNODE-20261211 — OLD Test Admin Node verification
+
+Strict Change / R3 / Application Runtime Activation deferred. Issue none.
+Check both Admin Docker stages against the enrolled 22.24.0 or recovery 22.23.5
+image. Bind the ordinary Admin-only switch to the registered previous image and
+the successor admitted for the selected source. Reuse the #775 environment check
+and validate the successor against the enrolled container configuration.
+The PR records source validation and fixed-head CI. Host adoption, deployment
+builds, runtime checks on the candidate and activation belong to the operator.
+
 ## NODESEC-20261210 — Node.js 22.24.0 security maintenance
 
 R3 / Strict Change / Application Runtime Activation deferred. Dedicated worktree, Draft only.

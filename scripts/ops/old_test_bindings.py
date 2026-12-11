@@ -56,7 +56,8 @@ def snapshot(plan):
         if t in ("api", "admin") or t in settings["containers"]:
             current = host.container(settings, t)
             identities[t] = current["Image"]
-            configuration[t] = host.stable_container(current)
+            # container() has verified this enrolled fingerprint for the measured image.
+            configuration[t] = settings["containers"][t]["configuration"]
         elif t in simple.WORKERS and simple.WORKERS[t] in ("pin", "exec"):
             current = host.container(settings, "api")
             identities[t] = current["Image"]
