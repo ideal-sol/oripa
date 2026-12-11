@@ -100,6 +100,9 @@ trait V2PrizeImportMutations
                 ]);
             }
             $this->audit->recordBatch($inventoryAudits);
+            if (isset($version->purchase_right_unit_amount) && $inventoryAudits !== []) {
+                V2GachaPurchaseRight::closeIfWithdrawn($gacha, $version, $this->databaseNow());
+            }
             $this->assertGachaInventoryCapacity((int) $version->id, (int) $version->total_count);
             $this->incrementGachaVersionRevision($version);
             $summary = $plan['public']['summary'];

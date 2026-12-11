@@ -144,6 +144,21 @@ final class V2CatalogReadService
         $now = CarbonImmutable::now('UTC')->startOfSecond();
         $memberRank = $user === null ? null : app(V2MemberRankResolver::class)->project($user->id, $now);
         $purchases = $user === null ? null : V2GachaPurchaseCondition::aggregate($user->id);
+        $lineEligible = null;
+        $presentPage = function (Collection $page) use ($user, $now, $memberRank, $purchases, &$lineEligible): Collection {
+            $rows = $page->values();
+            $daily = $user === null ? [] : $this->eligibility->dailyUsageForGachas($user->id, $rows->pluck('gacha_internal_id')->all(), $now);
+            if ($user !== null && $lineEligible === null && $rows->contains('audience_code', 'line_users')) {
+                $lineEligible = app(\App\Domain\Line\Services\V2LineFriendStateService::class)->isLineUser($user->id);
+            }
+            $rights = $user !== null && $rows->contains(fn ($row) => $row->purchase_right_unit_amount !== null)
+                ? V2GachaPurchaseRight::balances($rows->all(), $now, $user->id)->get()->keyBy('gacha_id') : collect();
+            foreach ($rows as $row) {
+                $row->presentation = $this->presentationForRow($row, $user, $now, $memberRank, $purchases,
+                    $rights->get($row->gacha_internal_id), (int) ($daily[$row->gacha_internal_id] ?? 0), $lineEligible);
+            }
+            return $rows;
+        };
         if ($memberRankEligibleOnly) {
             $query->where('gv.member_rank_mode', '<>', 'none');
             if ($memberRank === null || ! $memberRank['enabled']) {
@@ -151,10 +166,11 @@ final class V2CatalogReadService
             }
             $query = $query->select($this->summaryColumns())
                 ->lazyById($limit + 1, 'g.public_id', 'public_id')
-                ->filter(fn (object $row): bool => $this->presentationForRow($row, $user, $now, $memberRank, $purchases)['eligible'])
+                ->chunk($limit + 1)->flatMap(fn ($page) => $presentPage($page->collect())->all())
+                ->filter(fn (object $row): bool => $row->presentation['eligible'])
                 ->take($limit + 1)->collect();
         } else {
-            $query = $query->limit($limit + 1)->get($this->summaryColumns());
+            $query = $presentPage($query->limit($limit + 1)->get($this->summaryColumns()));
         }
 
         $hasMore = $query->count() > $limit;
@@ -164,7 +180,7 @@ final class V2CatalogReadService
             fn (object $row): array => [
                 ...$this->summary($row, $tags[$row->gacha_internal_id] ?? []),
                 'drawn_count' => (int) $row->sold_count,
-                'presentation' => $this->presentationForRow($row, $user, $now, $memberRank, $purchases),
+                'presentation' => $row->presentation,
             ]
         )->values()->all();
         $last = $rows->last();
@@ -258,7 +274,10 @@ final class V2CatalogReadService
         ?User $user,
         CarbonImmutable $now,
         ?array $memberRank = null,
-        ?array $purchases = null
+        ?array $purchases = null,
+        ?object $balance = null,
+        ?int $dailyUsed = null,
+        ?bool $lineEligible = null
     ): array {
         $saleState = $this->saleState($row, $now);
         $evaluation = $this->eligibility->evaluate(
@@ -270,9 +289,22 @@ final class V2CatalogReadService
             $now,
             $row,
             $memberRank,
-            $purchases
+            $purchases,
+            $dailyUsed,
+            $lineEligible
         );
+        $right = V2GachaPurchaseRight::settings($row, $now);
+        if ($right !== null && $user !== null) {
+            $balance ??= V2GachaPurchaseRight::balances([$row], $now, $user->id)->firstOrFail();
+            $right += V2GachaPurchaseRight::progress($balance);
+        }
+        if (($right['closed'] ?? false) && $saleState !== 'sold_out') {
+            $saleState = 'ended';
+        }
         $reason = $this->presentationReason($saleState, $evaluation);
+        if ($reason === null && $balance !== null && (int) $balance->remaining_count === 0) {
+            $reason = 'purchase_right_insufficient';
+        }
         $remainingCount = (int) $row->remaining_count;
         $allowedCounts = [];
         if ($reason === null) {
@@ -285,6 +317,7 @@ final class V2CatalogReadService
                 is_array($platformSupported) ? $platformSupported : [],
                 static fn (mixed $count): bool => is_int($count)
                     && in_array($count, $gachaConfigured, true)
+                    && ($balance === null || $count <= (int) $balance->remaining_count)
                     && ($dailyRemaining === null || $count <= $dailyRemaining)
             ));
             if ($allowedCounts === []) {
@@ -304,6 +337,7 @@ final class V2CatalogReadService
             'member_rank_condition' => V2MemberRankGachaCondition::presentation($row),
             'conditions' => V2GachaPurchaseCondition::conditions($row),
             'purchase_progress' => $evaluation['purchase_progress'],
+            'purchase_right' => $right,
             'eligible' => $reason === null,
             'ineligible_reason' => $reason,
             'allowed_draw_counts' => $allowedCounts,
@@ -411,6 +445,7 @@ final class V2CatalogReadService
             'gv.member_rank_level',
             'gv.purchase_count_mode', 'gv.purchase_count_value',
             'gv.purchase_amount_mode', 'gv.purchase_amount_value',
+            'gv.purchase_right_unit_amount', 'gv.purchase_right_max_count', 'g.first_published_at', 'g.purchase_right_closed_at',
             'gv.first_time_eligible_days',
             'gv.allowed_draw_counts',
             DB::raw('COALESCE(g.current_publish_start_at, gv.publish_start_at) as publish_start_at'),
@@ -515,7 +550,10 @@ final class V2CatalogReadService
             CarbonImmutable::now('UTC')->startOfSecond()
         );
         $result['description'] = $row->description;
-        $result['presentation'] = ['conditions' => V2GachaPurchaseCondition::conditions($row), 'purchase_progress' => null];
+        $result['presentation'] = [
+            'conditions' => V2GachaPurchaseCondition::conditions($row), 'purchase_progress' => null,
+            'purchase_right' => V2GachaPurchaseRight::settings($row, CarbonImmutable::now('UTC')),
+        ];
         $result['notices'] = $row->notices;
         $result['ranks'] = $this->ranks((int) $row->version_internal_id);
         $result['prizes'] = $this->prizes((int) $row->version_internal_id);

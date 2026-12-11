@@ -15089,3 +15089,33 @@ Strict Change / R3 / Application Runtime Activation deferred. Issue none.
 The Node 22.24.0 merge preflight classified the three engine manifests as a dependency change. Fresh locked audits returned 21 unapproved Composer findings across four packages and zero pnpm findings. Every remaining unapproved finding blocks this PR class.
 The minimum patched versions are Predis 3.7.1, Laravel 13.46.0, Guzzle 7.17.4 and CommonMark 2.10.9. Guzzle requires promises ^2.6.2 and psr7 ^2.13.7, locked at their minimums. The solver updated six runtime records with zero additions or removals. All other records, development dependencies, composer.json and lock metadata are identical. Composer validate and the fresh locked audit passed.
 The PR records fixed-head checks and review. OLD Test image acceptance and activation require separate authorization.
+
+## CHARGE-ORIPA-20261211 — charge-based Gacha draw rights
+
+R3 / Strict Change / Application Runtime Activation deferred. Issue none. The
+Platform change uses an isolated worktree based on `3f821cb38b13dafce3d39a27aa74aa42daba32ce`.
+The authorized stopping point is a Draft PR. The Storefront application, contract
+artifact issuance, operational database migration and runtime activation are deferred.
+
+Standard Gachas can grant draw rights from successful commercial purchases in
+the half-open interval starting at first publication. PostgreSQL numeric arithmetic
+preserves exact totals. Completed non-QA draws consume rights by executed count.
+The member lock, idempotency and original draw transaction also cover the new
+eligibility check and immutable pre-draw snapshots. A deadline, sellout, public
+deactivation or withdrawal of all available stock ends the period. Partial
+withdrawal and sales pause leave it open. Later refunds and qualifying late
+notifications affect balances within the original period.
+
+Guest contracts expose settings. Member responses carry private progress. The
+Admin report and CSV share the same balance query. Human approved reuse of the
+existing financial export worker for 10,001 or more rows. On isolated PostgreSQL,
+10,000 qualifying rows streamed directly and a 10,001-row job produced a private
+CSV with matching row count and SHA-256. Two independent database connections
+competing for one right produced one completed draw and one rights rejection.
+
+Migration 000122 is reserved for this change. It adds settings, closure,
+snapshots, the payment window index and a Gacha scope for existing export jobs.
+The Public/Admin contract candidates are alpha.55/alpha.50. Storefront Client
+and Testkit candidates are alpha.61. Operational applications and activations are
+zero. The PR records final-head verification. Rollback before activation is a
+source revert. Any later database correction is forward-only.

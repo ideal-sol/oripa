@@ -3362,12 +3362,12 @@ final class V2CatalogMasterMutationService
                     );
                 }
 
-                $this->closeActiveDrawState($gacha, 'superseded');
+                $closure = $this->closeActiveDrawState($gacha, 'superseded');
                 DB::table('catalog_gachas')->where('id', $gacha->id)->update([
                     'published_version_id' => null,
                     'active_draw_state_id' => null,
                     'management_status' => 'unpublished',
-                    'public_deactivated_at' => DB::raw('CURRENT_TIMESTAMP'),
+                    ...$closure,
                     'public_deactivated_by_admin_public_id' => $admin->public_id,
                     'public_deactivation_request_id' => $context->requestId,
                     'revision' => (int) $gacha->revision + 1,
@@ -4759,12 +4759,12 @@ final class V2CatalogMasterMutationService
         if (! $preflight['allowed']) {
             throw $this->gachaUnpublishException();
         }
-        $this->closeActiveDrawState($gacha, 'superseded');
+        $closure = $this->closeActiveDrawState($gacha, 'superseded');
         DB::table('catalog_gachas')->where('id', $gacha->id)->update([
             'management_status' => 'unpublished',
             'published_version_id' => null,
             'active_draw_state_id' => null,
-            'public_deactivated_at' => DB::raw('CURRENT_TIMESTAMP'),
+            ...$closure,
             'public_deactivated_by_admin_public_id' => $admin->public_id,
             'public_deactivation_request_id' => $context->requestId,
             'revision' => (int) $gacha->revision + 1,
@@ -4865,6 +4865,11 @@ final class V2CatalogMasterMutationService
         $immutableCounts = $this->storedAllowedDrawCounts(
             $version->allowed_draw_counts
         );
+        if (isset($version->purchase_right_unit_amount) && V2GachaPurchaseRight::isClosed($gacha, $version, $this->databaseNow())
+            && (($payload['publish_end_at'] === null) !== ($gacha->current_publish_end_at === null)
+                || ($payload['publish_end_at'] !== null && ! CarbonImmutable::parse($payload['publish_end_at'])->equalTo($gacha->current_publish_end_at)))) {
+            throw new V2CatalogException('CATALOG_GACHA_POST_PUBLISH_FIELD_IMMUTABLE', 409, 'The purchase right period has ended.');
+        }
         if (
             $payload['price_points'] !== (int) $version->price_points
             || $payload['total_count'] !== (int) $version->total_count
@@ -4961,20 +4966,28 @@ final class V2CatalogMasterMutationService
         ]);
     }
 
-    private function closeActiveDrawState(object $gacha, string $reason): void
+    private function closeActiveDrawState(object $gacha, string $reason): array
     {
+        $closedAt = DB::raw('CURRENT_TIMESTAMP');
+        $fields = [];
         if ($gacha->active_draw_state_id === null) {
-            return;
+            return ['public_deactivated_at' => $closedAt];
+        }
+        if ($gacha->purchase_right_closed_at === null && DB::table('catalog_gacha_versions')->where('id', $gacha->published_version_id)->whereNotNull('purchase_right_unit_amount')->exists()) {
+            $now = $this->databaseNow()->startOfSecond();
+            $fields['purchase_right_closed_at'] = (V2GachaPurchaseRight::end(null, $gacha->current_publish_end_at, $now) ?? $now)->format('Y-m-d H:i:s.uP');
+            $closedAt = $now->format('Y-m-d H:i:s.uP');
         }
         DB::table('gacha_draw_states')
             ->where('id', $gacha->active_draw_state_id)
             ->whereIn('status', ['selling', 'paused'])
             ->update([
                 'status' => 'closed',
-                'closed_at' => DB::raw('CURRENT_TIMESTAMP'),
+                'closed_at' => $closedAt,
                 'close_reason' => $reason,
                 'updated_at' => DB::raw('CURRENT_TIMESTAMP'),
             ]);
+        return ['public_deactivated_at' => $closedAt, ...$fields];
     }
 
     /** @return array<string, mixed> */
@@ -5764,6 +5777,10 @@ final class V2CatalogMasterMutationService
             );
         }
         $withdrawn = $total - $awarded - $available;
+        if (isset($version->purchase_right_unit_amount) && ($total > (int) $inventory->total_quantity || $available > (int) $inventory->available_quantity)
+            && V2GachaPurchaseRight::isClosed($gacha, $version, $this->databaseNow())) {
+            throw new V2CatalogException('CATALOG_GACHA_POST_PUBLISH_FIELD_IMMUTABLE', 409, 'The purchase right period has ended.');
+        }
         if (
             $total === (int) $inventory->total_quantity
             && $available === (int) $inventory->available_quantity
@@ -5780,6 +5797,9 @@ final class V2CatalogMasterMutationService
             'updated_at' => V2DatabaseTimestamp::format($now),
         ]);
         $adjustmentPublicId = (string) Str::uuid7();
+        if (isset($version->purchase_right_unit_amount) && $auditBatch === null && $available < (int) $inventory->available_quantity) {
+            V2GachaPurchaseRight::closeIfWithdrawn($gacha, $version, $this->databaseNow());
+        }
         DB::table('prize_inventory_adjustments')->insert([
             'public_id' => $adjustmentPublicId,
             'prize_inventory_id' => $inventory->id,
@@ -7566,6 +7586,7 @@ final class V2CatalogMasterMutationService
         }
         if (
             (string) ($gacha->management_status ?? 'draft') === 'unpublished'
+            || (isset($version->purchase_right_unit_amount) && V2GachaPurchaseRight::isClosed($gacha, $version, $this->databaseNow()))
             || (
                 $gacha->first_published_at !== null
                 && ! $this->isRestoredDraftPublication($gacha)
@@ -8112,7 +8133,8 @@ final class V2CatalogMasterMutationService
             if (
                 $version !== null
                 && (
-                    CarbonImmutable::parse((string) $effectiveStart)
+                    V2GachaPurchaseRight::isClosed($gacha, $version, $databaseNow)
+                    || CarbonImmutable::parse((string) $effectiveStart)
                         ->greaterThan($databaseNow)
                     || (
                         $effectiveEnd !== null

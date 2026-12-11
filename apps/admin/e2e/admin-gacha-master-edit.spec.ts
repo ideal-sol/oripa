@@ -16,6 +16,41 @@ const assignmentId = "01910191-0191-7191-8191-019101910190";
 const csrf = "a".repeat(64);
 
 for (const width of [1440, 390]) {
+  test(`charge rights ${width}px settings and asynchronous CSV`, async ({ page }, testInfo) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.route("**/auth/permissions", (route) => json(route, { permissions: ["catalog.read", "catalog.manage", "reporting.financial.read", "reporting.financial.export"], request_id: uuid("9"), role: "owner" }));
+    let published = false;
+    let saved: Record<string, unknown> = {};
+    await page.route(`**/admin/api/v2/catalog/gachas/${gachaCode}`, (route) => {
+      if (route.request().method() === "PUT") saved = route.request().postDataJSON();
+      return json(route, { data: { ...gacha(), first_published_at: published ? "2026-08-20T00:00:00Z" : null,
+        current_version: { ...gacha().current_version, ...saved } } });
+    });
+    await page.goto(`/gachas/${gachaCode}/edit`);
+    await page.getByLabel("購入額ごとの引ける回数（1回あたりの円）").fill("5000");
+    await page.getByLabel("1人あたりの権利上限（回）").fill("3");
+    await expect(page.getByLabel("対象条件の要約")).toContainText("5,000円ごとに1回（上限3回）");
+    await page.getByRole("button", { name: "編集内容を保存" }).click();
+    await expect(page).toHaveURL(`/catalog/gachas/${gachaCode}`);
+    expect(saved).toMatchObject({ purchase_right_unit_amount: 5000, purchase_right_max_count: 3 });
+    published = true;
+    await page.route("**/purchase-rights?*", (route) => json(route, { data: [{ user_id: uuid("1"),
+      counted_amount: "10000", earned_count: "2", used_count: "1", remaining_count: "1" }], has_more: false }));
+    await page.route("**/reports/exports/stream", (route) => route.fulfill({ status: 422, contentType: "application/problem+json",
+      body: JSON.stringify({ code: "EXPORT_ASYNC_REQUIRED", status: 422, request_id: uuid("9"), retryable: false }) }));
+    await page.route("**/reports/export-jobs", (route) => {
+      expect(route.request().postDataJSON()).toMatchObject({ gacha_id: gachaUuid, remaining_only: true });
+      return json(route, { export_job_id: uuid("2"), status: "queued" });
+    });
+    await page.reload();
+    const panel = page.getByRole("region", { name: "権利の状況" });
+    await expect(panel.getByText("10000")).toBeVisible();
+    await panel.getByLabel("残り1回以上の会員のみ").check();
+    await panel.getByRole("button", { name: "CSV出力" }).click();
+    await expect(panel.getByRole("button", { name: "状態確認・ダウンロード" })).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath(`charge-rights-${width}.png`), fullPage: true });
+  });
+
   test(`G1 ${width}px purchase conditions save, summarize and lock after publication`, async ({ page }, testInfo) => {
     await page.setViewportSize({ width, height: 900 });
     let saved: Record<string, unknown> | undefined;

@@ -98,6 +98,8 @@ final class V2ExportWorker
                 'month' => $job->period_month,
                 'date' => $job->period_date?->format('Y-m-d'),
                 'qa_filter' => $job->qa_filter,
+                'gacha_id' => $job->gacha_public_id,
+                'remaining_only' => $job->remaining_only,
             ]);
             $rowCount = $this->csv->write(
                 $temporary,

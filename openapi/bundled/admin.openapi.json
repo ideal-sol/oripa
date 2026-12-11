@@ -2,7 +2,7 @@
   "openapi": "3.1.1",
   "info": {
     "title": "Oripa Admin API",
-    "version": "2.0.0-alpha.49",
+    "version": "2.0.0-alpha.50",
     "license": {
       "name": "UNLICENSED",
       "identifier": "LicenseRef-Proprietary"
@@ -6855,6 +6855,58 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/AdminCatalogGachaMutationResult"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
+    },
+    "/catalog/gachas/{gacha_id}/purchase-rights": {
+      "get": {
+        "operationId": "listAdminGachaPurchaseRights",
+        "summary": "会員別のチャージオリパ権利を残り回数降順で参照する",
+        "x-idempotency": "safe",
+        "x-rate-limit": "admin-read",
+        "x-cache-policy": "private-no-store",
+        "x-stability": "alpha",
+        "security": [
+          {
+            "adminSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/GachaId"
+          },
+          {
+            "name": "remaining_only",
+            "in": "query",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "会員別の権利一覧。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminGachaPurchaseRights"
                 }
               }
             }
@@ -14933,7 +14985,7 @@
         },
         "responses": {
           "200": {
-            "description": "UTF-8 BOM付きCSV Stream。",
+            "description": "10,000行以下のUTF-8 BOM付きCSV。10,001行以上はEXPORT_ASYNC_REQUIREDが返るため、同じ条件で出力ジョブを作成する。",
             "content": {
               "text/csv": {
                 "schema": {
@@ -18328,9 +18380,120 @@
           }
         }
       },
+      "AdminGachaPurchaseRights": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "data",
+          "has_more"
+        ],
+        "properties": {
+          "has_more": {
+            "type": "boolean"
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "user_id",
+                "counted_amount",
+                "earned_count",
+                "used_count",
+                "remaining_count"
+              ],
+              "properties": {
+                "user_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "counted_amount": {
+                  "type": "string",
+                  "pattern": "^[0-9]+$"
+                },
+                "earned_count": {
+                  "type": "string",
+                  "pattern": "^[0-9]+$"
+                },
+                "used_count": {
+                  "type": "string",
+                  "pattern": "^[0-9]+$"
+                },
+                "remaining_count": {
+                  "type": "string",
+                  "pattern": "^[0-9]+$"
+                }
+              }
+            }
+          }
+        }
+      },
       "AdminGachaPurchaseConditions": {
         "type": "object",
         "allOf": [
+          {
+            "if": {
+              "required": [
+                "purchase_right_unit_amount"
+              ],
+              "properties": {
+                "purchase_right_unit_amount": {
+                  "type": "integer"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "gacha_type": {
+                  "const": "standard"
+                },
+                "purchase_amount_mode": {
+                  "const": "none"
+                },
+                "allowed_draw_counts": {
+                  "contains": {
+                    "const": 1
+                  }
+                }
+              },
+              "not": {
+                "required": [
+                  "purchase_count_mode",
+                  "purchase_count_value"
+                ],
+                "anyOf": [
+                  {
+                    "properties": {
+                      "purchase_count_mode": {
+                        "const": "eq"
+                      },
+                      "purchase_count_value": {
+                        "const": 0
+                      }
+                    }
+                  },
+                  {
+                    "properties": {
+                      "purchase_count_mode": {
+                        "const": "lt"
+                      },
+                      "purchase_count_value": {
+                        "const": 1
+                      }
+                    }
+                  }
+                ]
+              }
+            },
+            "else": {
+              "properties": {
+                "purchase_right_max_count": {
+                  "type": "null"
+                }
+              }
+            }
+          },
           {
             "if": {
               "properties": {
@@ -18599,6 +18762,22 @@
             "minimum": 0,
             "maximum": 9007199254740991,
             "default": null
+          },
+          "purchase_right_unit_amount": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "purchase_right_max_count": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "maximum": 1000000
           },
           "use_default_rank_video": {
             "type": "boolean",
@@ -25169,6 +25348,22 @@
             "maximum": 9007199254740991,
             "default": null
           },
+          "purchase_right_unit_amount": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "purchase_right_max_count": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "maximum": 1000000
+          },
           "id": {
             "$ref": "#/components/schemas/OpaqueId"
           },
@@ -25349,6 +25544,22 @@
             "minimum": 0,
             "maximum": 9007199254740991,
             "default": null
+          },
+          "purchase_right_unit_amount": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "purchase_right_max_count": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "maximum": 1000000
           },
           "id": {
             "$ref": "#/components/schemas/OpaqueId"
@@ -25747,6 +25958,22 @@
             "maximum": 9007199254740991,
             "default": null
           },
+          "purchase_right_unit_amount": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "purchase_right_max_count": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "maximum": 1000000
+          },
           "title": {
             "type": "string",
             "minLength": 1,
@@ -25896,6 +26123,22 @@
             "minimum": 0,
             "maximum": 9007199254740991,
             "default": null
+          },
+          "purchase_right_unit_amount": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "purchase_right_max_count": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "maximum": 1000000
           },
           "expected_revision": {
             "type": "integer",
@@ -26571,6 +26814,22 @@
             "maximum": 9007199254740991,
             "default": null
           },
+          "purchase_right_unit_amount": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "purchase_right_max_count": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "maximum": 1000000
+          },
           "id": {
             "$ref": "#/components/schemas/OpaqueId"
           },
@@ -26805,6 +27064,22 @@
             "minimum": 0,
             "maximum": 9007199254740991,
             "default": null
+          },
+          "purchase_right_unit_amount": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "purchase_right_max_count": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "maximum": 1000000
           },
           "id": {
             "$ref": "#/components/schemas/OpaqueId"
@@ -27041,6 +27316,22 @@
             "maximum": 9007199254740991,
             "default": null
           },
+          "purchase_right_unit_amount": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "purchase_right_max_count": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "maximum": 1000000
+          },
           "member_rank_mode": {
             "type": "string",
             "enum": [
@@ -27176,6 +27467,22 @@
             "minimum": 0,
             "maximum": 9007199254740991,
             "default": null
+          },
+          "purchase_right_unit_amount": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "purchase_right_max_count": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "maximum": 1000000
           },
           "member_rank_mode": {
             "type": "string",
@@ -36381,6 +36688,38 @@
         "default": "all"
       },
       "ExportFilter": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/PeriodExportFilter"
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "report_type",
+              "period_type",
+              "gacha_id"
+            ],
+            "properties": {
+              "report_type": {
+                "const": "gacha_purchase_rights"
+              },
+              "period_type": {
+                "const": "gacha"
+              },
+              "gacha_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "remaining_only": {
+                "type": "boolean",
+                "default": false
+              }
+            }
+          }
+        ]
+      },
+      "PeriodExportFilter": {
         "type": "object",
         "additionalProperties": false,
         "required": [
@@ -36456,7 +36795,8 @@
               "adjustments",
               "point_ledger",
               "draw_results",
-              "point_snapshots"
+              "point_snapshots",
+              "gacha_purchase_rights"
             ]
           },
           "status": {
@@ -36473,8 +36813,16 @@
             "type": "string",
             "enum": [
               "month",
-              "date"
+              "date",
+              "gacha"
             ]
+          },
+          "gacha_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "remaining_only": {
+            "type": "boolean"
           },
           "month": {
             "type": [

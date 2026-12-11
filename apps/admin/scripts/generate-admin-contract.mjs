@@ -331,6 +331,11 @@ const operations = {
     "get",
     "/catalog/gachas/{gacha_id}/history",
   ],
+  listAdminGachaPurchaseRights: ["get", "/catalog/gachas/{gacha_id}/purchase-rights"],
+  streamAdminReportingCsv: ["post", "/reports/exports/stream"],
+  createAdminReportingExportJob: ["post", "/reports/export-jobs"],
+  getAdminReportingExportJob: ["get", "/reports/export-jobs/{export_job_id}"],
+  createAdminReportingExportDownload: ["post", "/reports/export-jobs/{export_job_id}/download"],
   getAdminGachaUsageHistory: [
     "get",
     "/catalog/gachas/{gacha_id}/history/{draw_request_id}",
@@ -740,6 +745,7 @@ const requiredSchemas = [
   "AdminCatalogGachaMutationResult",
   "AdminCatalogGachaCollection",
   "AdminGachaUsageHistoryCollection",
+  "AdminGachaPurchaseRights",
   "AdminGachaUsageHistoryDetailResponse",
   "AdminCatalogGachaVersion",
   "AdminCatalogGachaVersionCreate",
@@ -2703,6 +2709,8 @@ export interface AdminGachaComposition {
   purchase_count_value?: number | null;
   purchase_amount_mode?: "none" | "eq" | "gte" | "lt";
   purchase_amount_value?: number | null;
+  purchase_right_unit_amount?: number | null;
+  purchase_right_max_count?: number | null;
   first_time_eligible_days: number;
   allowed_draw_counts: AdminGachaAllowedDrawCount[];
   ranks: AdminCompositionRank[];
@@ -2743,6 +2751,8 @@ export interface AdminCatalogGachaCoreVersion {
   purchase_count_value?: number | null;
   purchase_amount_mode?: "none" | "eq" | "gte" | "lt";
   purchase_amount_value?: number | null;
+  purchase_right_unit_amount?: number | null;
+  purchase_right_max_count?: number | null;
   first_time_eligible_days?: number;
   allowed_draw_counts?: AdminGachaAllowedDrawCount[];
   presentation_asset: AdminCatalogAssetReference | null;
@@ -2804,6 +2814,16 @@ export interface AdminGachaUsageHistoryItem {
   executed_count: 1 | 5 | 10 | 100 | 1000;
   status_summary: AdminGachaUsageHistoryStatusCount[];
   used_at: string;
+}
+
+export interface AdminGachaPurchaseRights {
+  data: Array<{ user_id: string; counted_amount: string; earned_count: string; used_count: string; remaining_count: string }>;
+  has_more: boolean;
+}
+
+export interface AdminReportingExportJobStatus {
+  export_job_id: string;
+  status: "queued" | "processing" | "completed" | "failed" | "expired";
 }
 
 export interface AdminGachaUsageHistoryCollection {
@@ -2876,6 +2896,8 @@ export interface AdminCatalogGachaCoreCreate {
   purchase_count_value?: number | null;
   purchase_amount_mode?: "none" | "eq" | "gte" | "lt";
   purchase_amount_value?: number | null;
+  purchase_right_unit_amount?: number | null;
+  purchase_right_max_count?: number | null;
   first_time_eligible_days?: number;
   allowed_draw_counts?: AdminGachaAllowedDrawCount[];
   presentation_asset_id: string;
@@ -2901,6 +2923,8 @@ export interface AdminCatalogGachaUpdate {
   purchase_count_value?: number | null;
   purchase_amount_mode?: "none" | "eq" | "gte" | "lt";
   purchase_amount_value?: number | null;
+  purchase_right_unit_amount?: number | null;
+  purchase_right_max_count?: number | null;
   first_time_eligible_days?: number;
   allowed_draw_counts?: AdminGachaAllowedDrawCount[];
   management_status?: "draft" | "scheduled" | "published" | "sales_paused" | "unpublished";
@@ -2952,6 +2976,8 @@ export interface AdminCatalogGachaVersion {
   purchase_count_value?: number | null;
   purchase_amount_mode?: "none" | "eq" | "gte" | "lt";
   purchase_amount_value?: number | null;
+  purchase_right_unit_amount?: number | null;
+  purchase_right_max_count?: number | null;
   first_time_eligible_days?: number;
   allowed_draw_counts?: AdminGachaAllowedDrawCount[];
   presentation_asset: AdminCatalogAssetReference | null;
@@ -2988,6 +3014,8 @@ export interface AdminCatalogGachaVersionCreate {
   purchase_count_value?: number | null;
   purchase_amount_mode?: "none" | "eq" | "gte" | "lt";
   purchase_amount_value?: number | null;
+  purchase_right_unit_amount?: number | null;
+  purchase_right_max_count?: number | null;
   title: string;
   description: string | null;
   notices: string | null;

@@ -330,6 +330,9 @@ final class V2DrawService
                 ]);
                 $remainingAfter = $remainingCount - $executedCount;
                 if (! $login && $remainingAfter === 0) {
+                    if ($context['version']->purchase_right_unit_amount !== null) {
+                        \App\Domain\Catalog\Services\V2GachaPurchaseRight::close($gacha, $occurredAt);
+                    }
                     $state->forceFill([
                         'status' => 'sold_out',
                         'sold_out_at' => $occurredAt,

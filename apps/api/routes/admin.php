@@ -341,6 +341,8 @@ Route::prefix('v2')
         Route::post('/catalog/gachas/{gachaId}/ranks/{rankId}/video/unset', [V2AdminCatalogController::class, 'unsetGachaRankVideo'])
             ->where('gachaId', $v2GachaIdentifierPattern)->whereUuid('rankId')
             ->name('v2.admin.catalog.gacha-ranks.video.unset');
+        Route::get('/catalog/gachas/{gachaId}/purchase-rights', [V2AdminReportingController::class, 'purchaseRights'])
+            ->where('gachaId', $v2GachaIdentifierPattern)->name('v2.admin.catalog.gachas.purchase-rights');
         Route::get('/catalog/gachas/{gachaId}/history', [V2AdminCatalogController::class, 'gachaUsageHistory'])
             ->where('gachaId', $v2GachaIdentifierPattern)->name('v2.admin.catalog.gachas.history.index');
         Route::get('/catalog/gachas/{gachaId}/history/{drawRequestId}', [V2AdminCatalogController::class, 'gachaUsageHistoryDetail'])

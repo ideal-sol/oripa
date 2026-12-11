@@ -87,6 +87,8 @@ import {
   type AdminGachaImmediatePublish,
   type AdminGachaImmediatePublishRequest,
   type AdminGachaUsageHistoryCollection,
+  type AdminGachaPurchaseRights,
+  type AdminReportingExportJobStatus,
   type AdminGachaUsageHistoryDetailResponse,
   type AdminGachaThumbnailUpload,
   type AdminGachaRankCollection,
@@ -1843,6 +1845,34 @@ export class AdminApiClient {
     return this.catalogDetail("gachas", id, signal);
   }
 
+  listGachaPurchaseRights(id: string, page: number, remainingOnly: boolean, signal?: AbortSignal): Promise<AdminGachaPurchaseRights> {
+    return this.request("GET", `/catalog/gachas/${encodeURIComponent(id)}/purchase-rights?page=${page}&remaining_only=${remainingOnly}`, { signal });
+  }
+
+  exportGachaPurchaseRights(id: string, remainingOnly: boolean): Promise<Blob> {
+    return this.request("POST", "/reports/exports/stream", { responseFormat: "csv",
+      body: { report_type: "gacha_purchase_rights", period_type: "gacha", gacha_id: id, remaining_only: remainingOnly } });
+  }
+
+  queueGachaPurchaseRights(id: string, remainingOnly: boolean, key: string): Promise<AdminReportingExportJobStatus> {
+    return this.request("POST", "/reports/export-jobs", { idempotencyKey: key,
+      body: { report_type: "gacha_purchase_rights", period_type: "gacha", gacha_id: id, remaining_only: remainingOnly } });
+  }
+
+  reportingExportJob(id: string): Promise<AdminReportingExportJobStatus> {
+    return this.request("GET", `/reports/export-jobs/${encodeURIComponent(id)}`);
+  }
+
+  async reportingExportDownload(id: string): Promise<string> {
+    const jobPath = `/reports/export-jobs/${encodeURIComponent(id)}` as const;
+    const result = await this.request<{ download_url: string }>("POST", `${jobPath}/download`);
+    const url = new URL(result.download_url, window.location.origin);
+    if (url.origin !== window.location.origin || url.pathname !== `${ADMIN_API_BASE_PATH}${jobPath}/file`) {
+      throw new Error("Invalid export download URL");
+    }
+    return url.href;
+  }
+
   listGachaUsageHistory(
     gachaId: string,
     cursor?: string | null,
@@ -3430,6 +3460,9 @@ export class AdminApiClient {
       | `/qa/${string}`
       | `/qa-draw-executions${string}`
       | `/reports/dashboard/${string}`
+      | "/reports/export-jobs"
+      | "/reports/exports/stream"
+      | `/reports/export-jobs/${string}`
       | "/settings/shipping-minimum-points"
       | "/settings/referral-points"
       | `/settings/member-ranks${string}`
@@ -3472,6 +3505,8 @@ export class AdminApiClient {
         !path.startsWith("/qa/") &&
         !path.startsWith("/qa-draw-executions") &&
         !path.startsWith("/reports/dashboard/") &&
+        path !== "/reports/export-jobs" && !path.startsWith("/reports/export-jobs/") &&
+        path !== "/reports/exports/stream" &&
         path !== "/settings/shipping-minimum-points" &&
         path !== "/settings/referral-points" &&
         path !== "/settings/member-ranks" &&

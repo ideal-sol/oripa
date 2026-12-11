@@ -1005,6 +1005,7 @@ const catalogFixture = {
   drawn_count: 5,
 };
 const presentationFixture = PUBLIC_GACHA_PRESENTATION_FIXTURE.data;
+const chargeSettings = { unit_amount: 5000, max_count: 3, counting_started_at: "2026-07-29T00:00:00Z", closed: false } as const;
 
 export const PUBLIC_GACHA_CATALOG_DISPLAY_FIXTURES = Object.freeze({
   on_sale: {
@@ -1076,6 +1077,23 @@ export const PUBLIC_GACHA_CATALOG_DISPLAY_FIXTURES = Object.freeze({
   authenticated_eligible: {
     ...catalogFixture,
     presentation: presentationFixture,
+  },
+  charge_anonymous: {
+    ...catalogFixture,
+    presentation: {
+      ...presentationFixture, user_state: "unauthenticated", eligible: false, ineligible_reason: "authentication_required",
+      purchase_right: chargeSettings, allowed_draw_counts: [],
+      daily_limit: { ...presentationFixture.daily_limit, used: null, remaining: null },
+      cta: { state: "enabled", action: "login", reason: "authentication_required" },
+    },
+  },
+  charge_insufficient: {
+    ...catalogFixture,
+    presentation: {
+      ...presentationFixture, eligible: false, ineligible_reason: "purchase_right_insufficient", allowed_draw_counts: [],
+      purchase_right: { ...chargeSettings, counted_amount: "2000", earned_count: "0", used_count: "0", remaining_count: "0", amount_to_next: "3000" },
+      cta: { state: "disabled", action: "draw", reason: "purchase_right_insufficient" },
+    },
   },
   authenticated_ineligible: {
     ...catalogFixture,
@@ -1309,6 +1327,14 @@ export const PUBLIC_DRAW_PROBLEM_FIXTURES = Object.freeze([
     status: 403,
     code: "GACHA_PURCHASE_COUNT_NOT_ELIGIBLE",
     request_id: "request-fixture-draw-problem-purchase-count",
+    retryable: false,
+  },
+  {
+    type: "https://oripa.example/problems/gacha_purchase_right_insufficient",
+    title: "Insufficient purchase rights for the requested Draw count.",
+    status: 409,
+    code: "GACHA_PURCHASE_RIGHT_INSUFFICIENT",
+    request_id: "request-fixture-draw-problem-purchase-right",
     retryable: false,
   },
   {
