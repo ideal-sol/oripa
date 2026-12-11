@@ -32,7 +32,11 @@ def release_path(plan, spec):
 
 
 def ref(path):
-    return "sha256:" + hashlib.sha256(path.read_bytes()).hexdigest()
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for block in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(block)
+    return "sha256:" + digest.hexdigest()
 
 
 @timing.measure("storefront-compiled-hash")
@@ -115,10 +119,42 @@ def unit_fields(name):
             "/usr/bin/systemctl",
             "show",
             name,
-            "--property=Id,User,ActiveState,WorkingDirectory,FragmentPath,DropInPaths",
+            "--property=Id,User,ActiveState,WorkingDirectory,FragmentPath,DropInPaths,MainPID",
         ]
     )
     return dict(line.split("=", 1) for line in out.decode().splitlines())
+
+
+def enrolled_node(binding):
+    version = binding["node_version"]
+    node = Path(binding["node"])
+    require(re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", version)
+            and node == Path("/opt/oripa-old-test/node") / version / "bin/node"
+            and str(node) == binding["node"], "storefront_node_path_changed")
+    for parent in node.parents:
+        simple.trusted(parent, directory=True)
+    simple.trusted(node)
+    require(ref(node) == binding["node_digest"]
+            and host.run([str(node), "--version"]).decode().strip() == version,
+            "review_storefront_node_update")
+    return node
+
+
+def release_node(spec, identity, manifest):
+    binding = spec.get("retained_nodes", {}).get(identity, spec)
+    node = enrolled_node(binding)
+    require(manifest.get("node") == str(node) and manifest.get("node_version") == binding["node_version"]
+            and "sha256:" + str(manifest.get("node_sha256")) == binding["node_digest"],
+            "storefront_manifest_node_changed")
+    return node
+
+
+def unit_template(raw, release, node):
+    executable = str(node).encode()
+    require(raw.splitlines().count(b'ExecStart="' + executable + b'" "' + str(release).encode()
+            + b'/node_modules/next/dist/bin/next" "start" "--hostname" "127.0.0.1" "--port" "3241"') == 1,
+            "storefront_unit_command_changed")
+    return raw.replace(str(release).encode(), b"BOUND_RELEASE").replace(executable, b"BOUND_NODE")
 
 
 def live(spec):
@@ -153,14 +189,18 @@ def live(spec):
         "storefront_runtime_binding_changed",
     )
     raw = host.checked_file(Path(unit["FragmentPath"]))
-    normalized = raw.replace(str(release).encode(), b"BOUND_RELEASE")
+    manifest = release / "artifact-manifest.json"
+    info = json.loads(host.checked_file(manifest))
+    identity = ref(manifest)
+    node = release_node(spec, identity, info)
+    require(unit["Id"] == name and re.fullmatch(r"[1-9][0-9]*", unit["MainPID"])
+            and (Path("/proc") / unit["MainPID"] / "exe").samefile(node), "storefront_mainpid_node_changed")
+    normalized = unit_template(raw, release, node)
     require(
         hashlib.sha256(normalized).hexdigest() == spec["unit_template"],
         "storefront_service_definition_changed",
     )
-    manifest = release / "artifact-manifest.json"
-    info = json.loads(host.checked_file(manifest))
-    simple.storefront_layout(str(release), ref(manifest), info["build_id"])
+    simple.storefront_layout(str(release), identity, info["build_id"])
     return name, release, raw
 
 
@@ -176,6 +216,8 @@ def recipe(plan, settings):
         [
             plan["sources"][SITE]["sha"],
             plan["contract"],
+            spec["node"],
+            spec["node_version"],
             spec["node_digest"],
             spec["pnpm_version"],
             spec["public_environment"],
@@ -216,11 +258,19 @@ def verified_release(plan, release, stored):
     )
     simple.storefront_layout(str(release), stored["identity"], manifest["build_id"])
     if "compiled_sha256" in manifest:
-        require(
-            manifest.get("contract") == plan["contract"]
-            and manifest.get("recipe") == plan["recipes"]["storefront"] == recipe(plan, host.config(plan)),
-            "storefront_recipe_changed",
-        )
+        settings = host.config(plan)
+        spec = settings["storefront"]
+        expected_recipe = plan["recipes"]["storefront"]
+        require(manifest.get("contract") == plan["contract"], "storefront_contract_changed")
+        if "recipe" in manifest:
+            require(manifest["recipe"] == expected_recipe == recipe(plan, settings), "storefront_recipe_changed")
+        else:
+            canonical = spec["canonical_release"]
+            require(stored["identity"] == canonical["identity"] and expected_recipe == canonical["recipe"]
+                    and manifest["build_authority"]["sha256"] == canonical["authority_sha256"]
+                    and ref(release / "FILE_SHA256SUMS")[7:] == manifest["file_manifest_sha256"],
+                    "storefront_canonical_provenance_changed")
+        release_node(spec, stored["identity"], manifest)
         require(built_files(release) == manifest["compiled_sha256"], "storefront_compiled_files_changed")
     else:
         require(
@@ -255,12 +305,7 @@ def stage(plan, target, data, guard):
     source = plan["sources"][SITE]["sha"]
     require(recipe(plan, host.config(plan)) == plan["recipes"]["storefront"], "storefront_recipe_changed")
     repo = Path(spec["repository"])
-    node = Path(spec["node"])
-    require(
-        ref(node) == spec["node_digest"]
-        and host.run([str(node), "--version"]).decode().strip() == spec["node_version"],
-        "review_storefront_node_update",
-    )
+    node = enrolled_node(spec)
     root = Path(spec["build_root"])
     work = root / plan["session"]
     progress = folder / "storefront-build-progress.json"
@@ -306,7 +351,7 @@ def stage(plan, target, data, guard):
     require(stages["source"] == source, "storefront_stage_source_mismatch")
     require(not any(p.name != ".env.example" for p in data_dir.glob(".env*")), "unexpected_storefront_env_file")
 
-    def sandbox(operation, cmd, seconds=600):
+    def sandbox(operation, cmd, seconds=600, directory=data_dir):
         guard()
         args = [
             "/usr/bin/systemd-run",
@@ -314,8 +359,9 @@ def stage(plan, target, data, guard):
             "--wait",
             "--pipe",
             "--collect",
+            "--service-type=exec",
             "--uid=" + user.pw_name,
-            "--working-directory=" + str(data_dir),
+            "--working-directory=" + str(directory),
             "--property=PrivateNetwork=yes",
             "--property=ProtectHome=yes",
             "--property=PrivateTmp=yes",
@@ -340,8 +386,10 @@ def stage(plan, target, data, guard):
             return host.run(args + cmd, timeout=seconds + 30)
 
     sandbox("storefront-contract", [str(node), "scripts/verify-vendored-artifacts.mjs"])
+    pnpm = [str(node), spec["pnpm"]]
+    pnpm_version = sandbox("storefront-pnpm-version", pnpm + ["--version"]).decode().strip()
     require(
-        sandbox("storefront-pnpm-version", [spec["pnpm"], "--version"]).decode().strip() == spec["pnpm_version"],
+        pnpm_version == spec["pnpm_version"],
         "storefront_pnpm_changed",
     )
     # pnpm writes index metadata even offline. Give it an independent copy-on-write
@@ -360,8 +408,7 @@ def stage(plan, target, data, guard):
         )
         sandbox(
             "storefront-install",
-            [
-                spec["pnpm"],
+            pnpm + [
                 "install",
                 "--frozen-lockfile",
                 "--offline",
@@ -372,11 +419,15 @@ def stage(plan, target, data, guard):
         )
         stages["dependencies"] = True
         simple.persist(progress, stages)
+    verifier = [str(node), "scripts/verify-old-test-node.mjs", str(node)]
+    before = json.loads(sandbox("storefront-node-pre", verifier))
+    require(before["node_version"] == spec["node_version"] and before["native_modules"] == "PASS"
+            and before["manifest_verified"] is False, "storefront_node_verification_failed")
     if not stages.get("built"):
         require(not stages.get("building"), "storefront_build_status_unknown_inspect_output")
         stages["building"] = True
         simple.persist(progress, stages)
-        sandbox("storefront-build", [spec["pnpm"], "build"], seconds=1800)
+        sandbox("storefront-build", pnpm + ["build"], seconds=1800)
         stages["built"] = True
         simple.persist(progress, stages)
     sandbox("storefront-gtm", [str(node), "scripts/verify-gtm-build.mjs", "observe", ".", "disabled"])
@@ -398,6 +449,13 @@ def stage(plan, target, data, guard):
             build_id=build_id,
             contract=plan["contract"],
             target="old-test",
+            node=str(node),
+            node_sha256=spec["node_digest"][7:],
+            node_version=before["node_version"],
+            pnpm_version=pnpm_version,
+            next_version=before["versions"]["next"],
+            client_version=before["versions"]["client"],
+            testkit_version=before["versions"]["testkit"],
             gtm_enabled=False,
             gtm_id=None,
             recipe=plan["recipes"]["storefront"],
@@ -409,6 +467,9 @@ def stage(plan, target, data, guard):
         os.chmod(m, 0o644)
         identity = ref(m)
         simple.storefront_layout(str(staging), identity, build_id)
+        os.chmod(staging, 0o755)
+        after = json.loads(sandbox("storefront-node-post", verifier + [str(m)], directory=staging))
+        require(after == {**before, "manifest_verified": True}, "storefront_sealed_toolchain_changed")
         item = dict(target="old-test", role="storefront", repository=SITE, source=source,
                     recipe=plan["recipes"]["storefront"], contract=plan["contract"],
                     identity=identity, verified_local_identity=identity, runtime="next start",
@@ -417,7 +478,6 @@ def stage(plan, target, data, guard):
         require(not release.exists(), "storefront_release_already_exists")
         stages["publication"] = item
         simple.persist(progress, stages)
-        os.chmod(staging, 0o755)
         os.rename(staging, release)
     finally:
         if staging.exists():
@@ -439,7 +499,7 @@ def clean_work(work, root, session):
     (work / "source.tar").unlink(missing_ok=True)
 
 
-def serving_plan(identity):
+def serving_plan(identity, spec):
     # The pinned route reader validates the release, actual unit, MainPID,
     # cgroup, proxy and listening socket using its accepted deployment plan.
     for path in simple.SESSIONS.glob("*/journal.json"):
@@ -451,7 +511,16 @@ def serving_plan(identity):
             require(journal["plan"] == simple.digest(previous)
                     and simple.asset(previous, "storefront", item) == identity, "serving_plan_changed")
             return previous
-    raise simple.Hold("serving_plan_unavailable")
+    # The route reader needs the admitted source and asset when the previous
+    # handover was canonical and has no ordinary deployment journal.
+    canonical = spec.get("canonical_release", {})
+    require(canonical.get("identity") == identity, "serving_plan_unavailable")
+    previous = dict(environment="old-test", targets=["storefront"], session=canonical["session"],
+                    sources={SITE: canonical["source"]}, contract=canonical["contract"],
+                    recipes={"storefront": canonical["recipe"]})
+    require(simple.asset(previous, "storefront", host.cached(previous, "storefront")) == identity,
+            "serving_plan_changed")
+    return previous
 
 
 def security_scope(plan, item, deadline):
@@ -505,7 +574,7 @@ def confirm_pre_handover(plan, folder, identity, guard):
             or word.startswith(b"oldtest-simple-stage-") for word in jobs)
             and not any(Path("/sys/fs/cgroup/system.slice").glob("oldtest-simple-stage-*.service")),
             "storefront_staging_busy")
-    route = host.pinned(settings["routes"])["route"](serving_plan(old_identity), "storefront", None, guard)
+    route = host.pinned(settings["routes"])["route"](serving_plan(old_identity, spec), "storefront", None, guard)
     require(simple.health("storefront", simple.http_health("storefront", route)), "serving_route_changed")
     guard()
     return "untouched"
@@ -600,8 +669,9 @@ def verify(plan, target, data, guard):
     require(target in plan["targets"] and target == "storefront", "storefront_not_selected")
     expected = security_scope(plan, item, go["expires"])
     require(data == expected, "storefront_outside_approved_scope")
-    require(ref(Path(spec["node"])) == spec["node_digest"], "storefront_node_changed")
-    staged_listener(plan, release, spec, guard)
+    manifest = json.loads(host.checked_file(release / "artifact-manifest.json"))
+    node = release_node(spec, item["identity"], manifest)
+    staged_listener(plan, release, dict(spec, node=str(node)), guard)
     now = time.time()
     receipt = dict(
         result="PASS",
@@ -642,8 +712,9 @@ def switch_binding(plan, target, identity, guard):
         "identity": fallback_identity,
         "definition": hashlib.sha256(raw).hexdigest(),
     }
+    previous_node = release_node(spec, fallback_identity, json.loads(host.checked_file(fallback_manifest)))
     if not fallback_record.exists():
-        staged_listener(plan, previous, spec, guard)
+        staged_listener(plan, previous, dict(spec, node=str(previous_node)), guard)
         simple.persist(fallback_record, fallback)
     require(
         json.loads(host.checked_file(fallback_record, True)) == fallback,
@@ -652,7 +723,11 @@ def switch_binding(plan, target, identity, guard):
     simple.trusted(definitions, directory=True)
     # A transient unit ceases to exist when stopped. Preserve the measured definition
     # as a lower-priority runtime unit before attempting the port handover.
-    for name, body in ((old, raw), (new, raw.replace(str(previous).encode(), str(release).encode()))):
+    new_node = release_node(spec, identity, manifest)
+    template = unit_template(raw, previous, previous_node)
+    definition = template.replace(b"BOUND_RELEASE", str(release).encode()).replace(b"BOUND_NODE", str(new_node).encode())
+    require(unit_template(definition, release, new_node) == template, "storefront_successor_definition_changed")
+    for name, body in ((old, raw), (new, definition)):
         require(UNIT.fullmatch(name), "storefront_unit_invalid")
         path = definitions / name
         guard()
