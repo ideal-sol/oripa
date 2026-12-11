@@ -20,6 +20,23 @@ v.sharp,v.vips,process.getuid(),process.arch]));"""
 HEALTH = """fetch('http://127.0.0.1:3000/api/health').then(async r=>{
 if(r.status!==200)process.exit(2);console.log(JSON.stringify(await r.json()))}).catch(()=>process.exit(3))"""
 
+ADMIN_BASES = {
+    "v22.23.5": b"node:22.23.5-alpine@sha256:1314fb30ec37592d5845e5a160d522c0e680972aa534549940b8d73bde88481a",
+    "v22.24.0": b"node:22.24.0-alpine3.24@sha256:c61d3350ca158f233d0089b94230c2225bbad04cf25d7c7b9f7dd1a113ff8a75",
+}
+
+
+def validate_recipe(raw, node):
+    require(node in ADMIN_BASES, "admin_recipe_baseline_changed")
+    base = b"FROM " + ADMIN_BASES[node] + b" AS "
+    instructions = re.sub(rb"\\\r?\n", b"", raw)
+    stages = re.findall(rb"^[ \t]*(from\b[^\r\n]*)", instructions, re.I | re.M)
+    require(
+        stages == [base + b"build", base + b"production"]
+        and re.search(rb"(?m)^USER node\s*$", raw),
+        "admin_recipe_baseline_changed",
+    )
+
 
 def validate_reports(scan, sbom, identity, sha):
     require(
@@ -175,17 +192,7 @@ def verify(plan, target, scope, guard):
         with recipe.open("xb") as stream:
             os.fchmod(stream.fileno(), 0o600)
             stream.write(base64.b64decode(content["content"]))
-    raw = host.checked_file(recipe, True)
-    require(
-        re.search(
-            rb"(?m)^FROM node:"
-            + re.escape(policy["node"][1:].encode())
-            + rb"-alpine@sha256:[a-f0-9]{64}(?:\s|$)",
-            raw,
-        )
-        and re.search(rb"(?m)^USER node\s*$", raw),
-        "admin_recipe_baseline_changed",
-    )
+    validate_recipe(host.checked_file(recipe, True), policy["node"])
     reports(plan, item, policy, guard)
     with timing.measure("isolated-probe", "admin"):
         measure_image(item, policy, guard)

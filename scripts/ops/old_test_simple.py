@@ -420,6 +420,9 @@ class Site:
             # Private Gate remeasures compose/ENV, egress and unit ownership
             # against this GO immediately before the fixed, selected operation.
             spec = self.call("switch-binding", target, data)
+            if "admin_node_candidate" in spec:
+                require(target == "admin" and self.plan["targets"] == ["admin"]
+                        and not self.plan["migration"]["files"], "admin_node_transition_outside_plan")
             return switch_service(target, data, self.session, self.binding, spec, self.guard)
         if operation == "security" and target == "api":
             material = self.private_operation("php-gate-inputs", target, data)
@@ -713,7 +716,7 @@ def switch_service(target, identity, session, binding, spec, guard, *, env_plan=
     private = sorted(set(networks) - set(egress))
     require(len(egress) == int(target == "api") and private == [effective["networks"][next(iter(nets))]["name"]],
             "unexpected_network")
-    switch = canonical.Deployment({}, SESSIONS / session / "switch")
+    switch = canonical.Deployment(spec.get("admin_node_candidate", {}), SESSIONS / session / "switch")
     switch.runtime[target] = current
     if env_plan is None:
         override = switch.path.with_suffix("." + target + ".json")

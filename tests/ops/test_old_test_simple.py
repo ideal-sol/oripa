@@ -926,12 +926,27 @@ class SimpleDeploymentTest(unittest.TestCase):
                 mock.patch.object(canonical, "inspect", return_value=old), \
                 mock.patch.object(canonical, "compose", return_value=(["docker", "compose"], {})), \
                 mock.patch.object(canonical, "run", return_value=config_bytes), \
-                mock.patch.object(canonical, "decoded", side_effect=[new_config, [{"Config": {"Env": []}}]]), \
+                mock.patch.object(canonical, "decoded", side_effect=[new_config, [{"Config": {"Env": []}}]]) as decoded, \
                 mock.patch.object(canonical.Deployment, "readiness", return_value=True), \
                 mock.patch("subprocess.run") as run:
             (Path(d) / "TEST-SESSION").mkdir()
             deploy.switch_service("admin", NEW, "TEST-SESSION", OLD, spec, lambda: None)
-        run.assert_called_once()
+            run.assert_called_once()
+            run.reset_mock()
+            old["Config"]["Env"] = ["NODE_VERSION=22.23.5"]
+            new_image = [{"Config": {"Env": ["NODE_VERSION=22.24.0"]}}]
+            decoded.side_effect = [new_config, new_image]
+            with self.assertRaisesRegex(canonical.Hold, "new_image_environment_changed"):
+                deploy.switch_service("admin", NEW, "TEST-SESSION", OLD, spec, lambda: None)
+            run.assert_not_called()
+            spec["admin_node_candidate"] = {
+                "services": ["admin"], "migrations": [], "previous": {"admin": {"image": OLD}},
+                "images": {"admin": {"image_id": NEW}},
+                "image_environment_changes": {"admin": {"NODE_VERSION": {"before": "22.23.5", "after": "22.24.0"}}},
+            }
+            decoded.side_effect = [new_config, new_image]
+            deploy.switch_service("admin", NEW, "TEST-SESSION", OLD, spec, lambda: None)
+            run.assert_called_once()
         argv = run.call_args.args[0]
         self.assertEqual(argv[-7:], ["up", "-d", "--no-build", "--no-deps", "--pull", "never", "admin"])
 

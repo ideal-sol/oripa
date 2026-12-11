@@ -430,6 +430,29 @@ NODE_VERSION transition and its old/new image identities. Use the established
 Admin-only procedure below, with the base digest from the reviewed Dockerfile.
 Preserve the previous image for rollback. Agency needs independent source approval.
 
+For ordinary `oldtest-deploy`, adopt the merged Admin measurement, host adapter,
+bindings and simple entry through the protected installation procedure above.
+Include the canonical ENV check from #775. Re-read the installed module and
+procedure hashes and record the new registry digest before preparing the plan.
+Under the shared lock, retain the previous Admin image, admission, configuration
+fingerprint and registration. Set `site.admin_gate.node` to `v22.24.0`, retain
+the enrolled Next version and add `site.admin_gate.node_22_24_transition` with
+`previous_image` (the serving Docker image ID) and `source` (the exact merged
+application SHA selected for the Admin artifact). Keep the old container
+configuration fingerprint throughout this transition.
+
+Prepare an Admin-only session without migrations. Cold acquisition obtains the
+successor ID from its source-bound AMD64 admission. Both Dockerfile stages must
+use the exact versioned Alpine tag and digest in the verifier. The existing
+scan, SBOM, isolated Node/Next/Sharp and health probes precede the switch.
+The canonical check compares all effective ENV keys across the image pair.
+Observe the successor and complete the session before re-enrolling its measured
+configuration as the ordinary baseline and retiring the transition registration.
+For separately authorized recovery, restore the transition registration and old
+configuration fingerprint, select `v22.23.5` and use the retained, verified
+old source and image in a new Admin-only plan with fresh evidence. Apply the
+Composer security release to API in its own session.
+
 ## Node 22.23.5: Admin-only preparation
 
 The protected OLD Test Workflow, Source Authority validator, archive verifier
