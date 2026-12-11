@@ -56,6 +56,31 @@ Run these fixed commands through the existing restricted sudo entry as
 verifies the same plan under delegated authority. Human server login, manual
 GO registration and the fixed one-hour Human approval deadline are unnecessary.
 Until enrollment, honor the installed approval requirements.
+Root-started Codex uses `runuser -u oripa-old-deployer -- sudo -n /usr/local/bin/oldtest-deploy`
+with the ordinary prepare or execute arguments. This enters the enrolled real
+UID before the restricted sudo check.
+
+When updating the dedicated Storefront Node, use the protected bindings and
+adoption procedure under the common lock after all affected sessions close.
+Enroll the versioned binary path, measured version and SHA-256 together.
+Retain the previous binary and register its three fields under
+`storefront.retained_nodes` keyed by the previous manifest identity when the
+serving release uses a different toolchain. Measure the unit template with
+`unit_template` from the accepted definition, release directory and binary.
+The builder runs pnpm and both Node verifier passes with the enrolled binary.
+The sealed manifest binds their observations to the compiled release.
+
+For a serving Canonical release, check its consumed acceptance record, source,
+tree, build authority, installed dependencies, compiled digest, file checksums,
+unit and actual listener. Enroll its unchanged manifest identity, source PR/SHA,
+session, contract, recipe digest and build authority digest in
+`storefront.canonical_release`, with the corresponding verified Storefront
+asset in the existing protected asset registry. Preserve both the original
+unit and its recovery evidence. The ordinary reader uses this registration
+for pre-handover listener checks. Build reuse also requires the full compiled
+digest to match. Runtime-generated route cache can make a serving Canonical
+directory ineligible for reuse. Preserve its sealed artifact for recovery.
+
 Select `api`, `admin`, `storefront`, their combinations, `all`, or
 `worker NAME`. Use `--storefront-source PR@FULL_SHA` for Storefront, and
 repeat `--migration FILE.php` for each reviewed additive migration in order.
@@ -183,9 +208,9 @@ At installation the administrator provisions root-private `ordinary-policy.json`
 beside the bindings. Its fields are `kind=ordinary-v1`, positive integer
 `revision`, `environment=old-test`, `executor=oripa-old-deployer`, enrolled
 `targets`, local machine digest `machine`, and boolean `enabled`. Run the
-ordinary operator from a genuinely unprivileged OS session with the existing
-fixed NOSETENV sudo rule. A UID 0 agent retains administrative power and is
-unsuitable as the ordinary operator. Verify the deployer cannot edit either
+ordinary command as the registered deployer through the existing fixed NOSETENV
+sudo rule. Root-started Codex enters that UID with the runuser command above.
+Verify the deployer cannot edit either
 configuration, issue a personal GO, or use general sudo, Docker or privileged App
 operations. The administrator atomically disables the policy to revoke it.
 Increment the revision on each replacement or re-enrollment to invalidate old

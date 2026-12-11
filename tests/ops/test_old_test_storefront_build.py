@@ -17,6 +17,31 @@ import old_test_storefront_host as storefront
 
 
 class StorefrontBuildTest(unittest.TestCase):
+    def test_registration_and_release_specific_node(self):
+        current = dict(node_version="v22.24.0", node="/opt/oripa-old-test/node/v22.24.0/bin/node",
+                       node_digest="sha256:" + "1"*64)
+        old = dict(node_version="v22.23.5", node="/opt/oripa-old-test/node/v22.23.5/bin/node",
+                   node_digest="sha256:" + "2"*64)
+        spec = dict(current, retained_nodes={"previous": old})
+        manifest = dict(node=old["node"], node_version=old["node_version"], node_sha256="2"*64)
+        with patch.object(storefront.simple, "trusted"), patch.object(storefront, "ref", return_value=old["node_digest"]), \
+                patch.object(storefront.host, "run", return_value=b"v22.23.5"):
+            self.assertEqual(storefront.release_node(spec, "previous", manifest), Path(old["node"]))
+            with self.assertRaisesRegex(ValueError, "node_update"):
+                storefront.release_node(spec, "new", manifest)
+            with self.assertRaisesRegex(ValueError, "manifest_node"):
+                storefront.release_node(spec, "previous", dict(manifest, node_sha256="1"*64))
+            with self.assertRaisesRegex(ValueError, "node_path"):
+                storefront.enrolled_node(dict(current, node="/usr/bin/node"))
+        def unit(node, directory):
+            return (f'ExecStart="{node}" "{directory}/node_modules/next/dist/bin/next" "start" '
+                    '"--hostname" "127.0.0.1" "--port" "3241"\n').encode()
+        template = storefront.unit_template(unit(old["node"], "/release/old"), "/release/old", old["node"])
+        self.assertEqual(template.replace(b"BOUND_NODE", current["node"].encode())
+                         .replace(b"BOUND_RELEASE", b"/release/new"), unit(current["node"], "/release/new"))
+        with self.assertRaisesRegex(ValueError, "unit_command"):
+            storefront.unit_template(unit(old["node"], "/release/new"), "/release/new", current["node"])
+
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
@@ -202,7 +227,10 @@ class StorefrontBuildTest(unittest.TestCase):
                      ".next/server/page", "node_modules/next/dist/bin/next"]:
             (self.release / name).write_text("fixture")
         manifest = self.release / "artifact-manifest.json"
+        node = self.root / "node"
+        node.write_bytes(b"fixture")
         manifest.write_text(json.dumps(dict(target="old-test", source_sha="a"*40, gtm_enabled=False, gtm_id=None,
+                                            node=str(node), node_sha256=storefront.ref(node)[7:], node_version="v22.fixture",
                                             contract=plan["contract"], recipe=plan["recipes"]["storefront"],
                                             build_id="fixture", compiled_sha256=storefront.built_files(self.release))))
         identity = storefront.ref(manifest)
@@ -210,8 +238,6 @@ class StorefrontBuildTest(unittest.TestCase):
                     recipe=plan["recipes"]["storefront"], contract=plan["contract"], identity=identity,
                     verified_local_identity=identity, runtime="next start", dependencies_verified=True,
                     vendored_contract_verified=True)
-        node = self.root / "node"
-        node.write_bytes(b"fixture")
         spec = dict(repository=str(self.root), node=str(node), node_digest=storefront.ref(node),
                     node_version="v22.fixture", build_root=str(self.root / "removed-scratch"))
         with contextlib.ExitStack() as stack:
@@ -221,7 +247,7 @@ class StorefrontBuildTest(unittest.TestCase):
             stack.enter_context(patch.object(storefront.host, "approved", return_value=(session, {})))
             stack.enter_context(patch.object(storefront.host, "config", return_value={"storefront": spec}))
             current_recipe = stack.enter_context(patch.object(storefront, "recipe", return_value=item["recipe"]))
-            run = stack.enter_context(patch.object(storefront.host, "run", return_value=b"v22.fixture"))
+            stack.enter_context(patch.object(storefront, "enrolled_node", return_value=node))
             guard = lambda: None
             with self.assertRaisesRegex(simple.Hold, "requires_provenance"):
                 storefront.local_asset(plan)
@@ -242,7 +268,6 @@ class StorefrontBuildTest(unittest.TestCase):
             self.assertEqual(storefront.local_asset(plan), item)
             self.assertEqual(storefront.observe(plan, "prepare-build", None, guard), "done")
             storefront.stage(plan, "storefront", ["storefront"], guard)
-            run.assert_called_once_with([str(node), "--version"])
             self.assertEqual(len(list(asset_dir.iterdir())), 1)
             current_recipe.return_value = "sha256:" + "f" * 64
             with self.assertRaisesRegex(simple.Hold, "storefront_recipe_changed"):
@@ -280,12 +305,15 @@ class StorefrontBuildTest(unittest.TestCase):
                 builds.append(1)
                 if len(builds) == 1:
                     raise subprocess.CalledProcessError(1, args)
+            if "scripts/verify-old-test-node.mjs" in args:
+                return b'{"node_version":"22","native_modules":"PASS","manifest_verified":false}'
             if args[-1] == "disabled":
                 raise InterruptedError("stopped before publication")
             return b""
 
         with contextlib.ExitStack() as stack:
             stack.enter_context(patch.object(storefront.host, "run", side_effect=run))
+            stack.enter_context(patch.object(storefront, "enrolled_node", return_value=node))
             approved = stack.enter_context(patch.object(storefront.host, "approved", return_value=(session, {})))
             stack.enter_context(patch.object(storefront.host, "config", return_value={"storefront": spec}))
             stack.enter_context(patch.object(storefront, "recipe", return_value="fixture"))

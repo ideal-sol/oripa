@@ -15056,3 +15056,26 @@ R3 / Strict Change / Application Runtime Activation deferred. The first-enrollme
 ## OLDSTAGE-20261209 — Isolated Storefront startup and pre-handover recovery
 
 R3 / Strict Change / Application Runtime Activation deferred. The private staging probe waits for exec and pins the verified network namespace for its HTTP check. An interrupted ordinary Storefront-only handover can reuse its admitted build when the original serving process, proxy and listener still match, the successor and fallback marker are absent, and the plan, journal and receipt agree. Both recent and idle sessions recheck under the runtime lock and obtain a fresh receipt. Focused tests and the isolated HTTP fixture passed. Fixed-head review and checks are recorded in the PR.
+
+## CARBONSEC-20261210 — Carbon security maintenance
+
+Strict Change / R3 / Application Runtime Activation deferred. Issue none. Dedicated worktree and Draft PR.
+The targeted Composer resolution updates nesbot/carbon 3.11.4 to 3.15.2 and adds its required symfony/polyfill-time v1.42.0. A structured lock comparison verified all other runtime records, dev records and lock metadata. Composer validation passed and the updated locked audit reported zero advisories, including CVE-2026-141398 and CVE-2026-140253.
+Reuse the existing UTC/JST boundary, monthly rank, scheduled publication, point/prize expiry, SMS, Stripe and daily login tests. The Draft PR records final-head CI and review evidence. Runtime acceptance is deferred. PR #775 retains its independent source head.
+
+## OTNODE-20261211 — OLD Test Storefront toolchain registration
+
+R3 / Strict Change / Application Runtime Activation deferred. Issue none.
+Bind the enrolled Node to the recipe, pnpm, both verifier passes, the sealed
+manifest and the successor unit. Verify the serving process against its own
+release and preserve the recovery definition. Recognize an explicitly enrolled
+Canonical build for reuse and read-only route verification. The PR records the
+fixed-head checks. Host adoption is recorded separately under the existing lock.
+The next requested feature deployment measures ordinary end-to-end acceptance.
+
+## DEPSEC-20261211 — Composer security prerequisite for #775
+
+Strict Change / R3 / Application Runtime Activation deferred. Issue none.
+The Node 22.24.0 merge preflight classified the three engine manifests as a dependency change. Fresh locked audits returned 21 unapproved Composer findings across four packages and zero pnpm findings. Every remaining unapproved finding blocks this PR class.
+The minimum patched versions are Predis 3.7.1, Laravel 13.46.0, Guzzle 7.17.4 and CommonMark 2.10.9. Guzzle requires promises ^2.6.2 and psr7 ^2.13.7, locked at their minimums. The solver updated six runtime records with zero additions or removals. All other records, development dependencies, composer.json and lock metadata are identical. Composer validate and the fresh locked audit passed.
+The PR records fixed-head checks and review. OLD Test image acceptance and activation require separate authorization.
