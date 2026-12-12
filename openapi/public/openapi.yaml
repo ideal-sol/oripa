@@ -2,7 +2,7 @@ openapi: 3.1.1
 jsonSchemaDialect: https://json-schema.org/draft/2020-12/schema
 info:
   title: Oripa Public API
-  version: 2.0.0-alpha.54
+  version: 2.0.0-alpha.55
   license:
     name: UNLICENSED
     identifier: LicenseRef-Proprietary
@@ -4405,6 +4405,7 @@ components:
         - GACHA_MEMBER_RANK_NOT_ELIGIBLE
         - GACHA_PURCHASE_COUNT_NOT_ELIGIBLE
         - GACHA_PURCHASE_AMOUNT_NOT_ELIGIBLE
+        - GACHA_PURCHASE_RIGHT_INSUFFICIENT
         - GACHA_NOT_DRAWABLE
         - GACHA_SALES_PAUSED
         - IDEMPOTENCY_KEY_REUSED
@@ -4997,6 +4998,10 @@ components:
           properties:
             conditions: {$ref: '#/components/schemas/GachaConditions'}
             purchase_progress: {type: 'null'}
+            purchase_right:
+              oneOf:
+                - {$ref: '#/components/schemas/PublicGachaPurchaseRight'}
+                - {type: 'null'}
         id:
           $ref: '#/components/schemas/GachaPublicId'
         slug:
@@ -5073,6 +5078,7 @@ components:
         - member_rank_not_eligible
         - purchase_count_not_eligible
         - purchase_amount_not_eligible
+        - purchase_right_insufficient
         - daily_limit_reached
         - null
     GachaDailyLimitState:
@@ -5136,6 +5142,29 @@ components:
             - {type: 'null'}
         purchase_count: {$ref: '#/components/schemas/GachaPurchaseCondition'}
         purchase_amount: {$ref: '#/components/schemas/GachaPurchaseCondition'}
+    PublicGachaPurchaseRight:
+      type: object
+      additionalProperties: false
+      required: [unit_amount, max_count, counting_started_at, closed]
+      properties:
+        unit_amount: {type: integer, minimum: 1, maximum: 9007199254740991}
+        max_count: {type: [integer, 'null'], minimum: 1, maximum: 1000000}
+        counting_started_at: {$ref: '#/components/schemas/UtcDateTime'}
+        closed: {type: boolean}
+    MemberGachaPurchaseRight:
+      type: object
+      additionalProperties: false
+      required: [unit_amount, max_count, counting_started_at, closed, counted_amount, earned_count, used_count, remaining_count, amount_to_next]
+      properties:
+        unit_amount: {type: integer, minimum: 1, maximum: 9007199254740991}
+        max_count: {type: [integer, 'null'], minimum: 1, maximum: 1000000}
+        counting_started_at: {$ref: '#/components/schemas/UtcDateTime'}
+        closed: {type: boolean}
+        counted_amount: {type: string, pattern: '^[0-9]+$'}
+        earned_count: {type: string, pattern: '^[0-9]+$'}
+        used_count: {type: string, pattern: '^[0-9]+$'}
+        remaining_count: {type: string, pattern: '^[0-9]+$'}
+        amount_to_next: {type: [string, 'null'], pattern: '^[0-9]+$'}
     GachaPurchaseProgress:
       type: [object, 'null']
       description: Authenticated private no-store response only. Successful lifetime coin payments excluding successful refunds and chargebacks, including after reversal. Remaining values are present only for unmet gte conditions.
@@ -5163,6 +5192,11 @@ components:
         conditions: {$ref: '#/components/schemas/GachaConditions'}
         purchase_progress: {$ref: '#/components/schemas/GachaPurchaseProgress'}
         member_rank_condition: {$ref: '#/components/schemas/GachaMemberRankCondition'}
+        purchase_right:
+          oneOf:
+            - {$ref: '#/components/schemas/PublicGachaPurchaseRight'}
+            - {$ref: '#/components/schemas/MemberGachaPurchaseRight'}
+            - {type: 'null'}
         gacha_id:
           $ref: '#/components/schemas/GachaPublicId'
         sale_state:

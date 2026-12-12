@@ -1237,10 +1237,15 @@ test("Gacha Catalog Fixtureは販売状態とUser判定をBackend Presentation�
       "ended",
       "sold_out",
       "authenticated_eligible",
+      "charge_anonymous",
+      "charge_insufficient",
       "authenticated_ineligible",
       "anonymous",
     ],
   );
+  assert.equal(PUBLIC_GACHA_CATALOG_DISPLAY_FIXTURES.charge_insufficient.presentation.purchase_right.amount_to_next, "3000");
+  assert.deepEqual(Object.keys(PUBLIC_GACHA_CATALOG_DISPLAY_FIXTURES.charge_anonymous.presentation.purchase_right).sort(),
+    ["closed", "counting_started_at", "max_count", "unit_amount"]);
   assert.equal(
     PUBLIC_GACHA_CATALOG_DISPLAY_FIXTURES.authenticated_ineligible.presentation
       .ineligible_reason,

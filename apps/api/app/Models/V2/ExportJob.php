@@ -24,6 +24,7 @@ final class ExportJob extends Model
     {
         return [
             'period_date' => 'immutable_date',
+            'remaining_only' => 'boolean',
             'data_cutoff_at' => 'immutable_datetime',
             'row_count' => 'integer',
             'byte_size' => 'integer',

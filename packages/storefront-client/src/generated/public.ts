@@ -2624,7 +2624,7 @@ export interface components {
             code: components["schemas"]["PublicAuthProblemCode"];
         };
         /** @enum {string} */
-        DrawProblemCode: "SMS_VERIFICATION_REQUIRED" | "AUTHENTICATION_REQUIRED" | "CSRF_TOKEN_MISMATCH" | "DAILY_DRAW_LIMIT_EXCEEDED" | "DRAW_COUNT_INSUFFICIENT" | "GACHA_AUDIENCE_NOT_ELIGIBLE" | "GACHA_MEMBER_RANK_NOT_ELIGIBLE" | "GACHA_PURCHASE_COUNT_NOT_ELIGIBLE" | "GACHA_PURCHASE_AMOUNT_NOT_ELIGIBLE" | "GACHA_NOT_DRAWABLE" | "GACHA_SALES_PAUSED" | "IDEMPOTENCY_KEY_REUSED" | "IDEMPOTENCY_REQUEST_IN_PROGRESS" | "INSUFFICIENT_POINTS" | "INVALID_DRAW_REQUEST" | "RATE_LIMITED";
+        DrawProblemCode: "SMS_VERIFICATION_REQUIRED" | "AUTHENTICATION_REQUIRED" | "CSRF_TOKEN_MISMATCH" | "DAILY_DRAW_LIMIT_EXCEEDED" | "DRAW_COUNT_INSUFFICIENT" | "GACHA_AUDIENCE_NOT_ELIGIBLE" | "GACHA_MEMBER_RANK_NOT_ELIGIBLE" | "GACHA_PURCHASE_COUNT_NOT_ELIGIBLE" | "GACHA_PURCHASE_AMOUNT_NOT_ELIGIBLE" | "GACHA_PURCHASE_RIGHT_INSUFFICIENT" | "GACHA_NOT_DRAWABLE" | "GACHA_SALES_PAUSED" | "IDEMPOTENCY_KEY_REUSED" | "IDEMPOTENCY_REQUEST_IN_PROGRESS" | "INSUFFICIENT_POINTS" | "INVALID_DRAW_REQUEST" | "RATE_LIMITED";
         DrawProblemDetails: components["schemas"]["ProblemDetails"] & {
             code: components["schemas"]["DrawProblemCode"];
         };
@@ -2865,6 +2865,7 @@ export interface components {
             presentation?: {
                 conditions: components["schemas"]["GachaConditions"];
                 purchase_progress: null;
+                purchase_right?: components["schemas"]["PublicGachaPurchaseRight"] | null;
             };
             id: components["schemas"]["GachaPublicId"];
             slug: string;
@@ -2893,7 +2894,7 @@ export interface components {
         /** @enum {string} */
         GachaAudience: "all_users" | "first_time_users" | "line_users";
         /** @enum {string|null} */
-        GachaPresentationReason: "sale_not_started" | "sales_paused" | "sold_out" | "sale_ended" | "authentication_required" | "audience_not_eligible" | "member_rank_not_eligible" | "purchase_count_not_eligible" | "purchase_amount_not_eligible" | "daily_limit_reached" | null;
+        GachaPresentationReason: "sale_not_started" | "sales_paused" | "sold_out" | "sale_ended" | "authentication_required" | "audience_not_eligible" | "member_rank_not_eligible" | "purchase_count_not_eligible" | "purchase_amount_not_eligible" | "purchase_right_insufficient" | "daily_limit_reached" | null;
         GachaDailyLimitState: {
             limit: number;
             unlimited: boolean;
@@ -2924,6 +2925,23 @@ export interface components {
             purchase_count: components["schemas"]["GachaPurchaseCondition"];
             purchase_amount: components["schemas"]["GachaPurchaseCondition"];
         };
+        PublicGachaPurchaseRight: {
+            unit_amount: number;
+            max_count: number | null;
+            counting_started_at: components["schemas"]["UtcDateTime"];
+            closed: boolean;
+        };
+        MemberGachaPurchaseRight: {
+            unit_amount: number;
+            max_count: number | null;
+            counting_started_at: components["schemas"]["UtcDateTime"];
+            closed: boolean;
+            counted_amount: string;
+            earned_count: string;
+            used_count: string;
+            remaining_count: string;
+            amount_to_next: string | null;
+        };
         /** @description Authenticated private no-store response only. Successful lifetime coin payments excluding successful refunds and chargebacks, including after reversal. Remaining values are present only for unmet gte conditions. */
         GachaPurchaseProgress: {
             purchase_count: number;
@@ -2935,6 +2953,7 @@ export interface components {
             conditions?: components["schemas"]["GachaConditions"];
             purchase_progress?: components["schemas"]["GachaPurchaseProgress"];
             member_rank_condition?: components["schemas"]["GachaMemberRankCondition"];
+            purchase_right?: components["schemas"]["PublicGachaPurchaseRight"] | components["schemas"]["MemberGachaPurchaseRight"] | null;
             gacha_id: components["schemas"]["GachaPublicId"];
             sale_state: components["schemas"]["GachaSaleState"];
             /** @enum {string} */

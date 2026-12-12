@@ -22,6 +22,34 @@ use Tests\Support\V2TimestampFixture;
 
 final class ZLoginGachaConcurrencyTest extends TestCase
 {
+    use \Tests\Support\MemberRankGachaFixture;
+
+    public function test_two_real_draw_connections_cannot_spend_the_same_purchase_right(): void
+    {
+        if (DB::connection()->getDatabaseName() !== 'oripa_v2_mig122_rights') {
+            self::markTestSkipped('Requires the isolated purchase rights concurrency database.');
+        }
+        self::assertTrue(app()->environment('testing'));
+        self::assertTrue(function_exists('pcntl_fork'));
+        self::assertSame(0, DB::table('catalog_gachas')->count());
+        $this->configureRankFixture();
+        $this->importRankGachas();
+        $gacha = $this->rankGacha(overrides: ['purchase_right_unit_amount' => 500]);
+        $user = $this->fundedRankUser(1);
+        $start = \Carbon\CarbonImmutable::parse($gacha->first_published_at);
+        $this->rankClock($start->addMinute()->toIso8601String());
+        $this->settleRankPayment($user, 500, providerAt: $start->toIso8601String());
+        $workers = [[$user->id, 'right-race-first'], [$user->id, 'right-race-second']];
+        $results = array_column($this->race($gacha->public_id, $workers), 'status');
+        sort($results);
+        self::assertSame(['GACHA_PURCHASE_RIGHT_INSUFFICIENT', 'completed'], $results);
+        $draw = DB::table('draw_requests')->where('user_id', $user->id)->sole();
+        self::assertSame(1, (int) $draw->executed_count);
+        self::assertSame('0', $draw->purchase_right_used_snapshot);
+        \Carbon\Carbon::setTestNow();
+        \Carbon\CarbonImmutable::setTestNow();
+    }
+
     public function test_video_update_and_draw_serialize_on_real_connections(): void
     {
         if (getenv('V2_RANK_VIDEO_CONCURRENCY_TEST') !== '1') {

@@ -16,8 +16,10 @@ final readonly class V2ExportDefinition
 
     private function __construct(
         public string $reportType,
-        public V2ReportingPeriod $period,
-        public string $qaFilter
+        public ?V2ReportingPeriod $period,
+        public string $qaFilter,
+        public ?string $gachaPublicId = null,
+        public ?bool $remainingOnly = null
     ) {
     }
 
@@ -27,6 +29,15 @@ final readonly class V2ExportDefinition
         $reportType = $input['report_type'] ?? null;
         $periodType = $input['period_type'] ?? null;
         $qaFilter = $input['qa_filter'] ?? 'all';
+        if ($reportType === 'gacha_purchase_rights') {
+            if ($periodType !== 'gacha' || ! is_string($input['gacha_id'] ?? null)
+                || ! \Illuminate\Support\Str::isUuid($input['gacha_id']) || ! is_bool($input['remaining_only'] ?? false)
+                || isset($input['date']) || isset($input['month'])
+                || (isset($input['qa_filter']) && $input['qa_filter'] !== 'normal')) {
+                throw self::invalid();
+            }
+            return new self($reportType, null, 'normal', $input['gacha_id'], $input['remaining_only'] ?? false);
+        }
         if (
             ! is_string($reportType)
             || ! in_array($reportType, self::REPORT_TYPES, true)
@@ -44,15 +55,16 @@ final readonly class V2ExportDefinition
         return new self($reportType, $period, $qaFilter);
     }
 
-    /** @return array<string, string|null> */
+    /** @return array<string, string|bool|null> */
     public function canonical(): array
     {
         return [
             'report_type' => $this->reportType,
-            'period_type' => $this->period->type,
-            'month' => $this->period->type === 'month' ? $this->period->value : null,
-            'date' => $this->period->type === 'date' ? $this->period->value : null,
+            'period_type' => $this->period?->type ?? 'gacha',
+            'month' => $this->period?->type === 'month' ? $this->period->value : null,
+            'date' => $this->period?->type === 'date' ? $this->period->value : null,
             'qa_filter' => $this->qaFilter,
+            ...($this->gachaPublicId === null ? [] : ['gacha_id' => $this->gachaPublicId, 'remaining_only' => $this->remainingOnly]),
         ];
     }
 

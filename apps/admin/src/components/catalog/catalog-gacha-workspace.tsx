@@ -45,6 +45,8 @@ import {
 import type {
   AdminCatalogGacha,
   AdminCatalogGachaVersion,
+  AdminGachaPurchaseRights,
+  AdminReportingExportJobStatus,
 } from "@/lib/admin-api/generated";
 import { catalogSection } from "@/lib/catalog/catalog-registry";
 import { gachaTypeLabels, standardGachaVersion } from "@/lib/catalog/login-gacha";
@@ -185,6 +187,8 @@ export function CatalogGachaWorkspace({
         purchase_count_value: draft.purchase_count_value ?? null,
         purchase_amount_mode: draft.purchase_amount_mode ?? "none",
         purchase_amount_value: draft.purchase_amount_value ?? null,
+        purchase_right_unit_amount: draft.purchase_right_unit_amount ?? null,
+        purchase_right_max_count: draft.purchase_right_max_count ?? null,
         category_id: draft.categoryId,
         daily_draw_limit: draft.dailyDrawLimit,
         first_time_eligible_days: draft.firstTimeEligibleDays,
@@ -737,7 +741,9 @@ function GachaList({
                     詳細
                   </Link>
                 </td>
-                <td>{["draft", "published", "sales_paused"].includes(gacha.publication_status ?? "") ? <Link className="table-link" href={`/catalog/gachas/${gachaIdentifier(gacha)}/copy`}>コピー</Link> : "-"}</td>
+                <td>{(["draft", "published", "sales_paused"].includes(gacha.publication_status ?? "")
+                  || (gacha.publication_status === "unpublished" && gacha.current_version?.purchase_right_unit_amount != null))
+                  ? <Link className="table-link" href={`/catalog/gachas/${gachaIdentifier(gacha)}/copy`}>コピー</Link> : "-"}</td>
               </tr>
             ))}
           </tbody>
@@ -751,6 +757,92 @@ function GachaList({
       />
     </>
   );
+}
+
+function PurchaseRightStatus({ id }: { id: string }) {
+  const client = useMemo(() => new AdminApiClient(), []);
+  const { hasPermission } = usePermissions();
+  const [remainingOnly, setRemainingOnly] = useState(false);
+  const [page, setPage] = useState(1);
+  const [result, setResult] = useState<AdminGachaPurchaseRights | null>(null);
+  const [error, setError] = useState("");
+  const [exporting, setExporting] = useState(false);
+  const [job, setJob] = useState<AdminReportingExportJobStatus | null>(null);
+  const jobRequest = useRef<{ remainingOnly: boolean; key: string } | null>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    void client.listGachaPurchaseRights(id, page, remainingOnly, controller.signal)
+      .then((response) => { if (!controller.signal.aborted) setResult(response); })
+      .catch(() => { if (!controller.signal.aborted) setError("権利の状況を取得できませんでした。"); });
+    return () => controller.abort();
+  }, [client, id, page, remainingOnly]);
+  function showPage(nextPage: number, nextRemainingOnly = remainingOnly) {
+    if (nextRemainingOnly !== remainingOnly) {
+      setJob(null);
+      jobRequest.current = null;
+    }
+    setError("");
+    setResult(null);
+    setRemainingOnly(nextRemainingOnly);
+    setPage(nextPage);
+  }
+  async function exportCsv() {
+    setExporting(true);
+    setError("");
+    try {
+      let blob: Blob;
+      try {
+        blob = await client.exportGachaPurchaseRights(id, remainingOnly);
+      } catch (problem) {
+        if (!(problem instanceof AdminApiError) || problem.code !== "EXPORT_ASYNC_REQUIRED") throw problem;
+        if (!jobRequest.current || jobRequest.current.remainingOnly !== remainingOnly) {
+          jobRequest.current = { remainingOnly, key: crypto.randomUUID() };
+        }
+        setJob(await client.queueGachaPurchaseRights(id, remainingOnly, jobRequest.current.key));
+        jobRequest.current = null;
+        return;
+      }
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = "gacha-purchase-rights.csv";
+      anchor.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch {
+      setError("CSVを出力できませんでした。");
+    } finally {
+      setExporting(false);
+    }
+  }
+  async function checkExport() {
+    if (!job) return;
+    setExporting(true);
+    setError("");
+    try {
+      const current = await client.reportingExportJob(job.export_job_id);
+      setJob(current);
+      if (current.status === "completed") window.location.assign(await client.reportingExportDownload(current.export_job_id));
+    } catch {
+      setError("CSVの状態を確認できませんでした。");
+    } finally {
+      setExporting(false);
+    }
+  }
+  return <section className="catalog-detail" aria-label="権利の状況">
+    <h2>権利の状況</h2>
+    <label><input type="checkbox" checked={remainingOnly} disabled={exporting} onChange={(event) => showPage(1, event.target.checked)} />残り1回以上の会員のみ</label>
+    {hasPermission("reporting.financial.export") && <button type="button" onClick={exportCsv} disabled={exporting}>CSV出力</button>}
+    {job && <div role="status">
+      {{ queued: "CSVを受け付けました。", processing: "CSVを作成中です。", completed: "CSVを作成しました。", failed: "CSVの作成に失敗しました。", expired: "CSVの有効期限が切れました。" }[job.status]}
+      {["queued", "processing", "completed"].includes(job.status) && <button type="button" onClick={checkExport} disabled={exporting}>状態確認・ダウンロード</button>}
+    </div>}
+    {error && <p role="alert">{error}</p>}
+    {result === null ? !error && <p role="status">読み込み中</p> : result.data.length === 0 ? <p>対象の会員はいません。</p> :
+      <table><thead><tr>{["会員ID", "対象購入額（円）", "得た回数", "引いた回数", "残りの回数"].map((title) => <th key={title}>{title}</th>)}</tr></thead>
+        <tbody>{result.data.map((row) => <tr key={row.user_id}><td>{row.user_id}</td><td>{row.counted_amount}</td><td>{row.earned_count}</td><td>{row.used_count}</td><td>{row.remaining_count}</td></tr>)}</tbody></table>}
+    <button type="button" disabled={page === 1} onClick={() => showPage(page - 1)}>前へ</button>
+    <button type="button" disabled={!result?.has_more} onClick={() => showPage(page + 1)}>次へ</button>
+  </section>;
 }
 
 function GachaDetail({
@@ -774,6 +866,7 @@ function GachaDetail({
   publishedVersion: AdminCatalogGachaVersion | null;
   versions: AdminCatalogGachaVersion[];
 }) {
+  const { hasPermission } = usePermissions();
   const editableDraft = versions
     .filter(isEditableGachaVersion)
     .sort((left, right) => right.version_number - left.version_number)[0] ?? null;
@@ -809,6 +902,8 @@ function GachaDetail({
           <Detail label="注意事項" value={gacha.current_version?.notices ?? "未設定"} />
         </dl>
       </section>
+      {gacha.first_published_at && gacha.current_version?.purchase_right_unit_amount != null && hasPermission("reporting.financial.read") &&
+        <PurchaseRightStatus key={gacha.id} id={gacha.id} />}
       {publishedVersion ? (
         <CatalogGachaRankPrizeManager
           canManage={canManage}

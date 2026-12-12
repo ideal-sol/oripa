@@ -15089,3 +15089,60 @@ Strict Change / R3 / Application Runtime Activation deferred. Issue none.
 The Node 22.24.0 merge preflight classified the three engine manifests as a dependency change. Fresh locked audits returned 21 unapproved Composer findings across four packages and zero pnpm findings. Every remaining unapproved finding blocks this PR class.
 The minimum patched versions are Predis 3.7.1, Laravel 13.46.0, Guzzle 7.17.4 and CommonMark 2.10.9. Guzzle requires promises ^2.6.2 and psr7 ^2.13.7, locked at their minimums. The solver updated six runtime records with zero additions or removals. All other records, development dependencies, composer.json and lock metadata are identical. Composer validate and the fresh locked audit passed.
 The PR records fixed-head checks and review. OLD Test image acceptance and activation require separate authorization.
+
+## CHARGE-ORIPA-20261211 — charge-based Gacha draw rights
+
+R3 / Strict Change / Application Runtime Activation deferred. Issue none. The
+Platform change uses an isolated worktree based on `3f821cb38b13dafce3d39a27aa74aa42daba32ce`.
+The authorized stopping point is a Draft PR. The Storefront application, contract
+artifact issuance, operational database migration and runtime activation are deferred.
+
+Standard Gachas can grant draw rights from successful commercial purchases in
+the half-open interval starting at first publication. PostgreSQL numeric arithmetic
+preserves exact totals. Completed non-QA draws consume rights by executed count.
+The member lock, idempotency and original draw transaction also cover the new
+eligibility check and immutable pre-draw snapshots. A deadline, sellout, public
+deactivation or withdrawal of all available stock ends the period. Partial
+withdrawal and sales pause leave it open. Later refunds and qualifying late
+notifications affect balances within the original period.
+
+Guest contracts expose settings. Member responses carry private progress. The
+Admin report and CSV share the same balance query. Human approved reuse of the
+existing financial export worker for 10,001 or more rows. On isolated PostgreSQL,
+10,000 qualifying rows streamed directly and a 10,001-row job produced a private
+CSV with matching row count and SHA-256. Two independent database connections
+competing for one right produced one completed draw and one rights rejection.
+
+Migration 000122 is reserved for this change. It adds settings, closure,
+snapshots, the payment window index and a Gacha scope for existing export jobs.
+The Public/Admin contract candidates are alpha.55/alpha.50. Storefront Client
+and Testkit candidates are alpha.61. Operational applications and activations are
+zero. The PR records final-head verification. Rollback before activation is a
+source revert. Any later database correction is forward-only.
+
+Human requested a pause with Draft PR #780 open. The base-relative contract
+comparison and a fresh replay of migrations 000001–000122 passed after the
+first CI corrections. The next quality check identified a synchronous state
+reset in the Admin report effect. The checkpoint moves the reset to the
+filter and pagination controls. Resume by checking the checkpoint's five
+required checks and browser results before issuing its Strict self-review.
+
+On resumption the local and remote PR heads matched the checkpoint and the
+base was unchanged. CI isolated two failures to the existing migration 000052
+backfill tests on DB shard 4. PostgreSQL identified a dependency from the new
+trigger's UPDATE OF list to the deadline column that 000052 recreates. The
+000122 trigger now invokes the same old/new value checks on row updates.
+The historical migration, closure rules and existing test assertions are
+unchanged. Final-head checks and the review are recorded on Draft PR #780.
+
+Final review follow-up on asynchronous CSV: the worker already used the
+job's data_cutoff_at for its payment window, but counted later completed
+draws and excluded payments adjusted after that cutoff. Reporting defines
+the cutoff inclusively by business event time. Apply it to buyer membership,
+successful payments and adjustments (succeeded_at), and completed non-QA draws
+(completed_at). The sale end still excludes purchases at or beyond it.
+Live reads and streaming retain their existing semantics. A regression test
+runs two accepted jobs after intervening purchases, draws, a refund and a
+chargeback, including a late success inside the closed sale window.
+The existing 10,000/10,001-row export and authorization tests remain in place.
+No migration, contract, CI, worker, permission or dependency delta was needed.

@@ -325,6 +325,7 @@ V2_IDENTITY_REQUIRED_FILES = {
     "apps/api/database/migrations-v2/2026_11_24_000119_create_v2_user_conversion_events.php",
     "apps/api/database/migrations-v2/2026_11_27_000120_add_v2_stripe_checkout.php",
     "apps/api/database/migrations-v2/2026_12_02_000121_add_stripe_attempt_link_display.php",
+    "apps/api/database/migrations-v2/2026_12_11_000122_add_gacha_purchase_rights.php",
     "apps/api/database/migrations-v2/2026_10_11_000082_create_v2_banner_imports.php",
     "apps/api/database/migrations-v2/2026_10_12_000083_add_v2_signup_sms_gate.php",
     "apps/api/database/migrations-v2/2026_10_13_000084_create_v2_banner_asset_operations.php",
@@ -3295,6 +3296,7 @@ def validate_v2_identity_boundary(repository: Path, paths: Iterable[str]) -> Non
         "2026_11_24_000119_create_v2_user_conversion_events.php",
         "2026_11_27_000120_add_v2_stripe_checkout.php",
         "2026_12_02_000121_add_stripe_attempt_link_display.php",
+        "2026_12_11_000122_add_gacha_purchase_rights.php",
     ]
     if migration_files != expected_migrations:
         raise PolicyFailure("V2 Identity migration set is not exact")
@@ -4837,6 +4839,7 @@ def validate_v2_catalog_boundary(repository: Path, paths: Iterable[str]) -> None
         "/catalog/gachas/{gacha_id}": {"get", "put"},
         "/catalog/gachas/{gacha_id}/archive": {"post"},
         "/catalog/gachas/{gacha_id}/history": {"get"},
+        "/catalog/gachas/{gacha_id}/purchase-rights": {"get"},
         "/catalog/gachas/{gacha_id}/history/{draw_request_id}": {"get"},
         "/catalog/gachas/{gacha_id}/versions": {"get", "post"},
         "/catalog/gachas/{gacha_id}/versions/{gacha_version_id}": {"get", "put"},

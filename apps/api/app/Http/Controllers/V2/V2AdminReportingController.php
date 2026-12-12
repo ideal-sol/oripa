@@ -8,10 +8,11 @@ use App\Domain\Identity\Services\V2AdminFreshMfaAuthorizer;
 use App\Domain\Point\Exceptions\V2PointException;
 use App\Domain\Reporting\Exceptions\V2ReportingException;
 use App\Domain\Reporting\Services\V2ExportService;
+use App\Domain\Reporting\Services\V2GachaPurchaseRightReport;
 use App\Domain\Reporting\Services\V2ReportingService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Http\StreamedResponse;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 use Illuminate\Support\Str;
 
 final class V2AdminReportingController
@@ -29,6 +30,11 @@ final class V2AdminReportingController
             $this->context($request),
             (string) $request->query('month')
         ));
+    }
+
+    public function purchaseRights(Request $request, string $gachaId, V2GachaPurchaseRightReport $report): JsonResponse
+    {
+        return $this->handle($request, fn () => $report->page($this->context($request), $gachaId, $request->query()));
     }
 
     public function dashboardMonthlySales(Request $request): JsonResponse
