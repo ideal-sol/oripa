@@ -346,6 +346,63 @@ final class GachaPurchaseConditionTest extends TestCase
         fwrite(STDOUT, sprintf("Purchase rights: 10001 buyers, page/stream/async/download %.3fs\n", (hrtime(true) - $started) / 1e9));
     }
 
+    public function test_queued_rights_csv_uses_one_event_cutoff_for_buyers_draws_and_adjustments(): void
+    {
+        \Illuminate\Support\Facades\Storage::fake('local');
+        $end = CarbonImmutable::parse(DB::selectOne('select current_timestamp as at')->at)->addHour()->startOfSecond();
+        $cutoff = $end->subMinute();
+        $gacha = $this->rankGacha(overrides: ['purchase_right_unit_amount' => 100, 'publish_end_at' => $end->toIso8601String()]);
+        $this->rankClock($cutoff->subSecond()->toIso8601String());
+        $buyer = $this->fundedRankUser(1);
+        $atCutoff = $this->rankUser();
+        $afterCutoff = $this->rankUser();
+        $refundPayment = $this->settleRankPayment($buyer, 300);
+        $chargebackPayment = $this->settleRankPayment($buyer, 400);
+        $context = $this->rankAdmin();
+        $adjustments = app(V2AdminPaymentAdjustmentService::class);
+        $refund = $adjustments->write($context, $refundPayment->public_id, 'refund', ['reason' => 'Synthetic cutoff refund'], (string) Str::uuid7());
+
+        $this->rankClock($cutoff->toIso8601String());
+        $this->settleRankPayment($buyer, 200);
+        $this->settleRankPayment($atCutoff, 100);
+        $this->rankDraw($buyer, $gacha);
+        $filters = ['report_type' => 'gacha_purchase_rights', 'period_type' => 'gacha', 'gacha_id' => $gacha->public_id];
+        $exports = app(\App\Domain\Reporting\Services\V2ExportService::class);
+        $first = $exports->createJob($context, 'rights-cutoff-first', $filters);
+        self::assertTrue($cutoff->equalTo(CarbonImmutable::parse($first['data_cutoff_at'])));
+
+        $this->rankClock($cutoff->addSecond()->toIso8601String());
+        $this->settleRankPayment($buyer, 500);
+        $this->settleRankPayment($afterCutoff, 100);
+        $this->rankDraw($buyer, $gacha);
+
+        $this->rankClock($end->addSecond()->toIso8601String());
+        $this->settleRankPayment($buyer, 1000, providerAt: $end->subSecond()->toIso8601String());
+        $this->settleRankPayment($buyer, 600, providerAt: $end->toIso8601String());
+        $adjustments->write($context, $refundPayment->public_id, 'complete', ['reason' => 'Synthetic cutoff refund',
+            'provider_refund_confirmed' => true], (string) Str::uuid7(), $refund['data']['id']);
+        $adjustments->write($context, $chargebackPayment->public_id, 'chargeback', ['reason' => 'Synthetic cutoff chargeback'], (string) Str::uuid7());
+        $second = $exports->createJob($context, 'rights-cutoff-second', $filters);
+
+        $this->rankClock($end->addSeconds(2)->toIso8601String());
+        self::assertSame(2, app(\App\Domain\Reporting\Services\V2ExportWorker::class)->run('charge-cutoff-test', 2));
+        $readCsv = function (array $job) use ($exports, $context): array {
+            $id = $job['export_job_id'];
+            $completed = $exports->job($context, $id);
+            self::assertSame('completed', $completed['status'], (string) $completed['failure_code']);
+            ob_start();
+            $exports->file($context, $id)->sendContent();
+            $lines = explode("\n", rtrim(ob_get_clean(), "\n"));
+            return array_slice($lines, 1);
+        };
+        self::assertEqualsCanonicalizing([
+            $buyer->public_id.',900,9,1,8', $atCutoff->public_id.',100,1,0,1',
+        ], $readCsv($first));
+        self::assertEqualsCanonicalizing([
+            $buyer->public_id.',1700,17,2,15', $atCutoff->public_id.',100,1,0,1', $afterCutoff->public_id.',100,1,0,1',
+        ], $readCsv($second));
+    }
+
     public function test_draw_request_rejects_five_with_insufficient_rights_or_coins_before_consuming_either(): void
     {
         $user = $this->fundedRankUser(1);

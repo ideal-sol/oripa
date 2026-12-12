@@ -15134,3 +15134,15 @@ trigger's UPDATE OF list to the deadline column that 000052 recreates. The
 000122 trigger now invokes the same old/new value checks on row updates.
 The historical migration, closure rules and existing test assertions are
 unchanged. Final-head checks and the review are recorded on Draft PR #780.
+
+Final review follow-up on asynchronous CSV: the worker already used the
+job's data_cutoff_at for its payment window, but counted later completed
+draws and excluded payments adjusted after that cutoff. Reporting defines
+the cutoff inclusively by business event time. Apply it to buyer membership,
+successful payments and adjustments (succeeded_at), and completed non-QA draws
+(completed_at). The sale end still excludes purchases at or beyond it.
+Live reads and streaming retain their existing semantics. A regression test
+runs two accepted jobs after intervening purchases, draws, a refund and a
+chargeback, including a late success inside the closed sale window.
+The existing 10,000/10,001-row export and authorization tests remain in place.
+No migration, contract, CI, worker, permission or dependency delta was needed.

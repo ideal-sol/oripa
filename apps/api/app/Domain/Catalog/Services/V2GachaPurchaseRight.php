@@ -67,20 +67,25 @@ final class V2GachaPurchaseRight
      * Each input is a published version and its gacha's authoritative window.
      * With no user filter, include commercial purchasers even if later refunded.
      */
-    public static function balances(array $rows, CarbonImmutable $now, ?int $userId): Builder
+    public static function balances(array $rows, CarbonImmutable $now, ?int $userId, bool $atExportCutoff = false): Builder
     {
+        $cutoff = $atExportCutoff ? $now->format('Y-m-d H:i:s.uP') : null;
         $windows = [];
         foreach ($rows as $row) {
             if (! isset($row->purchase_right_unit_amount)) {
                 continue;
             }
-            $end = $now->min(self::end($row->purchase_right_closed_at, $row->publish_end_at, $now) ?? $now);
+            $end = self::end($row->purchase_right_closed_at, $row->publish_end_at, $now);
+            if (! $atExportCutoff) {
+                $end = $now->min($end ?? $now);
+            }
             $windows[] = [
                 'gacha_id' => $row->gacha_internal_id,
                 'unit' => $row->purchase_right_unit_amount,
                 'cap' => $row->purchase_right_max_count,
                 'started' => $row->first_published_at,
-                'ended' => $end->format('Y-m-d H:i:s.uP'),
+                // The sale end is exclusive. An open sale has only the inclusive export cutoff.
+                'ended' => $end?->format('Y-m-d H:i:s.uP') ?? 'infinity',
             ];
         }
         $scope = DB::query()->fromRaw('jsonb_to_recordset(?::jsonb) as w(gacha_id bigint, unit numeric, cap integer, started timestamptz, ended timestamptz)',
@@ -92,14 +97,20 @@ final class V2GachaPurchaseRight
                 ->tap(fn (Builder $query) => V2PaymentCommercialQuery::apply($query, 'p.id'))
                 ->where('p.status', 'succeeded')->whereColumn('p.succeeded_at', '>=', 'w.started')
                 ->whereColumn('p.succeeded_at', '<', 'w.ended');
+            if ($cutoff !== null) {
+                $users->where('p.succeeded_at', '<=', $cutoff);
+            }
             $scope->joinLateral($users, 'buyers')->select('w.*', 'buyers.user_id');
         }
-        $amount = V2GachaPurchaseCondition::qualifyingPayments()
+        $amount = V2GachaPurchaseCondition::qualifyingPayments($cutoff)
             ->whereColumn('purchase.user_id', 's.user_id')->whereColumn('purchase.succeeded_at', '>=', 's.started')
             ->whereColumn('purchase.succeeded_at', '<', 's.ended')->selectRaw('coalesce(sum(purchase.amount::numeric), 0)');
         $used = DB::table('draw_requests as d')->join('gacha_draw_states as state', 'state.id', '=', 'd.gacha_draw_state_id')
             ->whereColumn('state.gacha_id', 's.gacha_id')->whereColumn('d.user_id', 's.user_id')
             ->where('d.status', 'completed')->where('d.is_qa_draw', false)->selectRaw('coalesce(sum(d.executed_count::numeric), 0)');
+        if ($cutoff !== null) {
+            $used->where('d.completed_at', '<=', $cutoff);
+        }
         // Keep PostgreSQL from inlining the correlated sums into each derived balance field.
         $totals = DB::query()->fromSub($scope, 's')->select('s.*')->selectSub($amount, 'counted_amount')->selectSub($used, 'used_count')->offset(0);
         $earned = DB::query()->fromSub($totals, 'totals')->select('totals.*')

@@ -70,16 +70,20 @@ final class V2GachaPurchaseCondition
         return ['purchase_count' => (int) $aggregate->purchase_count, 'purchase_amount' => (int) $aggregate->purchase_amount];
     }
 
-    public static function qualifyingPayments(): Builder
+    public static function qualifyingPayments(?string $cutoff = null): Builder
     {
         return DB::table('payments as purchase')
             ->tap(fn (Builder $query) => V2PaymentCommercialQuery::apply($query, 'purchase.id'))
             ->where('purchase.status', 'succeeded')
-            ->whereNotExists(function ($query): void {
+            ->when($cutoff !== null, fn (Builder $query) => $query->where('purchase.succeeded_at', '<=', $cutoff))
+            ->whereNotExists(function ($query) use ($cutoff): void {
                 $query->selectRaw('1')->from('payment_adjustments as adjustment')
                     ->whereColumn('adjustment.payment_id', 'purchase.id')
                     ->whereIn('adjustment.type', ['refund', 'chargeback'])
                     ->where('adjustment.status', 'succeeded');
+                if ($cutoff !== null) {
+                    $query->where('adjustment.succeeded_at', '<=', $cutoff);
+                }
             });
     }
 

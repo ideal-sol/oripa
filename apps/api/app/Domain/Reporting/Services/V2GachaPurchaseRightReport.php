@@ -81,7 +81,8 @@ final class V2GachaPurchaseRightReport
         if ($row === null) {
             throw new V2ReportingException('CATALOG_RESOURCE_NOT_FOUND', 404, 'Published purchase rights are unavailable.');
         }
-        $balances = V2GachaPurchaseRight::balances([$row], $cutoff ?? CarbonImmutable::now('UTC'), null);
+        $balances = V2GachaPurchaseRight::balances([$row], $cutoff ?? CarbonImmutable::now('UTC'), null,
+            atExportCutoff: $cutoff !== null);
         return DB::query()->fromSub($balances, 'b')->join('users as u', 'u.id', '=', 'b.user_id')
             ->select('u.public_id as user_id', 'b.counted_amount', 'b.earned_count', 'b.used_count', 'b.remaining_count')
             ->when(in_array($remaining, ['true', '1'], true), fn (Builder $query) => $query->where('b.remaining_count', '>=', 1))
