@@ -38,7 +38,8 @@ return new class extends Migration
                 RETURN NEW;
             END;
             $$;
-            CREATE TRIGGER catalog_gachas_purchase_right_close_guard BEFORE UPDATE OF purchase_right_closed_at, current_publish_end_at
+            -- Compare the two values in the function so the lifecycle migration can recreate its deadline column.
+            CREATE TRIGGER catalog_gachas_purchase_right_close_guard BEFORE UPDATE
                 ON catalog_gachas FOR EACH ROW EXECUTE FUNCTION v2_catalog_guard_purchase_right_close();
             ALTER TABLE draw_requests
                 ADD COLUMN purchase_right_amount_snapshot numeric(38,0),

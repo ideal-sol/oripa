@@ -15126,3 +15126,11 @@ first CI corrections. The next quality check identified a synchronous state
 reset in the Admin report effect. The checkpoint moves the reset to the
 filter and pagination controls. Resume by checking the checkpoint's five
 required checks and browser results before issuing its Strict self-review.
+
+On resumption the local and remote PR heads matched the checkpoint and the
+base was unchanged. CI isolated two failures to the existing migration 000052
+backfill tests on DB shard 4. PostgreSQL identified a dependency from the new
+trigger's UPDATE OF list to the deadline column that 000052 recreates. The
+000122 trigger now invokes the same old/new value checks on row updates.
+The historical migration, closure rules and existing test assertions are
+unchanged. Final-head checks and the review are recorded on Draft PR #780.
