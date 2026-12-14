@@ -477,6 +477,7 @@ final class LoginGachaTest extends TestCase
             ->orderBy('id')->pluck('public_id')->all();
         self::assertEquals(array_map(fn (array $prize, int $index): array => [
             ...$prize, 'external_id' => null, 'exchange_only' => false, 'source_prize_id' => $sourcePrizeIds[$index],
+            'source_version_id' => $source['current_version']['id'],
         ], $input['prizes'], array_keys($input['prizes'])), $projection['prizes']);
         $projection['publish_start_at'] = '2026-07-01T00:00:00Z';
         $copy = $this->mutate('POST', '/admin/api/v2/catalog/gacha-compositions', $projection)->assertCreated()->json('data');
