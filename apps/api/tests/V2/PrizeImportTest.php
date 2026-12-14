@@ -89,6 +89,39 @@ final class PrizeImportTest extends TestCase
         self::assertSame(1, $this->preview($this->input())['summary']['unchanged']);
     }
 
+    public function test_exchange_only_rejects_grades_in_both_csv_formats_and_individual_updates(): void
+    {
+        app(V2ContentContactAdminService::class)->updateManagedBanner($this->context, $this->banner['id'],
+            [...$this->bannerInput, 'exchange_only' => true], (string) Str::uuid7());
+        $this->assertError('CSV_VALIDATION_FAILED', fn () => $this->preview($this->input('CARD-001,CSV賞,2,3,4,PSA10', ',グレード')), 'GRADE_LABEL_INVALID');
+        $this->import();
+        $prize = DB::table('catalog_prizes')->where('external_id', 'CARD-001')->firstOrFail();
+        $ctx = [$this->context, $this->gacha['id'], $this->versionId];
+        $this->assertError('CATALOG_MUTATION_INVALID', fn () => $this->service->updatePrizeDisplay(...[...$ctx, $prize->public_id,
+            (string) Str::uuid7(), ['expected_revision' => 0, 'grade_label' => 'PSA10']]));
+        $csv = ['file_name' => 'display.csv', 'content_base64' => base64_encode("管理ID,グレード\nCARD-001,PSA9")];
+        $this->assertError('CSV_VALIDATION_FAILED', fn () => $this->service->previewPrizeDisplay(...[...$ctx, $csv]));
+        self::assertSame(0, DB::table('catalog_prize_display_history')->count());
+    }
+
+    public function test_initial_import_omitted_grade_preserves_and_empty_cell_clears_only_display(): void
+    {
+        $withGrade = $this->input('CARD-001,CSV賞,2,3,4,PSA10', ',グレード');
+        $this->apply([...$withGrade, 'plan_checksum' => $this->preview($withGrade)['plan_checksum']]);
+        $prize = DB::table('catalog_prizes')->where('external_id', 'CARD-001')->firstOrFail();
+        $relation = DB::table('catalog_gacha_version_prizes')->where('prize_id', $prize->id)->firstOrFail();
+        $grade = fn () => DB::table('catalog_gacha_version_prize_display')->where('gacha_version_prize_id', $relation->id)->value('grade_label');
+        $this->import();
+        self::assertSame('PSA10', $grade());
+        $clear = $this->input('CARD-001,CSV賞,2,3,4,', ',グレード');
+        $plan = $this->preview($clear);
+        self::assertSame(1, $plan['summary']['update']);
+        $this->apply([...$clear, 'plan_checksum' => $plan['plan_checksum']]);
+        self::assertNull($grade());
+        self::assertEquals($relation, DB::table('catalog_gacha_version_prizes')->where('id', $relation->id)->first());
+        self::assertEquals($prize, DB::table('catalog_prizes')->where('id', $prize->id)->first());
+    }
+
     public function test_preview_is_read_only_create_replay_and_history_are_canonical(): void
     {
         $before = $this->snapshot();

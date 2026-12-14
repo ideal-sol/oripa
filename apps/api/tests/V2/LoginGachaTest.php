@@ -720,6 +720,29 @@ final class LoginGachaTest extends TestCase
         }
     }
 
+    public function test_published_display_edits_leave_composition_inventory_and_probability_untouched(): void
+    {
+        $input = $this->input();
+        $input['prizes'][0]['external_id'] = 'PUBLISHED-001';
+        $gacha = $this->createPublished('login_daily', $input);
+        $root = '/admin/api/v2/catalog/gachas/'.$gacha['id'].'/versions/'.$gacha['current_version']['id'];
+        $prize = $this->getJson($root.'/prizes')->assertOk()->json('items.0');
+        $snapshot = static fn () => array_map(static fn ($table) => DB::table($table)->orderBy('id')->get()->toJson(), [
+            'catalog_gacha_versions', 'catalog_gacha_version_prizes', 'catalog_probability_versions', 'catalog_probability_entries',
+            'prize_inventories', 'user_prizes',
+        ]);
+        $before = $snapshot();
+        $this->mutate('PATCH', $root.'/prizes/'.$prize['id'].'/display',
+            ['expected_revision' => 0, 'display_name' => '訂正後'])->assertOk()->assertJsonPath('data.revision', 1);
+        $csv = ['file_name' => 'display.csv', 'content_base64' => base64_encode("管理ID,グレード,カード名\nPUBLISHED-001, PSA9 ,")];
+        $plan = $this->mutate('POST', $root.'/display-corrections/preview', $csv)->assertOk()->json('plan_checksum');
+        $this->mutate('POST', $root.'/display-corrections/apply', [...$csv, 'plan_checksum' => $plan])->assertOk();
+        $this->getJson($root.'/prizes')->assertOk()->assertJsonPath('items.0.grade_label', 'PSA9')
+            ->assertJsonPath('items.0.display_name', null)->assertJsonPath('items.0.display_revision', 2);
+        self::assertSame($before, $snapshot());
+        self::assertSame(2, DB::table('catalog_prize_display_history')->where('prize_public_id', $prize['id'])->count());
+    }
+
     public function test_prize_display_survives_draft_recreation_and_copy_is_independent(): void
     {
         $input = $this->input();
@@ -735,11 +758,11 @@ final class LoginGachaTest extends TestCase
             'composition' => $draft,
         ])->assertOk();
         $copiedInput = $source->projection($gacha['id'], true);
-        self::assertSame('PSA10', $copiedInput['prizes'][0]['grade_label']);
+        self::assertSame($gacha['current_version']['id'], $copiedInput['prizes'][0]['source_version_id']);
         $copiedInput['publish_start_at'] = $input['publish_start_at'];
         $copy = $this->mutate('POST', '/admin/api/v2/catalog/gacha-compositions', $copiedInput)->assertCreated()->json('data');
         $copyPath = '/admin/api/v2/catalog/gachas/'.$copy['id'].'/versions/'.$copy['current_version']['id'].'/prizes';
-        $new = $this->getJson($copyPath)->assertOk()->assertJsonPath('items.0.display_name', '元の訂正')->json('items.0');
+        $new = $this->getJson($copyPath)->assertOk()->assertJsonPath('items.0.display_name', '元の訂正')->assertJsonPath('items.0.grade_label', 'PSA10')->json('items.0');
         $this->mutate('PATCH', $copyPath.'/'.$new['id'].'/display', ['expected_revision' => $new['display_revision'], 'grade_label' => 'BGS9'])->assertOk();
         $this->getJson($path)->assertOk()->assertJsonPath('items.0.grade_label', 'PSA10');
     }

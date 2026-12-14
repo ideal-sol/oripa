@@ -3558,6 +3558,17 @@ python3 scripts/db/v2_database.py smoke \\
                 with self.assertRaisesRegex(policy_gate.PolicyFailure, "prohibited mutation"):
                     policy_gate.validate_v2_catalog_boundary(root, paths)
 
+    def test_prize_display_patch_rejects_accounting_fields(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            paths = self.copy_v2_catalog_boundary(root)
+            bundle = root / "openapi/bundled/admin.openapi.json"
+            contract = json.loads(bundle.read_text())
+            contract["components"]["schemas"]["AdminPrizeDisplayPatch"]["properties"]["exchange_points"] = {"type": "integer"}
+            bundle.write_text(json.dumps(contract))
+            with self.assertRaisesRegex(policy_gate.PolicyFailure, "exceeds its approved scope"):
+                policy_gate.validate_v2_catalog_boundary(root, paths)
+
     def test_v2_catalog_scheduled_worker_mutation_fails(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

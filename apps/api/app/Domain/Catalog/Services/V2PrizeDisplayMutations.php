@@ -50,7 +50,7 @@ trait V2PrizeDisplayMutations
     public function previewPrizeDisplay(V2AdminAuthorizationContext $context, string $gachaId, string $versionId, array $input): array
     {
         $this->authorization->authorizePermission($context, V2Permission::ManageCatalog);
-        $csv = app(V2PrizeImportCsv::class)->parse($input, false, true);
+        $csv = $this->displayCsv($input, false);
 
         return DB::transaction(function () use ($gachaId, $versionId, $csv): array {
             [, $version] = $this->displayParents($gachaId, $versionId, false);
@@ -62,7 +62,7 @@ trait V2PrizeDisplayMutations
     public function applyPrizeDisplay(V2AdminAuthorizationContext $context, string $gachaId, string $versionId, string $key, array $input): array
     {
         $admin = $this->authorization->authorizePermission($context, V2Permission::ManageCatalog);
-        $csv = app(V2PrizeImportCsv::class)->parse($input, true, true);
+        $csv = $this->displayCsv($input, true);
         $checksum = $input['plan_checksum'];
 
         return $this->execute($context, $admin, 'prize_display_csv', 'update', $key,
@@ -79,6 +79,32 @@ trait V2PrizeDisplayMutations
 
                 return (object) ['id' => $version->public_id, 'changed_count' => count($plan['changes'])];
             }, false, fn (object $row): array => (array) $row);
+    }
+
+
+    private function displayCsv(array $input, bool $apply): array
+    {
+        try {
+            return app(V2PrizeImportCsv::class)->parse($input, $apply, true);
+        } catch (V2CatalogException $exception) {
+            $errors = [];
+            foreach ($exception->details['errors'] as $error) {
+                $errors[] = ['行' => $error['row'], '管理ID' => '', '理由' => $error['message']];
+            }
+            $this->displayCsvError($errors, $exception->details);
+        }
+    }
+
+    private function displayCsvError(array $errors, array $details = []): never
+    {
+        $stream = fopen('php://temp', 'w+b');
+        app(V2CsvWriter::class)->write($stream, ['行', '管理ID', '理由'], $errors);
+        rewind($stream);
+        $errorCsv = stream_get_contents($stream);
+        fclose($stream);
+        throw new V2CatalogException('CSV_VALIDATION_FAILED', 422, 'CSVを確認してください。', [
+            ...$details, 'error_count' => count($errors), 'error_csv_base64' => base64_encode($errorCsv),
+        ]);
     }
 
     private function displayPlan(object $version, array $csv): array
@@ -114,14 +140,7 @@ trait V2PrizeDisplayMutations
             }
         }
         if ($errors !== []) {
-            $stream = fopen('php://temp', 'w+b');
-            app(V2CsvWriter::class)->write($stream, ['行', '管理ID', '理由'], $errors);
-            rewind($stream);
-            $errorCsv = stream_get_contents($stream);
-            fclose($stream);
-            throw new V2CatalogException('CSV_VALIDATION_FAILED', 422, 'CSVを確認してください。', [
-                'error_count' => count($errors), 'error_csv_base64' => base64_encode($errorCsv),
-            ]);
+            $this->displayCsvError($errors);
         }
         $checksum = hash('sha256', json_encode([$version->public_id, $csv['sha256'], $summary], JSON_THROW_ON_ERROR));
 

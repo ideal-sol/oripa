@@ -18427,19 +18427,10 @@
           "percentage"
         ],
         "properties": {
-          "grade_label": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "maxLength": 16
-          },
-          "display_name": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "maxLength": 191
+          "source_version_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "コピー元の版。景品IDと組み合わせて現在の表示訂正を引き継ぐ。"
           },
           "source_prize_id": {
             "type": "string",

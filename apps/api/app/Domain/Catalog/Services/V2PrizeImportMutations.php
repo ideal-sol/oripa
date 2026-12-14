@@ -66,7 +66,7 @@ trait V2PrizeImportMutations
             app(V2PrizeExternalIdService::class)->recordChanges($externalIdChanges, $context);
             $inventoryAudits = [];
             foreach ($plan['operations'] as $operation) {
-                if ($operation['action'] !== 'update') {
+                if ($operation['action'] !== 'update' || $operation['displayOnly']) {
                     continue;
                 }
                 $after = $operation['after'];

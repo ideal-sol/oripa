@@ -2535,8 +2535,7 @@ export interface AdminCompositionRank {
 
 export interface AdminCompositionPrize {
   source_prize_id?: string;
-  grade_label?: string | null;
-  display_name?: string | null;
+  source_version_id?: string;
   external_id?: string | null;
   name: string;
   presentation_asset_id: string;

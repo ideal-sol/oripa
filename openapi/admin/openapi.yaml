@@ -7777,16 +7777,7 @@ components:
       additionalProperties: false
       required: [name, presentation_asset_id, rank_id, exchange_points, cost_price, initial_inventory, shipping_only, percentage]
       properties:
-        grade_label:
-          type:
-          - string
-          - 'null'
-          maxLength: 16
-        display_name:
-          type:
-          - string
-          - 'null'
-          maxLength: 191
+        source_version_id: {type: string, format: uuid, description: コピー元の版。景品IDと組み合わせて現在の表示訂正を引き継ぐ。}
         source_prize_id: {type: string, format: uuid, description: コピー元景品。サーバーが画像と管理IDを検証して分類を継承。}
         banner_id: {type: string, format: uuid, description: 選択バナー。画像Assetと管理IDとの一致をサーバーで検証。}
         external_id: {$ref: '#/components/schemas/AdminExternalId'}

@@ -148,7 +148,8 @@ final class V2PrizeImportPlan
             $action = $prize === null ? 'create' : ($changes === [] ? 'unchanged' : 'update');
             $summary[$action]++;
             $rows[] = ['row' => $row, 'external_id' => $externalId, 'action' => $action, 'changes' => $changes];
-            $operations[] = compact('action', 'externalId', 'prize', 'relation', 'inventory', 'master', 'gachaRank', 'asset', 'after');
+            $displayOnly = array_column($changes, 'field') === ['grade_label'];
+            $operations[] = compact('displayOnly', 'action', 'externalId', 'prize', 'relation', 'inventory', 'master', 'gachaRank', 'asset', 'after');
             if ($after['quantity'] === 0) {
                 $warnings[] = $this->message($row, '枚数', 'ZERO_QUANTITY', '枚数が0です。');
             }

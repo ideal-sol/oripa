@@ -55,8 +55,9 @@ final class V2GachaCompositionService
             'ranks.*.rank_id' => 'required|uuid|distinct', 'ranks.*.rank_revision_number' => 'present|nullable|integer|min:1',
             'ranks.*.video_asset_id' => 'nullable|uuid',
             'prizes' => 'required|array|min:1|max:1000',
-            'prizes.*' => 'array:grade_label,display_name,source_prize_id,banner_id,exchange_only,external_id,name,presentation_asset_id,rank_id,exchange_points,cost_price,initial_inventory,shipping_only,percentage',
+            'prizes.*' => 'array:source_version_id,source_prize_id,banner_id,exchange_only,external_id,name,presentation_asset_id,rank_id,exchange_points,cost_price,initial_inventory,shipping_only,percentage',
             'prizes.*.banner_id' => 'nullable|uuid',
+            'prizes.*.source_version_id' => 'nullable|uuid',
             'prizes.*.source_prize_id' => 'nullable|uuid',
             'prizes.*.exchange_only' => 'sometimes|boolean',
             'prizes.*.name' => 'required|string|max:191', 'prizes.*.presentation_asset_id' => 'required|uuid',
@@ -196,6 +197,14 @@ final class V2GachaCompositionService
         $saved = $version === null ? collect() : V2PrizeDisplay::rows($version->id)->whereNotNull('d.revision')->get();
         $byExternal = $saved->whereNotNull('external_id')->keyBy('external_id');
         $bySource = $saved->keyBy('public_id');
+        $sourceVersions = $existing ? [] : array_column($payload['prizes'], 'source_version_id');
+        $copyDisplay = $sourceVersions === [] ? collect() : DB::table('catalog_gacha_version_prize_display as d')
+            ->join('catalog_gacha_version_prizes as r', 'r.id', '=', 'd.gacha_version_prize_id')
+            ->join('catalog_gacha_versions as v', 'v.id', '=', 'r.gacha_version_id')
+            ->join('catalog_prizes as p', 'p.id', '=', 'r.prize_id')
+            ->whereIn('v.public_id', $sourceVersions)->whereIn('p.public_id', array_column($payload['prizes'], 'source_prize_id'))
+            ->get(['v.public_id as version_id', 'p.public_id as prize_id', 'd.*'])
+            ->keyBy(fn ($row) => $row->version_id.'/'.$row->prize_id);
         if ($version === null) {
             $versionId = DB::table('catalog_gacha_versions')->insertGetId($attributes + [
                 'public_id' => (string) Str::uuid7(), 'gacha_id' => $gacha->id, 'version_number' => 1,
@@ -245,16 +254,10 @@ final class V2GachaCompositionService
             $prior = isset($prizeInput['external_id']) ? $byExternal->get($prizeInput['external_id']) : $bySource->get($prizeInput['source_prize_id'] ?? '');
             if ($prior !== null) {
                 V2PrizeDisplay::inherit($prior, $relationId, $exchangeOnly, true);
-            } elseif (! $existing) {
-                $patch = array_intersect_key($prizeInput, ['grade_label' => true, 'display_name' => true]);
-                if ($patch !== []) {
-                    $display = V2PrizeDisplay::values($patch, $exchangeOnly);
-                    if (array_filter($display, static fn ($value) => $value !== null) !== []) {
-                        DB::table('catalog_gacha_version_prize_display')->insert([...$display,
-                            'gacha_version_prize_id' => $relationId, 'revision' => 1, 'updated_at' => $now,
-                            'updated_by_admin_id' => $context->adminId,
-                        ]);
-                    }
+            } elseif (isset($prizeInput['source_version_id'], $prizeInput['source_prize_id']) && ! isset($prizeInput['banner_id'])) {
+                $source = $copyDisplay->get($prizeInput['source_version_id'].'/'.$prizeInput['source_prize_id']);
+                if ($source !== null) {
+                    V2PrizeDisplay::inherit($source, $relationId, $exchangeOnly, false);
                 }
             }
             DB::table('prize_inventories')->insert([

@@ -1,5 +1,5 @@
 // Generated from openapi/bundled/admin.openapi.json.
-// Contract SHA-256: 4549899dfbb364f81da055fc6e7f0d0a69e0f3b022e6511292f136df5cc42c17
+// Contract SHA-256: 7a59af6f62545f80a952517dc393b590a63044d9d780217a98b883740a111f5a
 // Do not edit manually.
 
 export const ADMIN_API_BASE_PATH = "/admin/api/v2" as const;
@@ -1774,8 +1774,7 @@ export interface AdminCompositionRank {
 
 export interface AdminCompositionPrize {
   source_prize_id?: string;
-  grade_label?: string | null;
-  display_name?: string | null;
+  source_version_id?: string;
   external_id?: string | null;
   name: string;
   presentation_asset_id: string;
