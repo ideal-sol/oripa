@@ -537,7 +537,13 @@ final class LoginGachaTest extends TestCase
         $copy = $this->mutate('POST', '/admin/api/v2/catalog/gacha-compositions', $projection)->assertCreated()->json('data');
         self::assertSame(2, DB::table('catalog_prizes')->where('gacha_id', DB::table('catalog_gachas')->where('public_id', $copy['id'])->value('id'))->where('exchange_only', true)->count());
         $user = $this->user();
-        $this->draw($user, $source, 'exchange-only-draw');
+        $draw = $this->draw($user, $source, 'exchange-only-draw');
+        $this->assertDatabaseHas('draw_results', ['public_id' => $draw['results'][0]['id'], 'grade_label' => null]);
+        foreach (['results', 'prize_counts'] as $collection) {
+            self::assertTrue($draw[$collection][0]['prize']['exchange_only']);
+            self::assertArrayHasKey('grade_label', $draw[$collection][0]['prize']);
+            self::assertNull($draw[$collection][0]['prize']['grade_label']);
+        }
         self::assertTrue(DB::table('user_prizes')->where('user_id', $user->id)->value('exchange_only_snapshot'));
         DB::statement('SET CONSTRAINTS ALL IMMEDIATE');
     }

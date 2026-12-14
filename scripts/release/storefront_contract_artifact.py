@@ -29,6 +29,17 @@ ALPHA_VERSION = re.compile(r"^(?P<family>[0-9]+)\.0\.0-alpha\.(?P<sequence>[0-9]
 SOURCE_CLIENT_VERSION = re.compile(
     r'^export const STOREFRONT_CLIENT_VERSION = "([^"]+)";$', re.MULTILINE
 )
+# Human-approved Public-only semantic change. These pins do not apply to any
+# other Alpha transition; all other breaking candidates keep the synchronized rule.
+DRAW_GRADE_BUNDLE = "2.0.0-alpha.62"
+DRAW_GRADE_TASK = "GRADEATDRAW-20261214"
+DRAW_GRADE_PUBLIC_SHA256 = "3abeaa9b649c17a84ec8390c43af58ad94161947697f61f6dca16078dba749de"
+DRAW_GRADE_UNCHANGED_CONTRACTS = {
+    "openapi/admin/openapi.yaml": "907e467bcf4983bf2893263ed9edeff1356d7dd61ae0301e8a1049c045fac667",
+    "openapi/bundled/admin.openapi.json": "7a59af6f62545f80a952517dc393b590a63044d9d780217a98b883740a111f5a",
+    "openapi/webhook/openapi.yaml": "f9459764d1b03b9c43a4defd54f75e26a4ec33a910812bf96433cfbf240927e2",
+    "openapi/bundled/webhook.openapi.json": "ca029bc6627d0314405b551e2ae6e8e4d19e6876ac43073cba93960463b36ebf",
+}
 
 
 class ArtifactError(RuntimeError):
@@ -337,6 +348,28 @@ def validate_governance(value: dict) -> dict:
     public_family, _ = alpha_identity(public.get("version"))
     if public_family != family:
         raise ArtifactError("public OpenAPI compatibility family mismatch")
+    draw_grade_transition = candidate_version == DRAW_GRADE_BUNDLE
+    if candidate.get("source_task_id") == DRAW_GRADE_TASK and not draw_grade_transition:
+        raise ArtifactError("draw-grade Alpha transition mismatch")
+    if draw_grade_transition and not (
+        candidate.get("source_task_id") == DRAW_GRADE_TASK
+        and release_mode == "contract-breaking" and breaking_change
+        and latest_version == "2.0.0-alpha.61"
+        and latest["manifest_sha256"] == "7a3edfbb6539fc1c5d4c03a75e01556284700743f6a1e7021e33a8203fbff0a2"
+        and latest["source_commit"] == "19e5f282521944cd7d2ca6ad2bc02db4b286b65c"
+        and public == {"version": "2.0.0-alpha.55", "operation_count": 101,
+                       "sha256": "aab2dcf346e406b64691a22162b1598390177e52e836c5d1747140c70add34c9"}
+        and contracts == {"public": "2.0.0-alpha.56", "admin": "2.0.0-alpha.50", "webhook": "2.0.0-alpha.48"}
+        and candidate["platform_version"] == latest["platform_version"]
+        and applications == latest["application_versions"]
+        and latest["contract_versions"] == {**contracts, "public": public["version"]}
+        and candidate.get("public_openapi_sha256") == DRAW_GRADE_PUBLIC_SHA256
+        and candidate.get("public_api_operation_count") == 101
+        and candidate_packages["@oripa/site-schema"]["version"] == "2.0.0-alpha.23"
+        and candidate_packages["@oripa/storefront-client"].get("required_capabilities")
+        == latest_packages["@oripa/storefront-client"]["required_capabilities"]
+    ):
+        raise ArtifactError("draw-grade Alpha transition mismatch")
     if release_mode == "package-only":
         if contracts["public"] != public.get("version"):
             raise ArtifactError("public OpenAPI immutable reference mismatch")
@@ -351,7 +384,7 @@ def validate_governance(value: dict) -> dict:
             for surface in ['admin', 'webhook']
         )
         if release_mode == 'contract-breaking':
-            other_contracts_valid = all(
+            other_contracts_valid = draw_grade_transition or all(
                 alpha_identity(contracts[surface]) == (public_family, public_sequence + 1)
                 for surface in ['admin', 'webhook']
             )
@@ -443,6 +476,12 @@ def read_source_client_runtime_version(repository: Path) -> str:
     return matches[0]
 
 
+def validate_draw_grade_unchanged_contracts(repository: Path) -> None:
+    for relative, digest in DRAW_GRADE_UNCHANGED_CONTRACTS.items():
+        if sha256_file(repository / relative) != digest:
+            raise ArtifactError(f"draw-grade unchanged contract mismatch: {relative}")
+
+
 def validate_source(repository: Path) -> dict:
     value = governance(repository)
     source = release_source(value)
@@ -473,6 +512,8 @@ def validate_source(repository: Path) -> dict:
     expected_public_sha256 = source["public_openapi_sha256"]
     if contracts["public"]["sha256"] != expected_public_sha256:
         raise ArtifactError("candidate Public OpenAPI content mismatch")
+    if source["bundle_version"] == DRAW_GRADE_BUNDLE:
+        validate_draw_grade_unchanged_contracts(repository)
 
     schema = packages["@oripa/site-schema"]
     if git_tree(repository, PACKAGE_PATHS["@oripa/site-schema"]) != schema["source_tree"]:

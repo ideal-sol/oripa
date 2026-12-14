@@ -3,6 +3,7 @@
 namespace Tests\V2;
 
 use App\Domain\Catalog\Services\V2CatalogFixtureImporter;
+use App\Domain\Draw\Exceptions\V2DrawException;
 use App\Domain\Draw\Services\V2CryptographicRandomSource;
 use App\Domain\Draw\Services\V2DrawService;
 use App\Domain\Identity\Enums\V2UserState;
@@ -10,6 +11,7 @@ use App\Domain\Identity\Services\V2PasswordPolicy;
 use App\Domain\Point\Services\V2PointService;
 use App\Models\V2\User;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -138,7 +140,7 @@ final class PublicPrizePresentationReadTest extends TestCase
         self::assertEquals($created['results'][0]['result_image_snapshot'], $result['result_image_snapshot']);
     }
 
-    public function test_version_prize_display_is_read_on_each_detail_draw_and_replay(): void
+    public function test_draws_keep_their_original_grade_but_use_the_current_corrected_name(): void
     {
         [$user, $gachaId, $fixture] = $this->fixture('pokezou');
         $prize = $fixture['prizes'][0]['public_id'];
@@ -157,6 +159,8 @@ final class PublicPrizePresentationReadTest extends TestCase
         };
         $original = $fixture['prizes'][0]['name'];
         $detail(null, $original);
+        $ungraded = $this->draw($user, $gachaId, 1, 'presentation-ungraded');
+        $this->assertPrizeDisplay($ungraded, $prize, null, $original);
         $relation = DB::table('catalog_gacha_version_prizes as r')
             ->join('catalog_prizes as p', 'p.id', '=', 'r.prize_id')
             ->where('r.gacha_version_id', $gacha->published_version_id)->where('p.public_id', $prize)->value('r.id');
@@ -165,29 +169,88 @@ final class PublicPrizePresentationReadTest extends TestCase
             'display_name' => '訂正後', 'revision' => 1, 'updated_at' => now()]);
         $detail('PSA10', '訂正後');
         $created = $this->draw($user, $gachaId, 1);
-        $check = static function (array $response, ?string $grade, string $name) use ($prize): void {
-            foreach (['results', 'prize_counts', 'high_rank_results'] as $collection) {
-                foreach ($response[$collection] as $item) {
-                    if (($item['prize']['id'] ?? null) === $prize) {
-                        self::assertArrayHasKey('grade_label', $item['prize']);
-                        self::assertSame($grade, $item['prize']['grade_label']);
-                        self::assertSame($name, $item['prize']['name']);
-                    }
-                }
-            }
-            self::assertSame($prize, $response['results'][0]['prize']['id']);
-        };
-        $check($created, 'PSA10', '訂正後');
+        $this->assertPrizeDisplay($created, $prize, 'PSA10', '訂正後');
         $snapshot = DB::table('draw_requests')->where('public_id', $created['id'])->value('response_data');
         self::assertStringNotContainsString('grade_label', $snapshot);
-        foreach (['BGS10', null] as $label) {
+        $previous = [['presentation-ungraded', $ungraded, null], ['presentation-draw-1', $created, 'PSA10']];
+        foreach (['PSA9', null] as $label) {
             $name = $label === null ? null : '訂正2';
             $display->update(['grade_label' => $label, 'display_name' => $name]);
             $detail($label, $name ?? $original);
-            $check(app(V2DrawService::class)->get($user, $created['id']), $label, $name ?? $original);
-            $check($this->draw($user, $gachaId, 1), $label, $name ?? $original);
+            if ($label === 'PSA9') {
+                $next = $this->draw($user, $gachaId, 1, 'presentation-new-grade');
+                $this->assertPrizeDisplay($next, $prize, 'PSA9', '訂正2');
+                $previous[] = ['presentation-new-grade', $next, 'PSA9'];
+            }
+            $beforeRead = $this->drawState();
+            foreach ($previous as [$key, $draw, $grade]) {
+                $this->assertPrizeDisplay(app(V2DrawService::class)->get($user, $draw['id']), $prize, $grade, $name ?? $original);
+                $replayed = $this->draw($user, $gachaId, 1, $key);
+                self::assertTrue($replayed['idempotent_replay']);
+                self::assertSame($draw['id'], $replayed['id']);
+                $this->assertPrizeDisplay($replayed, $prize, $grade, $name ?? $original);
+            }
+            self::assertSame($beforeRead, $this->drawState());
         }
+        self::assertSame([null, 'PSA10', 'PSA9'], DB::table('draw_results')->orderBy('id')->pluck('grade_label')->all());
         self::assertSame($snapshot, DB::table('draw_requests')->where('public_id', $created['id'])->value('response_data'));
+    }
+
+    private function assertPrizeDisplay(array $response, string $id, ?string $grade, string $name): void
+    {
+        foreach (['results', 'high_rank_results', 'prize_counts'] as $collection) {
+            $matching = collect($response[$collection])->where('prize.id', $id);
+            self::assertNotEmpty($matching->all(), $collection);
+            foreach ($matching as $item) {
+                self::assertArrayHasKey('grade_label', $item['prize']);
+                self::assertSame($grade, $item['prize']['grade_label']);
+                self::assertSame($name, $item['prize']['name']);
+            }
+        }
+    }
+
+    public function test_migration_leaves_existing_draws_ungraded_even_when_a_correction_exists(): void
+    {
+        [$user, $gachaId, $fixture] = $this->fixture();
+        $draw = $this->draw($user, $gachaId, 1);
+        $result = DB::table('draw_results')->where('public_id', $draw['results'][0]['id'])->firstOrFail();
+        DB::table('catalog_gacha_version_prize_display')->insert([
+            'gacha_version_prize_id' => $result->gacha_version_prize_id, 'grade_label' => 'PSA10',
+            'display_name' => '訂正済み（PSA10）', 'revision' => 1, 'updated_at' => now(),
+        ]);
+        // Recreate the pre-migration schema within this test's rolled-back transaction.
+        DB::statement('SET CONSTRAINTS ALL IMMEDIATE');
+        DB::statement('ALTER TABLE draw_results DROP COLUMN grade_label');
+        (require database_path('migrations-v2/2026_12_14_000123_add_grade_label_to_draw_results.php'))->up();
+
+        $this->assertDatabaseHas('draw_results', ['id' => $result->id, 'grade_label' => null]);
+        foreach ([app(V2DrawService::class)->get($user, $draw['id']), $this->draw($user, $gachaId, 1)] as $response) {
+            $this->assertPrizeDisplay($response, $fixture['prizes'][0]['public_id'], null, '訂正済み（PSA10）');
+        }
+    }
+
+    public function test_grade_snapshot_rolls_back_on_a_failure_after_bulk_insert(): void
+    {
+        [$user, $gachaId] = $this->fixture();
+        $relation = DB::table('catalog_gacha_version_prizes')->orderBy('sort_order')->value('id');
+        DB::table('catalog_gacha_version_prize_display')->insert(['gacha_version_prize_id' => $relation,
+            'grade_label' => 'PSA10', 'revision' => 1, 'updated_at' => now()]);
+        $before = $this->drawState();
+        $observed = [];
+        DB::listen(static function (QueryExecuted $query) use (&$observed): void {
+            if (str_starts_with($query->sql, 'insert into "draw_results"')) {
+                $observed = DB::table('draw_results')->orderBy('id')->pluck('grade_label')->all();
+                throw new \RuntimeException('Synthetic failure after draw results were inserted.');
+            }
+        });
+        try {
+            $this->draw($user, $gachaId, 5);
+            self::fail('Draw should have rolled back.');
+        } catch (V2DrawException $exception) {
+            self::assertSame('DRAW_INTERNAL_ERROR', $exception->errorCode);
+        }
+        self::assertSame(['PSA10', 'PSA10', 'PSA10', null, null], $observed);
+        self::assertSame($before, $this->drawState());
     }
 
     public function test_public_rank_video_paths_deliver_content_without_admin_authentication(): void
@@ -272,6 +335,11 @@ final class PublicPrizePresentationReadTest extends TestCase
     public function test_multiple_awards_in_same_rank_keep_distinct_thumbnails_and_read_order(): void
     {
         [$user, $gachaId, $fixture] = $this->fixture();
+        $relations = DB::table('catalog_gacha_version_prizes')->orderBy('sort_order')->pluck('id');
+        foreach (['PSA10', 'BGS9'] as $index => $grade) {
+            DB::table('catalog_gacha_version_prize_display')->insert(['gacha_version_prize_id' => $relations[$index],
+                'grade_label' => $grade, 'revision' => 1, 'updated_at' => now()]);
+        }
         $created = $this->draw($user, $gachaId, 5);
         Auth::guard('v2_user')->setUser($user);
         $read = $this->getJson('/api/v2/draw-requests/'.$created['id'])->assertOk()->json();
@@ -284,6 +352,10 @@ final class PublicPrizePresentationReadTest extends TestCase
         self::assertNotSame($first['prize']['presentation_asset']['id'], $fourth['prize']['presentation_asset']['id']);
         self::assertSame($first['rank_lineup_image'], $fourth['rank_lineup_image']);
         self::assertSame([3, 2], array_column($read['prize_counts'], 'count'));
+        foreach ([$created, $read] as $response) {
+            $this->assertPrizeDisplay($response, $fixture['prizes'][0]['public_id'], 'PSA10', $fixture['prizes'][0]['name']);
+            $this->assertPrizeDisplay($response, $fixture['prizes'][2]['public_id'], 'BGS9', $fixture['prizes'][2]['name']);
+        }
         foreach ($read['high_rank_results'] as $result) {
             self::assertSame($first['rank_lineup_image'], $result['rank_lineup_image']);
         }
@@ -376,10 +448,10 @@ final class PublicPrizePresentationReadTest extends TestCase
         ]);
     }
 
-    private function draw(User $user, string $gachaId, int $count): array
+    private function draw(User $user, string $gachaId, int $count, ?string $key = null): array
     {
         return app(V2DrawService::class)->create($user, $gachaId, $count,
-            'presentation-draw-'.$count, (string) Str::uuid7());
+            $key ?? 'presentation-draw-'.$count, (string) Str::uuid7());
     }
 
     private function drawState(): string

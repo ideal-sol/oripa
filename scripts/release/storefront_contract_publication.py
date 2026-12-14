@@ -211,6 +211,8 @@ def authorize(
     artifact_contract.validate_source(repository)
     require(candidate.get("source_commit") is None, "candidate_source_authority_conflict")
     version = str(candidate.get("bundle_version", ""))
+    if version == artifact_contract.DRAW_GRADE_BUNDLE:
+        require(source_task_id == artifact_contract.DRAW_GRADE_TASK, "draw_grade_source_task_mismatch")
     name = artifact_name(version)
 
     query = urllib.parse.urlencode({"name": name, "per_page": "100"})

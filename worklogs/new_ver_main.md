@@ -15113,3 +15113,11 @@ Strict Change / R3, Application Runtime Activation deferred. The locked Predis r
 ## REL-061 — Bundle alpha.61 publication ledger
 
 R3 / Strict Change / Runtime Activation none. Reconciled Artifact 16734958906 against its exact-ID readback, preserving all 40 predecessors and clearing the candidate. Storefront adoption is a separate change. Artifact Release Lock stays held through ledger merge and closeout. [Release record](../docs/operations/releases/storefront-contract-artifact.md#rel-061-effect-series-and-version-prize-display-corrections-contract-alpha61-reconciliation).
+
+## GRADEATDRAW-20261214 — Record the grade at draw time
+
+Strict Change / R3. Application Runtime Activation deferred. The draw transaction reads grade labels in its existing prize metadata query. One request uses one version and the unique version/prize relation, so repeated wins of the same prize share a grade even when an administrator edits the lineup concurrently. This read acquires no additional row locks. Bulk result insertion stores the grade alongside the win. Results from before this change, exchange-only prizes and point returns have no recorded grade.
+
+The initial response, result retrieval and idempotent replay use the recorded grade and the current corrected name. The existing response body and prize ownership history remain intact. The Draft PR records final-head validation and the 1,000-draw performance gate. Shared migration application, artifact publication and runtime activation require separate approval.
+
+Migration 000123 is reserved for this change under the allocation lock. The subsequent charge feature retains migration 000124, Public alpha.57, Admin alpha.51 and Client/Testkit alpha.63. Human approved an Alpha-only breaking transition for the recorded-grade semantics: Public alpha.56 and Client/Testkit alpha.62 with the predecessor Admin alpha.50, Webhook alpha.48 and Site Schema alpha.23. The planned direct OLD Test adoption of alpha.62 requires its published release and separate authorization.
