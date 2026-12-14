@@ -928,6 +928,14 @@ registration, then rechecks eligibility. Conflicting changes require manual
 reconciliation against the private before-copy. Create the new plan after
 registration succeeds. Existing sessions retain their original plan hash.
 
+For the failed build-only PR 296 session, the administrator may run the same
+installed enrollment command with the single argument `--retire-failed-sf296`
+before enrollment. It checks the original failure, stopped transient unit and
+empty process group, identical successor plan inputs, accepted journal and
+serving release. It records retirement beside the original journal. Retired
+sessions reject both preparation and execution. Other incomplete sessions
+continue to block enrollment.
+
 ## Conditional API recipe and Debian pin checks
 
 When the selected application's backend Dockerfile changes, compare its exact

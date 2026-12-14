@@ -1,3 +1,14 @@
+## OLDGRADE-20261214 — OLD Test direct draw contract enrollment
+
+Strict Change / R3 / Application Runtime Activation deferred. Issue none.
+Bind the reviewed draw display changes to their issued contract bytes and the
+serving Storefront consumer. Verify the publisher's ledger receipt. Reconcile
+the failed build-only predecessor against its failure evidence and accepted
+successor under the deployment locks. Preserve both journals, persist the
+retirement separately and block further execution of the retired selection.
+The PR records the fixed-head review and checks. Host adoption and application
+activation are separate operations.
+
 ## ADMINNODE-20261211 — OLD Test Admin Node verification
 
 Strict Change / R3 / Application Runtime Activation deferred. Issue none.
