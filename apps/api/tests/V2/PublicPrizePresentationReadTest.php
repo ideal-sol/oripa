@@ -18,6 +18,8 @@ use Tests\TestCase;
 
 final class PublicPrizePresentationReadTest extends TestCase
 {
+    use Fixtures\DrawSnapshotAssertions;
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -215,7 +217,7 @@ final class PublicPrizePresentationReadTest extends TestCase
             ->assertUnauthorized();
         self::assertSame($storedPaths, DB::table('catalog_presentation_assets')->orderBy('id')->pluck('public_path')->all());
         $saved = DB::table('draw_requests')->where('public_id', $created['id'])->value('response_data');
-        self::assertEquals($created, json_decode($saved, true, flags: JSON_THROW_ON_ERROR));
+        $this->assertDrawMatchesUngradedSnapshot($created, $saved);
         Auth::guard('v2_user')->setUser($user);
         $read = $this->getJson('/api/v2/draw-requests/'.$created['id'])->assertOk()->json();
         self::assertEquals($created['presentation'], $read['presentation']);
