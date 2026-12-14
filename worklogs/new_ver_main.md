@@ -15097,6 +15097,8 @@ Release候補はPublic alpha.55、Admin alpha.50、Client/Testkit alpha.61。Sit
 
 DB shard 2の1,000回抽選はp95が2,276.691msで基準の2,000msを超過した。隔離PostgreSQLで同じ抽選結果を用いて比較すると、従来の表示訂正クエリは同一景品の当選1,000件を返した。訂正の存在する版別景品だけを取得するよう修正し、返却行数は訂正なしで0行、訂正1件で1行になった。各条件20組の交互計測で応答内容は一致し、表示処理の中央値はそれぞれ7.24msから4.86ms、92.57msから37.27msに短縮した。CIの失敗標本にはSQLの個別時間がなく、超過の全量は帰属できない。Predis単独更新のPR #783を取り込んだHEADで、既存の全shardの基準を再検証する。
 
+Predis v3.8.1の正式Squashを統合。統合直後のPRイベントは旧Base SHAを捕捉しPolicy Gateで停止した（Run 49246345540）。PR本文を保護mainおよび実差分48パスと照合し、修正済みメタデータを伴う新しいPRイベントで正式検証する。
+
 ## DEPSEC-20261211 — Composer security prerequisite for #775
 
 Strict Change / R3 / Application Runtime Activation deferred. Issue none.
