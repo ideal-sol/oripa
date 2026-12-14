@@ -436,7 +436,7 @@ paths:
       summary: Slugで公開中Gacha詳細を取得する
       x-idempotency: safe
       x-rate-limit: public-read
-      x-cache-policy: public-60-seconds
+      x-cache-policy: public-must-revalidate
       x-stability: alpha
       security: []
       parameters:
@@ -462,7 +462,7 @@ paths:
       summary: Opaque Public IDで公開中Gacha詳細を取得する
       x-idempotency: safe
       x-rate-limit: public-read
-      x-cache-policy: public-60-seconds
+      x-cache-policy: public-must-revalidate
       x-stability: alpha
       security: []
       parameters:
@@ -4946,6 +4946,7 @@ components:
       additionalProperties: false
       required: [id, name, rank_id, presentation_asset, total_inventory, display_order]
       properties:
+        grade_label: {type: [string, 'null'], maxLength: 16}
         exchange_only:
           type: boolean
           description: バナー選択時に確定した交換限定条件。trueの場合は発送不可。
@@ -4990,6 +4991,7 @@ components:
         - ranks
         - probability_stages
       properties:
+        effect_series: {type: [string, 'null'], enum: [pokezou, iseki, battle, orika, null]}
         presentation:
           type: object
           additionalProperties: false
@@ -5530,6 +5532,7 @@ components:
       additionalProperties: false
       required: [id, name, presentation_asset]
       properties:
+        grade_label: {type: [string, 'null'], maxLength: 16}
         exchange_only: {type: boolean, description: 当選時の交換限定スナップショット。}
         id:
           $ref: '#/components/schemas/OpaqueId'

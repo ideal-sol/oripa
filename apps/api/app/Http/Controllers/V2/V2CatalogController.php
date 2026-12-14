@@ -126,7 +126,7 @@ final class V2CatalogController
             return $this->success(
                 ['data' => $this->catalog->getByPublicId($gachaId)],
                 $request,
-                (string) config('v2_catalog.collection_cache_control')
+                'public, no-cache, must-revalidate'
             );
         } catch (V2CatalogException $exception) {
             return $this->problem($request, $exception);
@@ -139,7 +139,7 @@ final class V2CatalogController
             return $this->success(
                 ['data' => $this->catalog->getBySlug($slug)],
                 $request,
-                (string) config('v2_catalog.collection_cache_control')
+                'public, no-cache, must-revalidate'
             );
         } catch (V2CatalogException $exception) {
             return $this->problem($request, $exception);

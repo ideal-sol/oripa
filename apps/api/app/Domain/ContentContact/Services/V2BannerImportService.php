@@ -105,9 +105,10 @@ final class V2BannerImportService
     public function failureCsv(V2AdminAuthorizationContext $context, string $publicId): string
     {
         $job = $this->show($context, $publicId);
-        $modelNumberProvided = DB::table('content_banner_import_rows')
-            ->where('job_id', DB::table('content_banner_import_jobs')->select('id')->where('public_id', $publicId))
-            ->where('model_number_provided', true)->exists();
+        $sourceRows = DB::table('content_banner_import_rows')
+            ->where('job_id', DB::table('content_banner_import_jobs')->select('id')->where('public_id', $publicId));
+        $modelNumberProvided = (clone $sourceRows)->where('model_number_provided', true)->exists();
+        $grades = $sourceRows->where('grade_label_provided', true)->pluck('grade_label', 'row_number');
         $stream = fopen('php://temp', 'w+');
         try {
             $rows = [];
@@ -116,10 +117,12 @@ final class V2BannerImportService
                     $rows[] = ['管理ID' => $row['external_id'], 'タイトル' => $row['title'], '画像URL' => '',
                         'カテゴリ' => $row['category'],
                         ...($modelNumberProvided ? ['型番' => $row['model_number']] : []),
+                        ...($grades->isNotEmpty() ? ['鑑定の表記' => $grades->get($row['row'])] : []),
                         '失敗理由' => $row['error_code']];
                 }
             }
-            app(V2CsvWriter::class)->write($stream, ['管理ID', 'タイトル', '画像URL', 'カテゴリ', ...($modelNumberProvided ? ['型番'] : []), '失敗理由'], $rows);
+            app(V2CsvWriter::class)->write($stream, ['管理ID', 'タイトル', '画像URL', 'カテゴリ',
+                ...($modelNumberProvided ? ['型番'] : []), ...($grades->isNotEmpty() ? ['鑑定の表記'] : []), '失敗理由'], $rows);
             rewind($stream);
             return stream_get_contents($stream);
         } finally {

@@ -89,6 +89,28 @@ final class PrizeImportTest extends TestCase
         self::assertSame(1, $this->preview($this->input())['summary']['unchanged']);
     }
 
+    public function test_historical_registration_is_linked_only_with_corresponding_evidence(): void
+    {
+        // Reproduce the original insert without the new nullable source column.
+        DB::unprepared("CREATE FUNCTION omit_registration_link() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN NEW.source_banner_id := NULL; RETURN NEW; END $$");
+        DB::unprepared("CREATE TRIGGER omit_registration_link BEFORE INSERT ON catalog_prizes FOR EACH ROW EXECUTE FUNCTION omit_registration_link()");
+        $this->freezeSecond();
+        $this->import();
+        $registered = DB::table('catalog_prizes')->where('external_id', 'CARD-001')->firstOrFail();
+        self::assertNull($registered->source_banner_id);
+        $unproven = (array) $registered;
+        unset($unproven['id']);
+        $unproven['public_id'] = (string) Str::uuid7();
+        $unproven['code'] = 'historical-unproven';
+        $other = DB::table('catalog_prizes')->insertGetId($unproven);
+
+        $migration = require database_path('migrations-v2/2026_12_14_000123_add_effect_series_and_prize_grades.php');
+        $migration->linkRecordedImports();
+        $banner = DB::table('content_banners')->where('public_id', $this->banner['id'])->value('id');
+        self::assertDatabaseHas('catalog_prizes', ['id' => $registered->id, 'source_banner_id' => $banner]);
+        self::assertDatabaseHas('catalog_prizes', ['id' => $other, 'source_banner_id' => null]);
+    }
+
     public function test_preview_is_read_only_create_replay_and_history_are_canonical(): void
     {
         $before = $this->snapshot();
@@ -102,6 +124,7 @@ final class PrizeImportTest extends TestCase
         $result = $this->apply($request, $key);
         $prize = DB::table('catalog_prizes')->where('external_id', 'CARD-001')->firstOrFail();
         self::assertSame('Library name', $prize->display_name);
+        self::assertSame(DB::table('content_banners')->where('public_id', $this->banner['id'])->value('id'), $prize->source_banner_id);
         self::assertSame($this->bannerInput['asset_id'], DB::table('catalog_presentation_assets')->where('id', $prize->presentation_asset_id)->value('public_id'));
         self::assertTrue((bool) $prize->is_visible);
         $after = $this->snapshot();

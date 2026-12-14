@@ -120,7 +120,7 @@ final class V2DrawService
                         );
                     }
 
-                    return $response;
+                    return $this->withCurrentGrades($response);
                 }
                 $gacha = DB::table('catalog_gachas')
                     ->where('public_id', $gachaPublicId)
@@ -449,7 +449,7 @@ final class V2DrawService
                     'draw.completed:'.$drawRequest->public_id
                 );
 
-                return $response;
+                return $this->withCurrentGrades($response);
             });
         } catch (Throwable $exception) {
             $mapped = $this->mapException($exception);
@@ -515,9 +515,38 @@ final class V2DrawService
 
         $response = $this->canonicalResponse($request);
 
-        return array_key_exists('presentation', $response)
+        return $this->withCurrentGrades(array_key_exists('presentation', $response)
             ? $response
-            : $this->readPresentation($request, $response);
+            : $this->readPresentation($request, $response));
+    }
+
+    private function withCurrentGrades(array $response): array
+    {
+        $collections = ['results', 'high_rank_results', 'prize_counts'];
+        $ids = [];
+        foreach ($collections as $collection) {
+            foreach ($response[$collection] ?? [] as $item) {
+                if (isset($item['prize']['id'])) {
+                    $ids[$item['prize']['id']] = true;
+                }
+            }
+        }
+        if ($ids === []) {
+            return $response;
+        }
+        $labels = DB::table('catalog_prizes as prize')
+            ->join('content_banners as library', 'library.id', '=', 'prize.source_banner_id')
+            ->where('library.status', '<>', 'archived')->whereIn('prize.public_id', array_keys($ids))
+            ->pluck('library.grade_label', 'prize.public_id');
+        foreach ($collections as $collection) {
+            foreach ($response[$collection] ?? [] as $key => $item) {
+                if (isset($item['prize']['id'])) {
+                    $response[$collection][$key]['prize']['grade_label'] = $labels->get($item['prize']['id']);
+                }
+            }
+        }
+
+        return $response;
     }
 
     private function readPresentation(DrawRequest $request, array $response): array

@@ -405,7 +405,7 @@ final class V2CatalogReadService
             'gv.price_points',
             DB::raw('COALESCE(inventory_totals.total_count, 0) as total_count'),
             DB::raw('COALESCE(inventory_totals.remaining_count, 0) as remaining_count'),
-            'gv.daily_draw_limit',
+            'gv.daily_draw_limit', 'gv.effect_series',
             'gv.audience_code',
             'gv.member_rank_mode',
             'gv.member_rank_level',
@@ -514,6 +514,7 @@ final class V2CatalogReadService
             $row,
             CarbonImmutable::now('UTC')->startOfSecond()
         );
+        $result['effect_series'] = $row->effect_series;
         $result['description'] = $row->description;
         $result['presentation'] = ['conditions' => V2GachaPurchaseCondition::conditions($row), 'purchase_progress' => null];
         $result['notices'] = $row->notices;
@@ -610,6 +611,7 @@ final class V2CatalogReadService
             ->join('catalog_prizes as prize', 'prize.id', '=', 'relation.prize_id')
             ->join('catalog_gacha_ranks as gacha_rank', 'gacha_rank.id', '=', 'relation.gacha_rank_id')
             ->join('catalog_rank_masters as master', 'master.id', '=', 'gacha_rank.rank_master_id')
+            ->leftJoin('content_banners as library', fn ($join) => $join->on('library.id', '=', 'prize.source_banner_id')->where('library.status', '<>', 'archived'))
             ->join('prize_inventories as inventory', 'inventory.gacha_version_prize_id', '=', 'relation.id')
             ->leftJoin('catalog_presentation_assets as asset', function ($join): void {
                 $join->on('asset.id', '=', 'relation.presentation_asset_id')
@@ -622,7 +624,7 @@ final class V2CatalogReadService
             ->orderBy('relation.sort_order')
             ->orderBy('relation.id')
             ->get([
-                'prize.public_id', 'relation.display_name', 'master.public_id as rank_public_id',
+                'prize.public_id', 'library.grade_label', 'relation.display_name', 'master.public_id as rank_public_id',
                 'relation.sort_order', 'relation.shipping_only', 'relation.exchange_only', 'inventory.total_quantity',
                 'asset.public_id as asset_public_id', 'asset.is_public as asset_is_public',
                 'asset.checksum_sha256 as asset_checksum_sha256',
@@ -631,6 +633,7 @@ final class V2CatalogReadService
             ])->map(fn (object $prize): array => [
                 'id' => $prize->public_id,
                 'name' => $prize->display_name,
+                'grade_label' => $prize->grade_label,
                 'rank_id' => $prize->rank_public_id,
                 'presentation_asset' => $this->asset($prize),
                 'total_inventory' => (int) $prize->total_quantity,

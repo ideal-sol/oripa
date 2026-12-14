@@ -264,6 +264,7 @@ final class V2CatalogFixtureImporter
                 'price_points' => $version['price_points'],
                 'total_count' => $version['total_count'],
                 'daily_draw_limit' => $version['daily_draw_limit'] ?? 0,
+                'effect_series' => $version['effect_series'] ?? null,
                 'audience_code' => $version['audience_code'] ?? 'all_users',
                 ...V2GachaPurchaseCondition::validate($version),
                 'first_time_eligible_days' => $version['first_time_eligible_days'] ?? 7,
@@ -596,6 +597,7 @@ final class V2CatalogFixtureImporter
                 || ! is_int($version['total_count'])
                 || $version['total_count'] <= 0
                 || ! is_int($version['daily_draw_limit'] ?? 0)
+                || ! in_array($version['effect_series'] ?? null, [null, 'pokezou', 'iseki', 'battle', 'orika'], true)
                 || ($version['daily_draw_limit'] ?? 0) < 0
                 || ! in_array(
                     $version['audience_code'] ?? 'all_users',

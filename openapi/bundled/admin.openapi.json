@@ -18680,6 +18680,19 @@
             ],
             "minimum": 1
           },
+          "effect_series": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "pokezou",
+              "iseki",
+              "battle",
+              "orika",
+              null
+            ]
+          },
           "daily_draw_limit": {
             "type": "integer",
             "minimum": 0
@@ -25217,6 +25230,19 @@
             ],
             "minimum": 0
           },
+          "effect_series": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "pokezou",
+              "iseki",
+              "battle",
+              "orika",
+              null
+            ]
+          },
           "daily_draw_limit": {
             "type": "integer",
             "minimum": 0
@@ -25397,6 +25423,19 @@
               "null"
             ],
             "minimum": 0
+          },
+          "effect_series": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "pokezou",
+              "iseki",
+              "battle",
+              "orika",
+              null
+            ]
           },
           "daily_draw_limit": {
             "type": "integer",
@@ -25771,6 +25810,19 @@
             "type": "integer",
             "minimum": 1
           },
+          "effect_series": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "pokezou",
+              "iseki",
+              "battle",
+              "orika",
+              null
+            ]
+          },
           "daily_draw_limit": {
             "type": "integer",
             "minimum": 0
@@ -25928,6 +25980,19 @@
           "total_count": {
             "type": "integer",
             "minimum": 1
+          },
+          "effect_series": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "pokezou",
+              "iseki",
+              "battle",
+              "orika",
+              null
+            ]
           },
           "daily_draw_limit": {
             "type": "integer",
@@ -26619,6 +26684,19 @@
             ],
             "minimum": 0
           },
+          "effect_series": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "pokezou",
+              "iseki",
+              "battle",
+              "orika",
+              null
+            ]
+          },
           "daily_draw_limit": {
             "type": "integer",
             "minimum": 0
@@ -26853,6 +26931,19 @@
               "null"
             ],
             "minimum": 0
+          },
+          "effect_series": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "pokezou",
+              "iseki",
+              "battle",
+              "orika",
+              null
+            ]
           },
           "daily_draw_limit": {
             "type": "integer",
@@ -30140,6 +30231,13 @@
           "title"
         ],
         "properties": {
+          "grade_label": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 16
+          },
           "exchange_only": {
             "type": "boolean",
             "default": false,
@@ -30214,6 +30312,13 @@
           "updated_at"
         ],
         "properties": {
+          "grade_label": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 16
+          },
           "exchange_only": {
             "type": "boolean",
             "default": false,

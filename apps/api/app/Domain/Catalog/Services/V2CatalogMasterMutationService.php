@@ -667,6 +667,7 @@ final class V2CatalogMasterMutationService
                     'notices' => $payload['notices'],
                     'price_points' => $payload['price_points'],
                     'total_count' => $payload['total_count'],
+                    ...(array_key_exists('effect_series', $payload) ? ['effect_series' => $payload['effect_series']] : []),
                     'daily_draw_limit' => $payload['daily_draw_limit'],
                     'audience_code' => $payload['audience_code'],
                     'member_rank_mode' => $payload['member_rank_mode'] ?? 'none',
@@ -900,6 +901,7 @@ final class V2CatalogMasterMutationService
                     'notices' => $payload['notices'],
                     'price_points' => $payload['price_points'],
                     'total_count' => $payload['total_count'],
+                    ...(array_key_exists('effect_series', $payload) ? ['effect_series' => $payload['effect_series']] : []),
                     'daily_draw_limit' => $payload['daily_draw_limit'],
                     'audience_code' => $payload['audience_code'],
                     'member_rank_mode' => $payload['member_rank_mode'] ?? 'none',
@@ -1518,6 +1520,7 @@ final class V2CatalogMasterMutationService
                     $gacha,
                     [
                         ...$this->validateGachaVersion($payload, false),
+                        'effect_series' => $source->effect_series,
                         'daily_draw_limit' => (int) ($source->daily_draw_limit ?? 0),
                         'audience_code' => $source->audience_code ?? 'all_users',
                         'member_rank_mode' => $source->member_rank_mode ?? 'none',
@@ -1820,6 +1823,7 @@ final class V2CatalogMasterMutationService
                 $now = now()->startOfSecond();
                 $publicId = (string) Str::uuid7();
                 $code = 'prize-'.str_replace('-', '', $publicId);
+                $selection = app(V2ExchangeOnlyClassification::class)->selection($payload);
                 DB::table('catalog_prizes')->insert([
                     'public_id' => $publicId,
                     'code' => $code,
@@ -1831,7 +1835,7 @@ final class V2CatalogMasterMutationService
                     'description' => null,
                     'display_price' => 0,
                     'exchange_points' => $payload['exchange_points'],
-                    'exchange_only' => app(V2ExchangeOnlyClassification::class)->resolve($payload),
+                    ...$selection,
                     'shipping_only' => $payload['shipping_only'] ?? false,
                     'cost_price' => $payload['cost_price'],
                     'is_visible' => $payload['is_active'],
@@ -1857,7 +1861,7 @@ final class V2CatalogMasterMutationService
                     'description' => null,
                     'display_price' => 0,
                     'exchange_points' => $payload['exchange_points'],
-                    'exchange_only' => app(V2ExchangeOnlyClassification::class)->resolve($payload),
+                    'exchange_only' => $selection['exchange_only'],
                     'shipping_only' => $payload['shipping_only'] ?? false,
                     'cost_price' => $payload['cost_price'],
                     'is_visible' => $payload['is_active'],
@@ -2077,13 +2081,16 @@ final class V2CatalogMasterMutationService
                     $admin,
                     $idempotencyKey
                 );
+                $selection = $gacha->first_published_at === null
+                    ? app(V2ExchangeOnlyClassification::class)->selection($payload, $prize)
+                    : ['exchange_only' => (bool) $relation->exchange_only, 'source_banner_id' => $prize->source_banner_id];
                 DB::table('catalog_prizes')->where('id', $prize->id)->update([
                     'external_id' => array_key_exists('external_id', $payload) ? $payload['external_id'] : $prize->external_id,
                     'rank_id' => $rank->id,
                     'presentation_asset_id' => $asset?->id,
                     'display_name' => $payload['name'],
                     'exchange_points' => $payload['exchange_points'],
-                    'exchange_only' => $gacha->first_published_at === null ? app(V2ExchangeOnlyClassification::class)->resolve($payload, $prize) : (bool) $relation->exchange_only,
+                    ...$selection,
                     'shipping_only' => $payload['shipping_only'] ?? (bool) $relation->shipping_only,
                     'cost_price' => $payload['cost_price'],
                     'is_visible' => $payload['is_active'],
@@ -2098,7 +2105,7 @@ final class V2CatalogMasterMutationService
                     'presentation_asset_id' => $asset?->id,
                     'display_name' => $payload['name'],
                     'exchange_points' => $payload['exchange_points'],
-                    'exchange_only' => $gacha->first_published_at === null ? app(V2ExchangeOnlyClassification::class)->resolve($payload, $prize) : (bool) $relation->exchange_only,
+                    'exchange_only' => $selection['exchange_only'],
                     'shipping_only' => $payload['shipping_only'] ?? (bool) $relation->shipping_only,
                     'cost_price' => $payload['cost_price'],
                     'is_visible' => $payload['is_active'],
@@ -2372,12 +2379,15 @@ final class V2CatalogMasterMutationService
                     $admin,
                     $idempotencyKey
                 );
+                $selection = $gacha->first_published_at === null
+                    ? app(V2ExchangeOnlyClassification::class)->selection($payload, $prize)
+                    : ['exchange_only' => (bool) $relation->exchange_only, 'source_banner_id' => $prize->source_banner_id];
                 DB::table('catalog_prizes')->where('id', $prize->id)->update([
                     'external_id' => array_key_exists('external_id', $payload) ? $payload['external_id'] : $prize->external_id,
                     'presentation_asset_id' => $asset?->id,
                     'display_name' => $payload['name'],
                     'exchange_points' => $payload['exchange_points'],
-                    'exchange_only' => $gacha->first_published_at === null ? app(V2ExchangeOnlyClassification::class)->resolve($payload, $prize) : (bool) $relation->exchange_only,
+                    ...$selection,
                     'shipping_only' => $payload['shipping_only'] ?? (bool) $relation->shipping_only,
                     'cost_price' => $payload['cost_price'],
                     'is_visible' => $payload['is_active'],
@@ -2389,7 +2399,7 @@ final class V2CatalogMasterMutationService
                         'presentation_asset_id' => $asset?->id,
                         'display_name' => $payload['name'],
                         'exchange_points' => $payload['exchange_points'],
-                        'exchange_only' => $gacha->first_published_at === null ? app(V2ExchangeOnlyClassification::class)->resolve($payload, $prize) : (bool) $relation->exchange_only,
+                        'exchange_only' => $selection['exchange_only'],
                         'shipping_only' => $payload['shipping_only'] ?? (bool) $relation->shipping_only,
                         'cost_price' => $payload['cost_price'],
                         'is_visible' => $payload['is_active'],
@@ -4986,7 +4996,7 @@ final class V2CatalogMasterMutationService
             'tag_ids',
             'price_points',
             'total_count',
-            'daily_draw_limit',
+            'daily_draw_limit', 'effect_series',
             'audience_code', 'member_rank_mode', 'member_rank_level', ...V2GachaPurchaseCondition::FIELDS,
             'first_time_eligible_days',
             'allowed_draw_counts',
@@ -5001,7 +5011,7 @@ final class V2CatalogMasterMutationService
             $fields,
             array_values(array_diff(
                 $fields,
-                ['first_time_eligible_days', 'allowed_draw_counts', 'member_rank_mode', 'member_rank_level', ...V2GachaPurchaseCondition::FIELDS]
+                ['effect_series', 'first_time_eligible_days', 'allowed_draw_counts', 'member_rank_mode', 'member_rank_level', ...V2GachaPurchaseCondition::FIELDS]
             ))
         );
         $startsAt = $this->timestamp($input['publish_start_at']);
@@ -5026,6 +5036,9 @@ final class V2CatalogMasterMutationService
         ) {
             throw $this->validationException();
         }
+        if (isset($input['effect_series']) && ! in_array($input['effect_series'], ['pokezou', 'iseki', 'battle', 'orika'], true)) {
+            throw $this->validationException();
+        }
         $firstTimeEligibleDays = $input['first_time_eligible_days'] ?? 7;
         if (! is_int($firstTimeEligibleDays) || $firstTimeEligibleDays < 1) {
             throw $this->validationException();
@@ -5040,6 +5053,7 @@ final class V2CatalogMasterMutationService
             'tag_ids' => $this->uuidList($input['tag_ids'], true),
             'price_points' => $this->positiveInteger($input['price_points']),
             'total_count' => $this->positiveInteger($input['total_count']),
+            ...(array_key_exists('effect_series', $input) ? ['effect_series' => $input['effect_series']] : []),
             'daily_draw_limit' => $this->nonNegativeInteger(
                 $input['daily_draw_limit']
             ),
@@ -5064,7 +5078,7 @@ final class V2CatalogMasterMutationService
         $baseFields = ['expected_revision', 'category_id', 'tag_ids'];
         $draftFields = [
             'expected_version_revision', 'title', 'price_points', 'total_count',
-            'daily_draw_limit', 'audience_code', 'member_rank_mode', 'member_rank_level', ...V2GachaPurchaseCondition::FIELDS, 'first_time_eligible_days',
+            'effect_series', 'daily_draw_limit', 'audience_code', 'member_rank_mode', 'member_rank_level', ...V2GachaPurchaseCondition::FIELDS, 'first_time_eligible_days',
             'allowed_draw_counts', 'presentation_asset_id',
             'publish_start_at', 'publish_end_at', 'description', 'notices',
         ];
@@ -5087,7 +5101,7 @@ final class V2CatalogMasterMutationService
         }
         foreach (array_diff(
             $draftFields,
-            ['first_time_eligible_days', 'allowed_draw_counts', 'member_rank_mode', 'member_rank_level', ...V2GachaPurchaseCondition::FIELDS]
+            ['effect_series', 'first_time_eligible_days', 'allowed_draw_counts', 'member_rank_mode', 'member_rank_level', ...V2GachaPurchaseCondition::FIELDS]
         ) as $field) {
             if (! array_key_exists($field, $input)) {
                 throw $this->validationException();
@@ -6696,6 +6710,7 @@ final class V2CatalogMasterMutationService
             'notices' => $payload['notices'],
             'price_points' => $payload['price_points'],
             'total_count' => $payload['total_count'],
+            'effect_series' => $payload['effect_series'] ?? null,
             'daily_draw_limit' => $payload['daily_draw_limit'] ?? 0,
             'audience_code' => $payload['audience_code'] ?? 'all_users',
             'member_rank_mode' => $payload['member_rank_mode'] ?? 'none',
@@ -6776,6 +6791,7 @@ final class V2CatalogMasterMutationService
                 : $source->notices,
             'price_points' => (int) $source->price_points,
             'total_count' => (int) $source->total_count,
+            'effect_series' => $source->effect_series,
             'daily_draw_limit' => (int) ($source->daily_draw_limit ?? 0),
             'audience_code' => $source->audience_code ?? 'all_users',
             'member_rank_mode' => $source->member_rank_mode ?? 'none',
@@ -9348,6 +9364,7 @@ final class V2CatalogMasterMutationService
             'price_points' => (int) $row->price_points,
             'total_count' => $row->total_count === null ? null : (int) $row->total_count,
             'minimum_exchange_points' => $row->minimum_exchange_points === null ? null : (int) $row->minimum_exchange_points,
+            'effect_series' => $row->effect_series,
             'daily_draw_limit' => (int) ($row->daily_draw_limit ?? 0),
             'audience_code' => $row->audience_code ?? 'all_users',
             'member_rank_mode' => $row->member_rank_mode ?? 'none',
@@ -9454,6 +9471,7 @@ final class V2CatalogMasterMutationService
             'price_points' => (int) $row->price_points,
             'total_count' => $row->total_count === null ? null : (int) $row->total_count,
             'minimum_exchange_points' => $row->minimum_exchange_points === null ? null : (int) $row->minimum_exchange_points,
+            'effect_series' => $row->effect_series,
             'daily_draw_limit' => (int) ($row->daily_draw_limit ?? 0),
             'audience_code' => $row->audience_code ?? 'all_users',
             'member_rank_mode' => $row->member_rank_mode ?? 'none',

@@ -34,8 +34,8 @@ final class V2GachaCompositionService
         }
         $fields = ['gacha_type', 'title', 'description', 'notices', 'presentation_asset_id', 'price_points',
             'minimum_exchange_points', 'publish_start_at', 'publish_end_at', 'category_id', 'tag_ids',
-            'total_count', 'daily_draw_limit', 'audience_code', 'member_rank_mode', 'member_rank_level', ...V2GachaPurchaseCondition::FIELDS, 'first_time_eligible_days', 'allowed_draw_counts', 'ranks', 'prizes'];
-        if (array_diff(array_keys($input), $fields) !== [] || array_diff($fields, array_keys($input)) !== []) {
+            'total_count', 'effect_series', 'daily_draw_limit', 'audience_code', 'member_rank_mode', 'member_rank_level', ...V2GachaPurchaseCondition::FIELDS, 'first_time_eligible_days', 'allowed_draw_counts', 'ranks', 'prizes'];
+        if (array_diff(array_keys($input), $fields) !== [] || array_diff($fields, array_keys($input), ['effect_series']) !== []) {
             throw $this->invalid();
         }
         $validator = Validator::make($input, [
@@ -45,6 +45,7 @@ final class V2GachaCompositionService
             'minimum_exchange_points' => 'nullable|integer|min:0|max:9007199254740991',
             'total_count' => 'nullable|integer|min:1|max:2147483647', 'category_id' => 'nullable|uuid',
             'tag_ids' => 'present|array|max:100', 'tag_ids.*' => 'required|uuid|distinct',
+            'effect_series' => 'nullable|string|in:pokezou,iseki,battle,orika',
             'daily_draw_limit' => 'required|integer|min:0|max:2147483647',
             'audience_code' => 'required|in:all_users,first_time_users,line_users',
             'first_time_eligible_days' => 'required|integer|min:1|max:365',
@@ -189,7 +190,7 @@ final class V2GachaCompositionService
             ]);
         }
         $attributes = array_intersect_key($payload, array_flip(['title', 'description', 'notices', 'price_points',
-            'total_count', 'minimum_exchange_points', 'daily_draw_limit', 'audience_code', 'member_rank_mode', 'member_rank_level', ...V2GachaPurchaseCondition::FIELDS, 'first_time_eligible_days', 'publish_start_at', 'publish_end_at']));
+            'total_count', 'minimum_exchange_points', 'effect_series', 'daily_draw_limit', 'audience_code', 'member_rank_mode', 'member_rank_level', ...V2GachaPurchaseCondition::FIELDS, 'first_time_eligible_days', 'publish_start_at', 'publish_end_at']));
         $attributes += ['category_id' => $category?->id, 'presentation_asset_id' => $asset->id,
             'allowed_draw_counts' => json_encode($payload['allowed_draw_counts'], JSON_THROW_ON_ERROR), 'updated_at' => $now];
         if ($version === null) {
@@ -216,16 +217,17 @@ final class V2GachaCompositionService
         $rates = [];
         foreach ($payload['prizes'] as $index => $prizeInput) {
             $prizeAsset = $this->asset($prizeInput['presentation_asset_id'], 'image');
-            $exchangeOnly = app(V2ExchangeOnlyClassification::class)->resolve($prizeInput);
+            $selection = app(V2ExchangeOnlyClassification::class)->selection($prizeInput);
             $publicId = (string) Str::uuid7();
             $content = [
                 'gacha_rank_id' => $ranks[$prizeInput['rank_id']], 'presentation_asset_id' => $prizeAsset->id,
                 'display_name' => $prizeInput['name'], 'description' => null, 'display_price' => 0,
-                'exchange_only' => $exchangeOnly,
+                'exchange_only' => $selection['exchange_only'],
                 'exchange_points' => $prizeInput['exchange_points'], 'shipping_only' => $prizeInput['shipping_only'],
                 'cost_price' => $prizeInput['cost_price'], 'is_visible' => true, 'created_at' => $now, 'updated_at' => $now,
             ];
             $prizeId = DB::table('catalog_prizes')->insertGetId($content + [
+                'source_banner_id' => $selection['source_banner_id'],
                 'external_id' => $prizeInput['external_id'] ?? null,
                 'public_id' => $publicId, 'code' => 'prize-'.str_replace('-', '', $publicId), 'gacha_id' => $gacha->id, 'revision' => 1,
             ]);

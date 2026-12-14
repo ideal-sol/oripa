@@ -78,6 +78,7 @@ final class V2GachaCopyService
                 'tag_ids' => $published ? DB::table('catalog_gacha_tags as relation')->join('catalog_tags as tag', 'tag.id', '=', 'relation.tag_id')->where('relation.gacha_id', $gacha->id)->orderBy('tag.id')->pluck('tag.public_id')->all()
                     : DB::table('catalog_gacha_version_tags as relation')->join('catalog_tags as tag', 'tag.id', '=', 'relation.tag_id')->where('relation.gacha_version_id', $version->id)->orderBy('tag.id')->pluck('tag.public_id')->all(),
                 'total_count' => $version->total_count === null ? null : (int) $version->total_count,
+                'effect_series' => $version->effect_series,
                 'daily_draw_limit' => (int) $version->daily_draw_limit, 'audience_code' => $version->audience_code,
                 'member_rank_mode' => $version->member_rank_mode,
                 ...V2GachaPurchaseCondition::values($version),
