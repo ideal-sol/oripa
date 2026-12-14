@@ -70,6 +70,17 @@ def api_payload(path, _token=None):
 
 
 class PublicationAuthorityTest(unittest.TestCase):
+    def test_draw_grade_bundle_rejects_another_merged_source_task(self):
+        with (
+            mock.patch.object(publication, "api_get", side_effect=api_payload),
+            mock.patch.object(publication.artifact_contract, "pending_candidate",
+                              return_value={"bundle_version": "2.0.0-alpha.62"}),
+            mock.patch.object(publication.artifact_contract, "validate_source"),
+            self.assertRaisesRegex(publication.PublicationError, "draw_grade_source_task_mismatch"),
+        ):
+            publication.authorize(ROOT, publication.REPOSITORY, publication.MAIN_REF,
+                                  SOURCE_SHA, SOURCE_SHA, TASK_ID, "token")
+
     def authorize(self):
         with mock.patch.object(publication, "api_get", side_effect=api_payload):
             with mock.patch.object(

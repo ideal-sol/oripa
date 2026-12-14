@@ -2,7 +2,7 @@
   "openapi": "3.1.1",
   "info": {
     "title": "Oripa Public API",
-    "version": "2.0.0-alpha.55",
+    "version": "2.0.0-alpha.56",
     "license": {
       "name": "UNLICENSED",
       "identifier": "LicenseRef-Proprietary"
@@ -9450,7 +9450,8 @@
               "string",
               "null"
             ],
-            "maxLength": 16
+            "maxLength": 16,
+            "description": "この版の景品に現在設定されている表示用グレード。未設定またはコイン交換専用の景品は null。"
           },
           "exchange_only": {
             "type": "boolean",
@@ -10538,7 +10539,8 @@
               "string",
               "null"
             ],
-            "maxLength": 16
+            "maxLength": 16,
+            "description": "抽選確定時に記録した表示用グレード。後日の訂正・解除では変化しない。記録開始前の結果、当時未設定の景品、コイン交換専用の景品は null。"
           },
           "exchange_only": {
             "type": "boolean",
@@ -10549,7 +10551,8 @@
           },
           "name": {
             "type": "string",
-            "maxLength": 191
+            "maxLength": 191,
+            "description": "この版の景品の現在の訂正後の表示名。訂正を解除すると登録時の景品名に戻る。過去の抽選結果にも反映する。"
           },
           "presentation_asset": {
             "$ref": "#/components/schemas/NullablePresentationAsset"
@@ -10844,7 +10847,7 @@
           },
           "results": {
             "type": "array",
-            "description": "All results for newly created Draw requests in canonical request_sequence order, including 100 and 1000 draws. Saved unchanged for replay and detail reads. Optional only for historical compact responses; no backfill.",
+            "description": "All results for newly created Draw requests in canonical request_sequence order, including 100 and 1000 draws. Replays and detail reads preserve the saved results and project the recorded grade and the currently corrected prize name. Optional only for historical compact responses; no backfill.",
             "maxItems": 1000,
             "items": {
               "$ref": "#/components/schemas/DrawResult"
@@ -12148,6 +12151,11 @@
     "point_basis": "cumulative"
   },
   "x-oripa-surface": "public",
+  "x-oripa-draw-prize-display": {
+    "change_id": "GRADEATDRAW-20261214",
+    "grade_label": "draw_time",
+    "name": "currently_corrected"
+  },
   "x-oripa-breaking-change": {
     "authority": "human_signup_sms_gate_required_2026-10-12",
     "change_id": "SIGNUP-SMS-GATE-20261012",

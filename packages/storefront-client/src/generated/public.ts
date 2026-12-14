@@ -2847,6 +2847,7 @@ export interface components {
             minimum_guarantee: components["schemas"]["MinimumGuarantee"];
         };
         GachaLineupPrize: {
+            /** @description この版の景品に現在設定されている表示用グレード。未設定またはコイン交換専用の景品は null。 */
             grade_label?: string | null;
             /** @description バナー選択時に確定した交換限定条件。trueの場合は発送不可。 */
             exchange_only?: boolean;
@@ -3108,10 +3109,12 @@ export interface components {
         /** @description LINE Friend State Readの既知Code、または安全に汎用処理する未知のProblem Details。 */
         LineFriendStateReadProblemResponse: components["schemas"]["LineFriendStateReadProblemDetails"] | components["schemas"]["ProblemDetails"];
         DrawPrizeReference: {
+            /** @description 抽選確定時に記録した表示用グレード。後日の訂正・解除では変化しない。記録開始前の結果、当時未設定の景品、コイン交換専用の景品は null。 */
             grade_label?: string | null;
             /** @description 当選時の交換限定スナップショット。 */
             exchange_only?: boolean;
             id: components["schemas"]["OpaqueId"];
+            /** @description この版の景品の現在の訂正後の表示名。訂正を解除すると登録時の景品名に戻る。過去の抽選結果にも反映する。 */
             name: string;
             presentation_asset: components["schemas"]["NullablePresentationAsset"];
         };
@@ -3177,7 +3180,7 @@ export interface components {
             request_id: components["schemas"]["OpaqueId"];
             processing_duration_ms: number;
             created_at: components["schemas"]["UtcDateTime"];
-            /** @description All results for newly created Draw requests in canonical request_sequence order, including 100 and 1000 draws. Saved unchanged for replay and detail reads. Optional only for historical compact responses; no backfill. */
+            /** @description All results for newly created Draw requests in canonical request_sequence order, including 100 and 1000 draws. Replays and detail reads preserve the saved results and project the recorded grade and the currently corrected prize name. Optional only for historical compact responses; no backfill. */
             results?: components["schemas"]["DrawResult"][];
         };
         AdvertisingCodeValidity: {

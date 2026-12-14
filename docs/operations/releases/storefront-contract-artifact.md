@@ -74,6 +74,22 @@ verification semantics before and after the pending candidate is cleared.
 Missing or contradictory breaking metadata remains invalid; non-breaking
 records retain their canonical false value.
 
+## GRADEATDRAW-20261214 Public-only Alpha transition
+
+The alpha.62 Client/Testkit candidate follows immutable alpha.61. Public alpha.56
+returns the grade recorded at draw time, including null for draws predating the
+snapshot. A result's prize name continues to reflect the current correction.
+Lineup grades continue to reflect the current setting. Although the wire type
+is unchanged, this is a semantic break with release mode `contract-breaking`
+and `breaking_change=true`.
+
+Human approval is limited to this Source Task, predecessor, and exact Public
+bundle. The release validator verifies the unmodified Admin alpha.50 and Webhook
+alpha.48 sources and bundles, and the immutable Site Schema alpha.23 reference.
+The synchronized-version rule continues to govern other breaking releases.
+Publication, ledger finalization, Storefront adoption of the formal alpha.62
+artifact, and environment activation are separate release steps.
+
 ## MIG-099 Canonical Rank Cutover
 
 MIG-099 records the Human-authorized Rank Master and Gacha Rank Clean Cutover

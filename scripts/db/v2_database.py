@@ -610,6 +610,7 @@ def rollback_and_reapply_latest(
     prefix = ["run", "--rm", "--no-deps"] if one_shot else ["exec", "-T"]
     latest = sorted((repository / MIGRATION_PATH).glob("*.php"))[-1].name
     forward_only_messages = {
+        "2026_12_14_000123_add_grade_label_to_draw_results.php": "Retain recorded draw grades and use a forward correction.",
         "2026_12_14_000122_add_version_prize_display_and_effect_series.php": "Retain version prize display history and use a forward correction.",
         "2026_11_24_000119_create_v2_user_conversion_events.php": "Retain conversion evidence and use a forward correction.",
         "2026_11_27_000120_add_v2_stripe_checkout.php": "Retain Stripe checkout and progress history and use a forward correction.",
