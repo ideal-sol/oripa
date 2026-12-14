@@ -833,3 +833,9 @@ The ledger appends alpha.60 after the original 39 entries and clears the pending
 The contract-additive release from PR #782 uses source `19e5f282521944cd7d2ca6ad2bc02db4b286b65c` and tree `542630b1deaf4c8e8ff0fa4bfa56aec475b9d9b9`. [Publication run 49256709462, attempt 1](https://github.com/ideal-sol/oripa/actions/runs/49256709462) published `oripa-storefront-contract-2.0.0-alpha.61`. Independent readback of Artifact ID `16734958906` verified the GitHub digest, Manifest, SHA256SUMS, Client, Testkit and Public OpenAPI checksums recorded in the [release ledger](../../../manifests/storefront-contract-releases.json).
 
 The ledger appends alpha.61 after the original 40 entries and clears the pending candidate. Client and Testkit are alpha.61, Public is alpha.55 (101 operations), Admin is alpha.50, Webhook is alpha.48 and Site Schema references alpha.23. Storefront adoption requires a separate change.
+
+## REL-062 draw-time grade snapshots contract alpha.62 reconciliation
+
+The contract-breaking release from PR #785 uses source `1f4672a833a59f9aac58a15ccd8ded942d557046` and tree `ec131fc8f3f255cb519cc77ea39b17058d9e1b60`. [Publication run 49288629407, attempt 1](https://github.com/ideal-sol/oripa/actions/runs/49288629407) published `oripa-storefront-contract-2.0.0-alpha.62`. Independent readback of Artifact ID `16752385417` verified the GitHub digest, Manifest, SHA256SUMS, Client, Testkit and Public OpenAPI checksums recorded in the [release ledger](../../../manifests/storefront-contract-releases.json).
+
+The recorded grade stays fixed for the result while its prize name reflects the current correction. The ledger appends alpha.62 after the original 41 entries and clears the pending candidate. Client and Testkit are alpha.62, Public is alpha.56 (101 operations), Admin is alpha.50, Webhook is alpha.48 and Site Schema references alpha.23. Storefront adoption requires a separate change.
