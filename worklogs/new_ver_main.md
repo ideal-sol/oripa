@@ -15121,3 +15121,9 @@ Strict Change / R3. Application Runtime Activation deferred. The draw transactio
 The initial response, result retrieval and idempotent replay use the recorded grade and the current corrected name. The existing response body and prize ownership history remain intact. The Draft PR records final-head validation and the 1,000-draw performance gate. Shared migration application, artifact publication and runtime activation require separate approval.
 
 Migration 000123 is reserved for this change under the allocation lock. The subsequent charge feature retains migration 000124, Public alpha.57, Admin alpha.51 and Client/Testkit alpha.63. Human approved an Alpha-only breaking transition for the recorded-grade semantics: Public alpha.56 and Client/Testkit alpha.62 with the predecessor Admin alpha.50, Webhook alpha.48 and Site Schema alpha.23. The planned direct OLD Test adoption of alpha.62 requires its published release and separate authorization.
+
+## REL-062 — Bundle alpha.62 publication ledger
+
+R3 / Strict Change / Runtime Activation none. Reconciled Artifact 16752385417 against its exact-ID readback, preserving all 41 predecessors and clearing the candidate. Storefront adoption is a separate change. Artifact Release Lock stays held through ledger merge and closeout. [Release record](../docs/operations/releases/storefront-contract-artifact.md#rel-062-draw-time-grade-snapshots-contract-alpha62-reconciliation).
+
+The first ledger CI exposed an account-closure test that applied the historical alpha.52 non-breaking classification to the latest release. The test verifies the original alpha.51 and alpha.52 classifications and the approved alpha.62 breaking classification separately.
