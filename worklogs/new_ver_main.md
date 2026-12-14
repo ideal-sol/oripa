@@ -15103,3 +15103,7 @@ Strict Change / R3 / Application Runtime Activation deferred. Issue none.
 The Node 22.24.0 merge preflight classified the three engine manifests as a dependency change. Fresh locked audits returned 21 unapproved Composer findings across four packages and zero pnpm findings. Every remaining unapproved finding blocks this PR class.
 The minimum patched versions are Predis 3.7.1, Laravel 13.46.0, Guzzle 7.17.4 and CommonMark 2.10.9. Guzzle requires promises ^2.6.2 and psr7 ^2.13.7, locked at their minimums. The solver updated six runtime records with zero additions or removals. All other records, development dependencies, composer.json and lock metadata are identical. Composer validate and the fresh locked audit passed.
 The PR records fixed-head checks and review. OLD Test image acceptance and activation require separate authorization.
+
+## PREDIS-20261214 — Predis security maintenance
+
+Strict Change / R3, Application Runtime Activation deferred. The locked Predis runtime package moves from v3.7.1 to v3.8.1 for GHSA-wv76-v8xg-gx83. The existing Composer constraint admits the patched version. The solver updated one package, with zero additions or removals. No shared environment operation. Final-HEAD checks and review are recorded on the Draft PR.
