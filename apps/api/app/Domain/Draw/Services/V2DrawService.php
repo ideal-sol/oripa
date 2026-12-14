@@ -522,22 +522,19 @@ final class V2DrawService
 
     private function withPrizeDisplay(DrawRequest $request, array $response): array
     {
-        $rows = DB::table('draw_results as result')
-            ->join('catalog_gacha_version_prizes as relation', 'relation.id', '=', 'result.gacha_version_prize_id')
+        $corrections = DB::table('catalog_gacha_version_prize_display as correction')
+            ->join('catalog_gacha_version_prizes as relation', 'relation.id', '=', 'correction.gacha_version_prize_id')
             ->join('catalog_prizes as prize', 'prize.id', '=', 'relation.prize_id')
-            ->leftJoin('catalog_gacha_version_prize_display as correction', 'correction.gacha_version_prize_id', '=', 'relation.id')
-            ->where('result.draw_request_id', $request->id)
-            ->get(['result.public_id', 'prize.public_id as prize_id', 'relation.exchange_only', 'correction.grade_label', 'correction.display_name']);
-        $byResult = $rows->keyBy('public_id');
-        $byPrize = $rows->keyBy('prize_id');
+            ->whereIn('correction.gacha_version_prize_id', DB::table('draw_results')
+                ->where('draw_request_id', $request->id)->select('gacha_version_prize_id'))
+            ->get(['prize.public_id as prize_id', 'relation.exchange_only', 'correction.grade_label', 'correction.display_name'])
+            ->keyBy('prize_id');
         foreach (['results', 'high_rank_results', 'prize_counts'] as $collection) {
             foreach ($response[$collection] ?? [] as $index => $item) {
                 if (! is_array($item['prize'] ?? null)) {
                     continue;
                 }
-                $row = $collection === 'prize_counts'
-                    ? $byPrize->get($item['prize']['id'])
-                    : $byResult->get($item['id']);
+                $row = $corrections->get($item['prize']['id']);
                 $response[$collection][$index]['prize']['grade_label'] = $row?->exchange_only ? null : $row?->grade_label;
                 if ($row?->display_name !== null) {
                     $response[$collection][$index]['prize']['name'] = $row->display_name;

@@ -15101,3 +15101,5 @@ Humanの発行順決定をMigration Allocation Lock下で共有台帳へ記録�
 Release候補はPublic alpha.55、Admin alpha.50、Client/Testkit alpha.61。Site Schema alpha.23を参照する。チャージオリパの後続候補はPublic alpha.56、Admin alpha.51、Client/Testkit alpha.62。#780は今回のOLD Test対象外。両PRの正式Merge、正式Artifact発行、共有環境へのMigration適用、CDNアップロード、Runtime反映には別途Human承認が必要。
 
 公開詳細のID・slugは既存の公開キャッシュ設定を維持。抽選結果はno-store。公開詳細をキャッシュ経由で読む場合の反映時間は保証しない。先方確認中の運用事項と未提供の演出素材は別途引継ぐ。検証結果と最終HEADはDraft PRに記録する。
+
+DB shard 2の1,000回抽選はp95が2,276.691msで基準の2,000msを超過した。隔離PostgreSQLで同じ抽選結果を用いて比較すると、従来の表示訂正クエリは同一景品の当選1,000件を返した。訂正の存在する版別景品だけを取得するよう修正し、返却行数は訂正なしで0行、訂正1件で1行になった。各条件20組の交互計測で応答内容は一致し、表示処理の中央値はそれぞれ7.24msから4.86ms、92.57msから37.27msに短縮した。CIの失敗標本にはSQLの個別時間がなく、超過の全量は帰属できない。Predis単独更新のPR #783を取り込んだHEADで、既存の全shardの基準を再検証する。
