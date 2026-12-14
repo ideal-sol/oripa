@@ -1272,6 +1272,7 @@ def main(argv=None):
         trusted(directory, private=directory == SESSIONS, directory=True)
     if args.prepare:
         folder.mkdir(mode=0o700, exist_ok=True)
+    require(not os.path.lexists(folder / "retired-build.json"), "session_retired")
     if env_change:
         from old_test_stripe_env import entry
         require(not any((args.platform_source, args.storefront_source, args.contract, args.migration)),
@@ -1285,6 +1286,7 @@ def main(argv=None):
         return entry(args, folder, host)
     with (runtime_lock(folder, session_directory=True) as check, contextlib.ExitStack() as operator,
           contextlib.ExitStack() as runtime):
+        require(not os.path.lexists(folder / "retired-build.json"), "session_retired")
         operator_check = None
         def enter_runtime():
             nonlocal operator_check
