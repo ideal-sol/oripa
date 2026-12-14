@@ -2,7 +2,7 @@ openapi: 3.1.1
 jsonSchemaDialect: https://json-schema.org/draft/2020-12/schema
 info:
   title: Oripa Public API
-  version: 2.0.0-alpha.54
+  version: 2.0.0-alpha.55
   license:
     name: UNLICENSED
     identifier: LicenseRef-Proprietary
@@ -436,7 +436,7 @@ paths:
       summary: Slugで公開中Gacha詳細を取得する
       x-idempotency: safe
       x-rate-limit: public-read
-      x-cache-policy: public-must-revalidate
+      x-cache-policy: public-60-seconds
       x-stability: alpha
       security: []
       parameters:
@@ -462,7 +462,7 @@ paths:
       summary: Opaque Public IDで公開中Gacha詳細を取得する
       x-idempotency: safe
       x-rate-limit: public-read
-      x-cache-policy: public-must-revalidate
+      x-cache-policy: public-60-seconds
       x-stability: alpha
       security: []
       parameters:

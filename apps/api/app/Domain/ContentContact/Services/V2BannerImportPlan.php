@@ -33,10 +33,6 @@ final class V2BannerImportPlan
             $categoryName = Normalizer::normalize($values['カテゴリ'] ?? '', Normalizer::FORM_C);
             $category = $categoryName === '' ? $default : $categories->firstWhere('normalized_name', mb_strtolower($categoryName));
             $rowErrors = [];
-            $grade = preg_replace('/^\s+|\s+$/u', '', $values['鑑定の表記'] ?? '');
-            if ($grade === null || str_contains($grade, "\0") || mb_strlen($grade) > 16) {
-                $rowErrors['鑑定の表記'] = 'GRADE_LABEL_INVALID';
-            }
             if (! is_string($modelNumber) || mb_strlen($modelNumber) > 64 || preg_match('/[<>\p{Cc}]/u', $modelNumber)) {
                 $rowErrors['型番'] = 'MODEL_NUMBER_INVALID';
             }
@@ -67,8 +63,6 @@ final class V2BannerImportPlan
             }
             $rows[] = ['row_number' => $record['row'], 'external_id' => $externalId, 'title' => $title,
                 'model_number' => $modelNumber === '' ? null : $modelNumber,
-                'grade_label' => $grade === '' ? null : $grade,
-                'grade_label_provided' => array_key_exists('鑑定の表記', $values),
                 'model_number_provided' => array_key_exists('型番', $values),
                 'category_id' => $category?->id, 'category_name' => $category?->name,
                 'fetch_image' => $fetch, 'url' => $url];

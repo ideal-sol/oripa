@@ -468,7 +468,7 @@ final class V2ContentContactAdminService
             ->get([
                 'banner.id as internal_cursor',
                 'banner.public_id',
-                'banner.external_id', 'banner.exchange_only', 'banner.grade_label',
+                'banner.external_id', 'banner.exchange_only',
                 'banner.status',
                 'banner.created_at',
                 'banner.updated_at',
@@ -557,7 +557,6 @@ final class V2ContentContactAdminService
                 'code' => 'banner-'.str_replace('-', '', $publicId),
                 'external_id' => $payload['external_id'] ?? null,
                 'exchange_only' => $payload['exchange_only'] ?? false,
-                'grade_label' => $payload['grade_label'] ?? null,
                 'model_number' => $context instanceof V2BannerImportExecution ? $context->row->model_number : null,
                 'status' => 'draft',
                 'created_at' => V2DatabaseTimestamp::format($now),
@@ -671,7 +670,6 @@ final class V2ContentContactAdminService
             DB::table('content_banners')->where('id', $parent->id)->update([
                 'external_id' => array_key_exists('external_id', $payload) ? $payload['external_id'] : $parent->external_id,
                 'exchange_only' => $payload['exchange_only'] ?? (bool) $parent->exchange_only,
-                'grade_label' => array_key_exists('grade_label', $payload) ? $payload['grade_label'] : $parent->grade_label,
                 'updated_at' => V2DatabaseTimestamp::format(now()->startOfSecond()),
             ]);
             $this->auditContent('content.banner_updated', $context, 'banner', $publicId, [
@@ -1727,17 +1725,10 @@ final class V2ContentContactAdminService
             : ['category_id', 'title'];
         $this->assertFields(
             $input,
-            ['category_id', 'title', 'asset_id', 'show_on_top', 'link_url', 'external_id', 'exchange_only', 'grade_label'],
+            ['category_id', 'title', 'asset_id', 'show_on_top', 'link_url', 'external_id', 'exchange_only'],
             $required
         );
         if (array_key_exists('exchange_only', $input) && ! is_bool($input['exchange_only'])) {
-            throw $this->invalid('BANNER_INPUT_INVALID');
-        }
-        if (isset($input['grade_label']) && ! is_string($input['grade_label'])) {
-            throw $this->invalid('BANNER_INPUT_INVALID');
-        }
-        $grade = preg_replace('/^\s+|\s+$/u', '', $input['grade_label'] ?? '');
-        if ($grade === null || str_contains($grade, "\0") || mb_strlen($grade) > 16) {
             throw $this->invalid('BANNER_INPUT_INVALID');
         }
         $showOnTop = $input['show_on_top'] ?? false;
@@ -1753,7 +1744,6 @@ final class V2ContentContactAdminService
             ...(array_key_exists('external_id', $input) ? [
                 'external_id' => V2ExternalId::normalize($input['external_id'], $this->invalid('BANNER_EXTERNAL_ID_INVALID')),
             ] : []),
-            ...(array_key_exists('grade_label', $input) ? ['grade_label' => $grade === '' ? null : $grade] : []),
             ...(array_key_exists('exchange_only', $input) ? ['exchange_only' => $input['exchange_only']] : []),
             'category_id' => $this->uuid($input['category_id'], 'BANNER_CATEGORY_INVALID'),
             'title' => $this->plainText($input['title'], 1, 191),
@@ -1990,7 +1980,7 @@ final class V2ContentContactAdminService
             ->first([
                 'banner.id as internal_cursor',
                 'banner.public_id',
-                'banner.external_id', 'banner.exchange_only', 'banner.grade_label',
+                'banner.external_id', 'banner.exchange_only',
                 'banner.status',
                 'banner.created_at',
                 'banner.updated_at',
@@ -2016,7 +2006,6 @@ final class V2ContentContactAdminService
         return [
             'external_id' => $row->external_id,
             'exchange_only' => (bool) $row->exchange_only,
-            'grade_label' => $row->grade_label,
             'id' => $row->public_id,
             'title' => $row->title,
             'status' => $row->status,
@@ -2408,7 +2397,6 @@ final class V2ContentContactAdminService
             $created = $this->createAuthorizedBanner($execution, $execution->admin, [
                 'external_id' => $row->external_id, 'category_id' => $category->public_id,
                 'title' => $row->title, 'asset_id' => $row->asset_public_id,
-                ...($row->grade_label_provided ? ['grade_label' => $row->grade_label] : []),
                 'show_on_top' => false, 'link_url' => null,
             ], $key);
             return ['id' => $created['id'], 'result' => 'created'];
@@ -2426,15 +2414,13 @@ final class V2ContentContactAdminService
         if ($replace && $row->asset_public_id === null) {
             throw $this->conflict('BANNER_IMPORT_ASSET_STATE_INVALID');
         }
-        $grade = $row->grade_label_provided ? $row->grade_label : $parent->grade_label;
         $modelNumber = $row->model_number_provided ? $row->model_number : $parent->model_number;
         $versionChanged = $latest->title !== $row->title || (int) $latest->banner_category_id !== (int) $row->category_id || $replace;
-        if (! $versionChanged && $modelNumber === $parent->model_number && $grade === $parent->grade_label) {
+        if (! $versionChanged && $modelNumber === $parent->model_number) {
             return ['id' => $parent->public_id, 'result' => 'unchanged'];
         }
         $claim = $this->claimBannerMutation($execution->admin, $key, [
             'action' => 'banner.import', 'row_id' => $row->public_id,
-            ...($row->grade_label_provided ? ['grade_label' => $row->grade_label] : []),
             'model_number' => $row->model_number, 'model_number_provided' => (bool) $row->model_number_provided,
             'external_id' => $row->external_id, 'title' => $row->title, 'category_id' => $category->public_id,
             'image_sha256' => $row->image_sha256,
@@ -2450,7 +2436,7 @@ final class V2ContentContactAdminService
             'publish_start_at' => $latest->publish_start_at, 'publish_end_at' => $latest->publish_end_at,
         ], $execution->admin) : ['id' => $latest->public_id];
         DB::table('content_banners')->where('id', $parent->id)->update([
-            'model_number' => $modelNumber, 'grade_label' => $grade, 'updated_at' => V2DatabaseTimestamp::format(now()),
+            'model_number' => $modelNumber, 'updated_at' => V2DatabaseTimestamp::format(now()),
         ]);
         $this->auditContent('content.banner_updated', $execution, 'banner', $parent->public_id, [
             'version_public_id' => $version['id'], 'import_id' => $execution->job->public_id,

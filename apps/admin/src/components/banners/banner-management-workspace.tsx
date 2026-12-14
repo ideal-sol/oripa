@@ -39,7 +39,6 @@ interface BannerDraft {
   categoryId: string;
   file: File | null;
   linkUrl: string;
-  gradeLabel: string;
   exchangeOnly: boolean;
   showOnTop: boolean;
   title: string;
@@ -50,7 +49,6 @@ const EMPTY_DRAFT: BannerDraft = {
   categoryId: "",
   file: null,
   linkUrl: "",
-  gradeLabel: "",
   exchangeOnly: false,
   showOnTop: false,
   title: "",
@@ -136,7 +134,6 @@ function BannerManagement({ initialStatus }: { initialStatus: "all" | "draft" | 
           category_id: draft.categoryId,
           link_url: draft.showOnTop ? draft.linkUrl.normalize("NFC").trim() : null,
           show_on_top: draft.showOnTop,
-          grade_label: draft.gradeLabel.trim() || null,
           exchange_only: draft.exchangeOnly,
           external_id: draft.externalId.trim() || null, title: draft.title.normalize("NFC").trim(),
         },
@@ -200,7 +197,7 @@ function BannerManagement({ initialStatus }: { initialStatus: "all" | "draft" | 
           <label>タイトル<input maxLength={191} required value={draft.title} onChange={(event) => setDraft({ ...draft, title: event.target.value })} /></label>
           <label>画像<input accept="image/gif,image/jpeg,image/png,image/webp" required type="file" onChange={(event) => setDraft({ ...draft, file: event.target.files?.[0] ?? null })} /></label>
           {previewUrl ? <Image alt="登録するバナー画像のプレビュー" height={120} src={previewUrl} unoptimized width={320} /> : null}
-          <label>鑑定の表記<input value={draft.gradeLabel} onChange={(event) => setDraft({ ...draft, gradeLabel: event.target.value })} placeholder="PSA10" /></label><label className="check-row"><input checked={draft.exchangeOnly} onChange={(event) => setDraft({ ...draft, exchangeOnly: event.target.checked })} type="checkbox" /><span>コイン交換限定（発送不可）</span><small>このバナーをガチャ景品に選択すると、コイン交換のみ可能な景品になります。発送はできません。</small></label><label className="check-row"><input checked={draft.showOnTop} onChange={(event) => setDraft({ ...draft, linkUrl: event.target.checked ? draft.linkUrl : "", showOnTop: event.target.checked })} type="checkbox" /><span>トップに表示</span></label>
+          <label className="check-row"><input checked={draft.exchangeOnly} onChange={(event) => setDraft({ ...draft, exchangeOnly: event.target.checked })} type="checkbox" /><span>コイン交換限定（発送不可）</span><small>このバナーをガチャ景品に選択すると、コイン交換のみ可能な景品になります。発送はできません。</small></label><label className="check-row"><input checked={draft.showOnTop} onChange={(event) => setDraft({ ...draft, linkUrl: event.target.checked ? draft.linkUrl : "", showOnTop: event.target.checked })} type="checkbox" /><span>トップに表示</span></label>
           {draft.showOnTop ? <label>クリック先URL<input maxLength={2048} placeholder="/gachas または https://..." required value={draft.linkUrl} onChange={(event) => setDraft({ ...draft, linkUrl: event.target.value })} /></label> : null}
           <div className="announcement-form-actions">
             <button className="primary-button" disabled={submitting} type="submit">
@@ -280,7 +277,7 @@ function EditDialog({ banner, categories, onClose, onSaved, onVersionSaved }: { 
   const [savedVersionId, setSavedVersionId] = useState<string | null>(null);
   const submittingRef = useRef(false);
   const closeDialog = () => { if (!submittingRef.current) onClose(); };
-  const [draft, setDraft] = useState<BannerDraft>({ externalId: banner.external_id ?? "", categoryId: banner.category.id, file: null, linkUrl: banner.link_url ?? "", gradeLabel: banner.grade_label ?? "", exchangeOnly: banner.exchange_only ?? false, showOnTop: banner.show_on_top, title: banner.title }); const [busy, setBusy] = useState(false); const [error, setError] = useState<string | null>(null); const close = useDialogFocus(closeDialog); const preview = useLocalImagePreview(draft.file) ?? banner.asset.public_url;
+  const [draft, setDraft] = useState<BannerDraft>({ externalId: banner.external_id ?? "", categoryId: banner.category.id, file: null, linkUrl: banner.link_url ?? "", exchangeOnly: banner.exchange_only ?? false, showOnTop: banner.show_on_top, title: banner.title }); const [busy, setBusy] = useState(false); const [error, setError] = useState<string | null>(null); const close = useDialogFocus(closeDialog); const preview = useLocalImagePreview(draft.file) ?? banner.asset.public_url;
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (submittingRef.current || !permissions.has("content.manage") || (banner.status === "published" && !permissions.has("content.publish"))) return;
@@ -301,7 +298,6 @@ function EditDialog({ banner, categories, onClose, onSaved, onVersionSaved }: { 
           category_id: draft.categoryId,
           link_url: draft.showOnTop ? draft.linkUrl.normalize("NFC").trim() : null,
           show_on_top: draft.showOnTop,
-          grade_label: draft.gradeLabel.trim() || null,
           exchange_only: draft.exchangeOnly,
           external_id: draft.externalId.trim() || null,
           title: draft.title.normalize("NFC").trim(),
@@ -321,7 +317,7 @@ function EditDialog({ banner, categories, onClose, onSaved, onVersionSaved }: { 
       setBusy(false);
     }
   }
-  return <Dialog closeRef={close} id="banner-edit-title" onClose={closeDialog} title="バナー編集"><form className="announcement-form" onSubmit={submit}>{error ? <div className="form-error" role="alert">{error}</div> : null}<fieldset disabled={busy || savedVersionId !== null} style={{ border: 0, display: "grid", gap: 16, margin: 0, minWidth: 0, padding: 0 }}><label>カテゴリ<select required value={draft.categoryId} onChange={(event) => setDraft({ ...draft, categoryId: event.target.value })}>{categories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}</select></label><ExternalIdField disabled={busy} value={draft.externalId} onChange={(externalId) => setDraft({ ...draft, externalId })} /><label>タイトル<input maxLength={191} required value={draft.title} onChange={(event) => setDraft({ ...draft, title: event.target.value })} /></label><label>画像（変更する場合のみ）<input accept="image/gif,image/jpeg,image/png,image/webp" type="file" onChange={(event) => setDraft({ ...draft, file: event.target.files?.[0] ?? null })} /></label><Image alt="編集するバナー画像" height={120} src={preview} unoptimized width={320} /><label>鑑定の表記<input value={draft.gradeLabel} onChange={(event) => setDraft({ ...draft, gradeLabel: event.target.value })} placeholder="PSA10" /></label><label className="check-row"><input checked={draft.exchangeOnly} onChange={(event) => setDraft({ ...draft, exchangeOnly: event.target.checked })} type="checkbox" /><span>コイン交換限定（発送不可）</span><small>このバナーをガチャ景品に選択すると、コイン交換のみ可能な景品になります。発送はできません。</small></label><label className="check-row"><input checked={draft.showOnTop} onChange={(event) => setDraft({ ...draft, linkUrl: event.target.checked ? draft.linkUrl : "", showOnTop: event.target.checked })} type="checkbox" /><span>トップに表示</span></label>{draft.showOnTop ? <label>クリック先URL<input maxLength={2048} required value={draft.linkUrl} onChange={(event) => setDraft({ ...draft, linkUrl: event.target.value })} /></label> : null}</fieldset><div className="announcement-form-actions"><button className="secondary-button" disabled={busy} onClick={closeDialog} type="button">キャンセル</button><button className="primary-button" disabled={busy} type="submit"><Save aria-hidden="true" size={16} />{busy ? "更新中" : savedVersionId ? "公開反映を再試行" : "更新"}</button></div></form></Dialog>;
+  return <Dialog closeRef={close} id="banner-edit-title" onClose={closeDialog} title="バナー編集"><form className="announcement-form" onSubmit={submit}>{error ? <div className="form-error" role="alert">{error}</div> : null}<fieldset disabled={busy || savedVersionId !== null} style={{ border: 0, display: "grid", gap: 16, margin: 0, minWidth: 0, padding: 0 }}><label>カテゴリ<select required value={draft.categoryId} onChange={(event) => setDraft({ ...draft, categoryId: event.target.value })}>{categories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}</select></label><ExternalIdField disabled={busy} value={draft.externalId} onChange={(externalId) => setDraft({ ...draft, externalId })} /><label>タイトル<input maxLength={191} required value={draft.title} onChange={(event) => setDraft({ ...draft, title: event.target.value })} /></label><label>画像（変更する場合のみ）<input accept="image/gif,image/jpeg,image/png,image/webp" type="file" onChange={(event) => setDraft({ ...draft, file: event.target.files?.[0] ?? null })} /></label><Image alt="編集するバナー画像" height={120} src={preview} unoptimized width={320} /><label className="check-row"><input checked={draft.exchangeOnly} onChange={(event) => setDraft({ ...draft, exchangeOnly: event.target.checked })} type="checkbox" /><span>コイン交換限定（発送不可）</span><small>このバナーをガチャ景品に選択すると、コイン交換のみ可能な景品になります。発送はできません。</small></label><label className="check-row"><input checked={draft.showOnTop} onChange={(event) => setDraft({ ...draft, linkUrl: event.target.checked ? draft.linkUrl : "", showOnTop: event.target.checked })} type="checkbox" /><span>トップに表示</span></label>{draft.showOnTop ? <label>クリック先URL<input maxLength={2048} required value={draft.linkUrl} onChange={(event) => setDraft({ ...draft, linkUrl: event.target.value })} /></label> : null}</fieldset><div className="announcement-form-actions"><button className="secondary-button" disabled={busy} onClick={closeDialog} type="button">キャンセル</button><button className="primary-button" disabled={busy} type="submit"><Save aria-hidden="true" size={16} />{busy ? "更新中" : savedVersionId ? "公開反映を再試行" : "更新"}</button></div></form></Dialog>;
 }
 
 function DeleteDialog({ banner, onClose, onDeleted }: { banner: AdminManagedBanner; onClose: () => void; onDeleted: () => void }) {

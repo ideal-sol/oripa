@@ -84,16 +84,6 @@ describe("Banner management", () => {
     await waitFor(() => expect(list).toHaveBeenCalledTimes(2));
   });
 
-  it("edits a free-form grade on the registered library entry", async () => {
-    const update = vi.spyOn(AdminApiClient.prototype, "updateManagedBanner").mockResolvedValue({ ...banner(), idempotent_replay: false });
-    render(<BannerManagementWorkspace />);
-    fireEvent.click(await screen.findByLabelText("メインバナーを編集"));
-    const grade = within(screen.getByRole("dialog")).getByLabelText("鑑定の表記");
-    fireEvent.change(grade, { target: { value: "  BGS10  " } });
-    fireEvent.submit(grade.closest("form")!);
-    await waitFor(() => expect(update).toHaveBeenCalledWith(banner().id, expect.objectContaining({ grade_label: "BGS10" }), expect.any(String)));
-  });
-
   it("keeps draft edits unpublished", async () => {
     const update = vi.spyOn(AdminApiClient.prototype, "updateManagedBanner").mockResolvedValue({ ...banner(), version_id: uuid("8"), idempotent_replay: false });
     const publish = vi.spyOn(AdminApiClient.prototype, "publishContentBanner");

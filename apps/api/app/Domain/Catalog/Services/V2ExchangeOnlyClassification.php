@@ -18,29 +18,23 @@ final class V2ExchangeOnlyClassification
     /** Resolve the authoritative current banner, never a browser supplied flag. */
     public function resolve(array $input, ?object $existing = null): bool
     {
-        return $this->selection($input, $existing)['exchange_only'];
-    }
-
-    /** @return array{exchange_only:bool, source_banner_id:?int} */
-    public function selection(array $input, ?object $existing = null): array
-    {
         $assetId = $input['presentation_asset_id'] ?? null;
         $externalId = array_key_exists('external_id', $input) ? $input['external_id'] : $existing?->external_id;
         if ($existing !== null && ! isset($input['banner_id']) && $externalId === $existing->external_id
             && DB::table('catalog_presentation_assets')->where('id', $existing->presentation_asset_id)->value('public_id') === $assetId) {
-            return ['exchange_only' => $this->validated((bool) $existing->exchange_only, $input, $existing), 'source_banner_id' => $existing->source_banner_id];
+            return $this->validated((bool) $existing->exchange_only, $input, $existing);
         }
         if (isset($input['source_prize_id']) && ! isset($input['banner_id'])) {
             $source = DB::table('catalog_prizes as prize')
                 ->join('catalog_presentation_assets as asset', 'asset.id', '=', 'prize.presentation_asset_id')
                 ->where('prize.public_id', $input['source_prize_id'])->whereNull('prize.archived_at')
                 ->where('asset.public_id', $assetId)->where('prize.external_id', $externalId)
-                ->lock('FOR SHARE OF prize')->first(['prize.exchange_only', 'prize.source_banner_id']);
+                ->lock('FOR SHARE OF prize')->first(['prize.exchange_only']);
             if ($source === null || ($source->exchange_only && (($input['shipping_only'] ?? false) || ($input['exchange_points'] ?? 0) < 1))) {
                 throw new V2CatalogException('CATALOG_MUTATION_INVALID', 422, 'The copied prize identity or classification is invalid.');
             }
 
-            return ['exchange_only' => (bool) $source->exchange_only, 'source_banner_id' => $source->source_banner_id];
+            return (bool) $source->exchange_only;
         }
         $query = DB::table('content_banners as banner')
             ->join('content_versions as version', 'version.banner_id', '=', 'banner.id')
@@ -66,7 +60,7 @@ final class V2ExchangeOnlyClassification
         }
         $exchangeOnly = $banners->isEmpty() ? false : (bool) $banners->first()->exchange_only;
 
-        return ['exchange_only' => $this->validated($exchangeOnly, $input, $existing), 'source_banner_id' => $banners->first()?->id];
+        return $this->validated($exchangeOnly, $input, $existing);
     }
 
     private function validated(bool $exchangeOnly, array $input, ?object $existing): bool

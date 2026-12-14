@@ -359,6 +359,9 @@ const operations = {
     "post",
     "/catalog/gachas/{gacha_id}/ranks/{rank_id}/video/unset",
   ],
+  updateAdminPrizeDisplay: ["patch", "/catalog/gachas/{gacha_id}/versions/{gacha_version_id}/prizes/{prize_id}/display"],
+  previewAdminPrizeDisplay: ["post", "/catalog/gachas/{gacha_id}/versions/{gacha_version_id}/display-corrections/preview"],
+  applyAdminPrizeDisplay: ["post", "/catalog/gachas/{gacha_id}/versions/{gacha_version_id}/display-corrections/apply"],
   listAdminGachaVersionPrizes: [
     "get",
     "/catalog/gachas/{gacha_id}/versions/{gacha_version_id}/prizes",
@@ -2443,6 +2446,10 @@ export interface AdminGachaRankMutationResult {
 }
 
 export interface AdminGachaVersionPrize extends AdminCatalogPrize {
+  registered_name?: string;
+  display_revision?: number;
+  display_name?: string | null;
+  grade_label?: string | null;
   cost_price: number;
   total_inventory: number;
   available_inventory: number;
@@ -2528,6 +2535,8 @@ export interface AdminCompositionRank {
 
 export interface AdminCompositionPrize {
   source_prize_id?: string;
+  grade_label?: string | null;
+  display_name?: string | null;
   external_id?: string | null;
   name: string;
   presentation_asset_id: string;
@@ -3509,7 +3518,6 @@ export interface AdminBannerAssetMutationResult {
 }
 
 export interface AdminManagedBannerInput {
-  grade_label?: string | null;
   exchange_only?: boolean;
   external_id?: string | null;
   category_id: string;
@@ -3526,7 +3534,6 @@ export interface AdminManagedBannerCreate extends AdminManagedBannerInput {
 export type AdminManagedBannerUpdate = AdminManagedBannerInput;
 
 export interface AdminManagedBanner {
-  grade_label?: string | null;
   exchange_only?: boolean;
   external_id?: string | null;
   id: string;

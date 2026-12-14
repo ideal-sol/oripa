@@ -15090,9 +15090,14 @@ The Node 22.24.0 merge preflight classified the three engine manifests as a depe
 The minimum patched versions are Predis 3.7.1, Laravel 13.46.0, Guzzle 7.17.4 and CommonMark 2.10.9. Guzzle requires promises ^2.6.2 and psr7 ^2.13.7, locked at their minimums. The solver updated six runtime records with zero additions or removals. All other records, development dependencies, composer.json and lock metadata are identical. Composer validate and the fresh locked audit passed.
 The PR records fixed-head checks and review. OLD Test image acceptance and activation require separate authorization.
 
-## EFFECTGRADE-20261214 — 演出シリーズと景品マスタの鑑定表記
+## EFFECTGRADE-20261214 — 演出シリーズと版ごとの景品表示訂正
 
-Strict Change / R3 / Application Runtime Activation deferred. Base 3f821cb38b13dafce3d39a27aa74aa42daba32ce.
-演出シリーズをオリパの版に保存する。鑑定表記は景品マスタの内部IDから読み、抽選時点の保存データを維持する。景品マスタCSVでは列の省略と明示的な空欄を区別する。
-Migration Allocation Lockの下で000123を予約し、他Changeの000122を保持した。過去のCSV登録は登録時の監査、当時の管理ID、版に記録された画像とその一意な所有履歴で照合する。現行の管理IDだけによる補完は行わない。Migration検証は隔離DBのみ。
-Public Contractの候補は並行PR #780との発行順調整中。B・EのClientとTestkitは同一候補で更新する。正式発行・環境反映は別承認。検証結果と未完了項目はDraft PRに記録する。
+Strict Change / R3 / Application Runtime Activation deferred. Issue #781, Draft PR #782. Base 3f821cb38b13dafce3d39a27aa74aa42daba32ce.
+
+v1.9に基づき、公開版に演出シリーズを保持し、版ごとの景品に表示名とグレードの訂正を保持する。管理一覧・個別更新とCSVの確認・確定をManageCatalogの対象とした。訂正は版や当選のスナップショットから分離し、景品ラインナップ、初回抽選、結果再取得、冪等再送の応答時に読み取る。購入・抽選・在庫処理、景品マスタとバナーCSV、Notion連携には変更を加えない。
+
+Humanの発行順決定をMigration Allocation Lock下で共有台帳へ記録。#782が2026_12_14_000122を先に使用し、#780担当に同日付の000123を割り当てた。双方の旧Migrationは未Mergeで、共有環境への適用記録はない。旧定義の本番データの巻き戻しや登録時データの補完は行っていない。
+
+Release候補はPublic alpha.55、Admin alpha.50、Client/Testkit alpha.61。Site Schema alpha.23を参照する。チャージオリパの後続候補はPublic alpha.56、Admin alpha.51、Client/Testkit alpha.62。#780は今回のOLD Test対象外。両PRの正式Merge、正式Artifact発行、共有環境へのMigration適用、CDNアップロード、Runtime反映には別途Human承認が必要。
+
+公開詳細のID・slugは既存の公開キャッシュ設定を維持。抽選結果はno-store。公開詳細をキャッシュ経由で読む場合の反映時間は保証しない。先方確認中の運用事項と未提供の演出素材は別途引継ぐ。検証結果と最終HEADはDraft PRに記録する。

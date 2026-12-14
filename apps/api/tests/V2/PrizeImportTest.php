@@ -89,28 +89,6 @@ final class PrizeImportTest extends TestCase
         self::assertSame(1, $this->preview($this->input())['summary']['unchanged']);
     }
 
-    public function test_historical_registration_is_linked_only_with_corresponding_evidence(): void
-    {
-        // Reproduce the original insert without the new nullable source column.
-        DB::unprepared("CREATE FUNCTION omit_registration_link() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN NEW.source_banner_id := NULL; RETURN NEW; END $$");
-        DB::unprepared("CREATE TRIGGER omit_registration_link BEFORE INSERT ON catalog_prizes FOR EACH ROW EXECUTE FUNCTION omit_registration_link()");
-        $this->freezeSecond();
-        $this->import();
-        $registered = DB::table('catalog_prizes')->where('external_id', 'CARD-001')->firstOrFail();
-        self::assertNull($registered->source_banner_id);
-        $unproven = (array) $registered;
-        unset($unproven['id']);
-        $unproven['public_id'] = (string) Str::uuid7();
-        $unproven['code'] = 'historical-unproven';
-        $other = DB::table('catalog_prizes')->insertGetId($unproven);
-
-        $migration = require database_path('migrations-v2/2026_12_14_000123_add_effect_series_and_prize_grades.php');
-        $migration->linkRecordedImports();
-        $banner = DB::table('content_banners')->where('public_id', $this->banner['id'])->value('id');
-        self::assertDatabaseHas('catalog_prizes', ['id' => $registered->id, 'source_banner_id' => $banner]);
-        self::assertDatabaseHas('catalog_prizes', ['id' => $other, 'source_banner_id' => null]);
-    }
-
     public function test_preview_is_read_only_create_replay_and_history_are_canonical(): void
     {
         $before = $this->snapshot();
@@ -124,7 +102,6 @@ final class PrizeImportTest extends TestCase
         $result = $this->apply($request, $key);
         $prize = DB::table('catalog_prizes')->where('external_id', 'CARD-001')->firstOrFail();
         self::assertSame('Library name', $prize->display_name);
-        self::assertSame(DB::table('content_banners')->where('public_id', $this->banner['id'])->value('id'), $prize->source_banner_id);
         self::assertSame($this->bannerInput['asset_id'], DB::table('catalog_presentation_assets')->where('id', $prize->presentation_asset_id)->value('public_id'));
         self::assertTrue((bool) $prize->is_visible);
         $after = $this->snapshot();
@@ -424,6 +401,52 @@ final class PrizeImportTest extends TestCase
         $before = $this->snapshot();
         $this->assertError('CSV_VALIDATION_FAILED', fn () => $this->preview($this->input('CARD-001,CSV賞,0,3,4')), 'VALUE_INVALID');
         self::assertSame($before, $this->snapshot());
+    }
+
+    public function test_display_corrections_compare_revisions_replay_and_keep_complete_history(): void
+    {
+        $input = $this->input('CARD-001,CSV賞,2,3,4, ＰＳＡ１０ ', ',グレード');
+        $this->apply([...$input, 'plan_checksum' => $this->preview($input)['plan_checksum']]);
+        $context = [$this->context, $this->gacha['id'], $this->versionId];
+        $row = \App\Domain\Catalog\Services\V2PrizeDisplay::rows($this->version()->id)->firstOrFail();
+        self::assertSame('PSA10', $row->grade_label);
+        $original = DB::table('catalog_gacha_version_prizes')->where('id', $row->id)->first();
+        $list = app(\App\Domain\Catalog\Services\V2AdminCatalogReadService::class)->gachaVersionPrizes(...$context)['items'][0];
+        self::assertSame($row->registered_name, $list['registered_name']);
+        self::assertSame(1, $list['display_revision']);
+        $write = fn (array $patch): array => $this->service->updatePrizeDisplay(...[...$context, $row->public_id, (string) Str::uuid7(), $patch]);
+        $before = str_repeat('前', 191);
+        $after = str_repeat('後', 191);
+        $write(['expected_revision' => 1, 'display_name' => $before]);
+        $this->assertError('CATALOG_REVISION_CONFLICT', fn () => $write(['expected_revision' => 1, 'display_name' => null]));
+        foreach ([['display_name' => str_repeat('長', 192)], ['grade_label' => str_repeat('鑑', 17)], ['exchange_points' => 1]] as $invalid) {
+            $this->assertError('CATALOG_MUTATION_INVALID', fn () => $write(['expected_revision' => 2, ...$invalid]));
+        }
+        $csv = ['file_name' => 'display.csv', 'content_base64' => base64_encode("管理ID,カード名\nCARD-001,".$after)];
+        $preview = fn (array $file): array => $this->service->previewPrizeDisplay(...[...$context, $file]);
+        $confirm = fn (array $file, string $key): array => $this->service->applyPrizeDisplay(...[...$context, $key, $file]);
+        $plan = $preview($csv);
+        self::assertSame($before, $plan['rows'][0]['before']['display_name']);
+        self::assertSame('PSA10', $plan['rows'][0]['after']['grade_label']);
+        $this->assertError('CATALOG_PRIZE_IMPORT_PLAN_STALE', fn () => $confirm([...$csv, 'plan_checksum' => str_repeat('0', 64)], (string) Str::uuid7()));
+        $apply = [...$csv, 'plan_checksum' => $plan['plan_checksum']];
+        $key = (string) Str::uuid7();
+        self::assertSame(1, $confirm($apply, $key)['data']['changed_count']);
+        self::assertTrue($confirm($apply, $key)['idempotent_replay']);
+        $history = DB::table('catalog_prize_display_history')->where('prize_public_id', $row->public_id)->orderByDesc('id')->firstOrFail();
+        self::assertSame($before, json_decode($history->before_values, true)['display_name']);
+        self::assertSame($after, json_decode($history->after_values, true)['display_name']);
+        self::assertEquals($this->context->adminId, $history->admin_id);
+        $errorCsv = ['file_name' => 'bad.csv', 'content_base64' => base64_encode("管理ID,グレード\nCARD-001,BGS10\n不明,PSA10")];
+        try {
+            $preview($errorCsv);
+            self::fail('Unknown external ID accepted');
+        } catch (V2CatalogException $e) {
+            self::assertSame(422, $e->status);
+            self::assertStringContainsString('この版に管理IDがありません。', base64_decode($e->details['error_csv_base64']));
+        }
+        self::assertNull($write(['expected_revision' => 3, 'display_name' => '　 '])['data']['display_name']);
+        self::assertEquals($original, DB::table('catalog_gacha_version_prizes')->where('id', $row->id)->first());
     }
 
     public function test_http_contract_permission_csrf_and_idempotency_boundaries(): void

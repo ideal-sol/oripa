@@ -21,6 +21,7 @@ use Illuminate\Support\Str;
 
 final class V2CatalogMasterMutationService
 {
+    use V2PrizeDisplayMutations;
     use V2PrizeImportMutations;
 
     private const CANONICAL_PROBABILITY_STAGE_CODE = '__canonical_inventory_v1';
@@ -1823,7 +1824,6 @@ final class V2CatalogMasterMutationService
                 $now = now()->startOfSecond();
                 $publicId = (string) Str::uuid7();
                 $code = 'prize-'.str_replace('-', '', $publicId);
-                $selection = app(V2ExchangeOnlyClassification::class)->selection($payload);
                 DB::table('catalog_prizes')->insert([
                     'public_id' => $publicId,
                     'code' => $code,
@@ -1835,7 +1835,7 @@ final class V2CatalogMasterMutationService
                     'description' => null,
                     'display_price' => 0,
                     'exchange_points' => $payload['exchange_points'],
-                    ...$selection,
+                    'exchange_only' => app(V2ExchangeOnlyClassification::class)->resolve($payload),
                     'shipping_only' => $payload['shipping_only'] ?? false,
                     'cost_price' => $payload['cost_price'],
                     'is_visible' => $payload['is_active'],
@@ -1861,7 +1861,7 @@ final class V2CatalogMasterMutationService
                     'description' => null,
                     'display_price' => 0,
                     'exchange_points' => $payload['exchange_points'],
-                    'exchange_only' => $selection['exchange_only'],
+                    'exchange_only' => app(V2ExchangeOnlyClassification::class)->resolve($payload),
                     'shipping_only' => $payload['shipping_only'] ?? false,
                     'cost_price' => $payload['cost_price'],
                     'is_visible' => $payload['is_active'],
@@ -2081,16 +2081,13 @@ final class V2CatalogMasterMutationService
                     $admin,
                     $idempotencyKey
                 );
-                $selection = $gacha->first_published_at === null
-                    ? app(V2ExchangeOnlyClassification::class)->selection($payload, $prize)
-                    : ['exchange_only' => (bool) $relation->exchange_only, 'source_banner_id' => $prize->source_banner_id];
                 DB::table('catalog_prizes')->where('id', $prize->id)->update([
                     'external_id' => array_key_exists('external_id', $payload) ? $payload['external_id'] : $prize->external_id,
                     'rank_id' => $rank->id,
                     'presentation_asset_id' => $asset?->id,
                     'display_name' => $payload['name'],
                     'exchange_points' => $payload['exchange_points'],
-                    ...$selection,
+                    'exchange_only' => $gacha->first_published_at === null ? app(V2ExchangeOnlyClassification::class)->resolve($payload, $prize) : (bool) $relation->exchange_only,
                     'shipping_only' => $payload['shipping_only'] ?? (bool) $relation->shipping_only,
                     'cost_price' => $payload['cost_price'],
                     'is_visible' => $payload['is_active'],
@@ -2105,7 +2102,7 @@ final class V2CatalogMasterMutationService
                     'presentation_asset_id' => $asset?->id,
                     'display_name' => $payload['name'],
                     'exchange_points' => $payload['exchange_points'],
-                    'exchange_only' => $selection['exchange_only'],
+                    'exchange_only' => $gacha->first_published_at === null ? app(V2ExchangeOnlyClassification::class)->resolve($payload, $prize) : (bool) $relation->exchange_only,
                     'shipping_only' => $payload['shipping_only'] ?? (bool) $relation->shipping_only,
                     'cost_price' => $payload['cost_price'],
                     'is_visible' => $payload['is_active'],
@@ -2379,15 +2376,12 @@ final class V2CatalogMasterMutationService
                     $admin,
                     $idempotencyKey
                 );
-                $selection = $gacha->first_published_at === null
-                    ? app(V2ExchangeOnlyClassification::class)->selection($payload, $prize)
-                    : ['exchange_only' => (bool) $relation->exchange_only, 'source_banner_id' => $prize->source_banner_id];
                 DB::table('catalog_prizes')->where('id', $prize->id)->update([
                     'external_id' => array_key_exists('external_id', $payload) ? $payload['external_id'] : $prize->external_id,
                     'presentation_asset_id' => $asset?->id,
                     'display_name' => $payload['name'],
                     'exchange_points' => $payload['exchange_points'],
-                    ...$selection,
+                    'exchange_only' => $gacha->first_published_at === null ? app(V2ExchangeOnlyClassification::class)->resolve($payload, $prize) : (bool) $relation->exchange_only,
                     'shipping_only' => $payload['shipping_only'] ?? (bool) $relation->shipping_only,
                     'cost_price' => $payload['cost_price'],
                     'is_visible' => $payload['is_active'],
@@ -2399,7 +2393,7 @@ final class V2CatalogMasterMutationService
                         'presentation_asset_id' => $asset?->id,
                         'display_name' => $payload['name'],
                         'exchange_points' => $payload['exchange_points'],
-                        'exchange_only' => $selection['exchange_only'],
+                        'exchange_only' => $gacha->first_published_at === null ? app(V2ExchangeOnlyClassification::class)->resolve($payload, $prize) : (bool) $relation->exchange_only,
                         'shipping_only' => $payload['shipping_only'] ?? (bool) $relation->shipping_only,
                         'cost_price' => $payload['cost_price'],
                         'is_visible' => $payload['is_active'],
@@ -6518,10 +6512,11 @@ final class V2CatalogMasterMutationService
     /**
      * @param list<array<string, int|string|bool|null>> $prizes
      */
-    private function replaceGachaVersionPrizes(int $versionId, array $prizes): void
+    private function replaceGachaVersionPrizes(int $versionId, array $prizes, ?int $sourceVersionId = null): void
     {
         app(V2PrizeExternalIdService::class)->assertDistinct(DB::table('catalog_prizes')
             ->whereIn('id', array_column($prizes, 'prize_id'))->pluck('external_id')->all());
+        $display = V2PrizeDisplay::rows($sourceVersionId ?? $versionId)->whereNotNull('d.revision')->get()->keyBy('public_id');
         DB::table('catalog_gacha_version_prizes')
             ->where('gacha_version_id', $versionId)
             ->delete();
@@ -6535,6 +6530,13 @@ final class V2CatalogMasterMutationService
             ],
             $prizes
         ));
+        if ($display->isNotEmpty()) {
+            foreach (V2PrizeDisplay::rows($versionId)->get() as $row) {
+                if ($source = $display->get($row->public_id)) {
+                    V2PrizeDisplay::inherit($source, $row->id, (bool) $row->exchange_only, $sourceVersionId === null);
+                }
+            }
+        }
     }
 
     /** @return array{0: object, 1: object} */
@@ -6732,7 +6734,7 @@ final class V2CatalogMasterMutationService
             'created_at' => V2DatabaseTimestamp::format($now),
             'updated_at' => V2DatabaseTimestamp::format($now),
         ]);
-        $this->replaceGachaVersionPrizes((int) $versionId, $prizes);
+        $this->replaceGachaVersionPrizes((int) $versionId, $prizes, $clonedFromVersionId);
         $this->replaceGachaVersionTags((int) $versionId, $tags);
 
         return $this->find('catalog_gacha_versions', $publicId, false);

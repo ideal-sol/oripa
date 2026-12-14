@@ -138,53 +138,55 @@ final class PublicPrizePresentationReadTest extends TestCase
         self::assertEquals($created['results'][0]['result_image_snapshot'], $result['result_image_snapshot']);
     }
 
-    public function test_grades_follow_the_registered_library_row_on_each_detail_draw_and_replay(): void
+    public function test_version_prize_display_is_read_on_each_detail_draw_and_replay(): void
     {
         [$user, $gachaId, $fixture] = $this->fixture('pokezou');
         $prize = $fixture['prizes'][0]['public_id'];
         $gacha = DB::table('catalog_gachas')->where('public_id', $gachaId)->firstOrFail();
         $paths = ['/api/v2/gachas/'.$gachaId, '/api/v2/gachas/by-slug/'.$gacha->slug];
-        $detail = function (?string $label) use ($paths, $prize): void {
+        $detail = function (?string $label, string $name) use ($paths, $prize): void {
             foreach ($paths as $path) {
                 $response = $this->getJson($path)->assertOk();
                 $response->assertJsonPath('data.effect_series', 'pokezou');
-                self::assertStringContainsString('no-cache', $response->headers->get('Cache-Control'));
+                self::assertStringContainsString('max-age=60', $response->headers->get('Cache-Control'));
                 $row = collect($response->json('data.prizes'))->firstWhere('id', $prize);
                 self::assertArrayHasKey('grade_label', $row);
                 self::assertSame($label, $row['grade_label']);
+                self::assertSame($name, $row['name']);
             }
         };
-        $detail(null);
-        $banner = DB::table('content_banners')->insertGetId(['public_id' => (string) Str::uuid7(),
-            'code' => 'fixture-grade', 'external_id' => 'USED', 'grade_label' => 'PSA10']);
-        DB::table('catalog_prizes')->where('public_id', $prize)->update(['source_banner_id' => $banner, 'revision' => DB::raw('revision + 1')]);
-        $detail('PSA10');
+        $original = $fixture['prizes'][0]['name'];
+        $detail(null, $original);
+        $relation = DB::table('catalog_gacha_version_prizes as r')
+            ->join('catalog_prizes as p', 'p.id', '=', 'r.prize_id')
+            ->where('r.gacha_version_id', $gacha->published_version_id)->where('p.public_id', $prize)->value('r.id');
+        $display = DB::table('catalog_gacha_version_prize_display')->where('gacha_version_prize_id', $relation);
+        $display->insert(['gacha_version_prize_id' => $relation, 'grade_label' => 'PSA10',
+            'display_name' => '訂正後', 'revision' => 1, 'updated_at' => now()]);
+        $detail('PSA10', '訂正後');
         $created = $this->draw($user, $gachaId, 1);
-        $check = static function (array $response, ?string $grade) use ($prize): void {
+        $check = static function (array $response, ?string $grade, string $name) use ($prize): void {
             foreach (['results', 'prize_counts', 'high_rank_results'] as $collection) {
                 foreach ($response[$collection] as $item) {
                     if (($item['prize']['id'] ?? null) === $prize) {
                         self::assertArrayHasKey('grade_label', $item['prize']);
                         self::assertSame($grade, $item['prize']['grade_label']);
+                        self::assertSame($name, $item['prize']['name']);
                     }
                 }
             }
             self::assertSame($prize, $response['results'][0]['prize']['id']);
         };
-        $check($created, 'PSA10');
+        $check($created, 'PSA10', '訂正後');
         $snapshot = DB::table('draw_requests')->where('public_id', $created['id'])->value('response_data');
         self::assertStringNotContainsString('grade_label', $snapshot);
         foreach (['BGS10', null] as $label) {
-            DB::table('content_banners')->where('id', $banner)->update(['grade_label' => $label]);
-            $detail($label);
-            $check(app(V2DrawService::class)->get($user, $created['id']), $label);
-            $check($this->draw($user, $gachaId, 1), $label);
+            $name = $label === null ? null : '訂正2';
+            $display->update(['grade_label' => $label, 'display_name' => $name]);
+            $detail($label, $name ?? $original);
+            $check(app(V2DrawService::class)->get($user, $created['id']), $label, $name ?? $original);
+            $check($this->draw($user, $gachaId, 1), $label, $name ?? $original);
         }
-        DB::table('content_banners')->where('id', $banner)->update(['status' => 'archived', 'grade_label' => 'OLD']);
-        DB::table('content_banners')->insert(['public_id' => (string) Str::uuid7(), 'code' => 'replacement',
-            'external_id' => 'USED', 'grade_label' => 'NEW']);
-        $detail(null);
-        $check(app(V2DrawService::class)->get($user, $created['id']), null);
         self::assertSame($snapshot, DB::table('draw_requests')->where('public_id', $created['id'])->value('response_data'));
     }
 

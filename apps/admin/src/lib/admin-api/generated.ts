@@ -1,5 +1,5 @@
 // Generated from openapi/bundled/admin.openapi.json.
-// Contract SHA-256: 8fe1068abb4c04a43b4306b87b15939d043d4517fdbd4a5b71758e2b8c2febb7
+// Contract SHA-256: 4549899dfbb364f81da055fc6e7f0d0a69e0f3b022e6511292f136df5cc42c17
 // Do not edit manually.
 
 export const ADMIN_API_BASE_PATH = "/admin/api/v2" as const;
@@ -1685,6 +1685,10 @@ export interface AdminGachaRankMutationResult {
 }
 
 export interface AdminGachaVersionPrize extends AdminCatalogPrize {
+  registered_name?: string;
+  display_revision?: number;
+  display_name?: string | null;
+  grade_label?: string | null;
   cost_price: number;
   total_inventory: number;
   available_inventory: number;
@@ -1770,6 +1774,8 @@ export interface AdminCompositionRank {
 
 export interface AdminCompositionPrize {
   source_prize_id?: string;
+  grade_label?: string | null;
+  display_name?: string | null;
   external_id?: string | null;
   name: string;
   presentation_asset_id: string;
@@ -2751,7 +2757,6 @@ export interface AdminBannerAssetMutationResult {
 }
 
 export interface AdminManagedBannerInput {
-  grade_label?: string | null;
   exchange_only?: boolean;
   external_id?: string | null;
   category_id: string;
@@ -2768,7 +2773,6 @@ export interface AdminManagedBannerCreate extends AdminManagedBannerInput {
 export type AdminManagedBannerUpdate = AdminManagedBannerInput;
 
 export interface AdminManagedBanner {
-  grade_label?: string | null;
   exchange_only?: boolean;
   external_id?: string | null;
   id: string;

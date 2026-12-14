@@ -9,20 +9,6 @@ use Illuminate\Support\Str;
 
 class BannerModelNumberTest extends BannerImportTest
 {
-    public function test_grade_import_preserves_an_omitted_column_and_clears_a_blank_column(): void
-    {
-        $banner = $this->banner();
-        foreach ([['  PSA10  ', 'PSA10'], [null, 'PSA10'], ['BGS10', 'BGS10'], ['', null]] as [$value, $expected]) {
-            $input = $this->input('');
-            $header = '管理ID,タイトル'.($value === null ? '' : ',鑑定の表記');
-            $row = 'CARD-1,元のタイトル'.($value === null ? '' : ','.$value);
-            $input['content_base64'] = base64_encode($header."\n".$row);
-            $this->imports->create($this->context, $input, (string) Str::uuid7());
-            self::assertSame(1, app(V2BannerImportWorker::class)->runOnce());
-            self::assertSame($expected, $this->banners->managedBannerDetail($this->context, $banner['id'])['grade_label']);
-        }
-    }
-
     private function modelJob(?string $model, string $id = 'CARD-1', string $title = '元のタイトル'): array
     {
         $input = $this->input('');

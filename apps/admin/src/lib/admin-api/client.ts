@@ -399,6 +399,12 @@ export type AdminCatalogResource =
   | "prizes"
   | "presentation-assets";
 
+type PrizeDisplayValues = { grade_label: string | null; display_name: string | null };
+export interface PrizeDisplayPlan {
+  plan_checksum: string;
+  rows: { id: string; external_id: string; registered_name: string; before: PrizeDisplayValues; after: PrizeDisplayValues }[];
+}
+
 export class AdminApiError extends Error {
   constructor(
     readonly status: number,
@@ -407,6 +413,7 @@ export class AdminApiError extends Error {
     readonly retryAfter: number | null,
     readonly retryable: boolean,
     readonly csvValidation: AdminPrizeImportValidation | null = null,
+    readonly errorCsv: string | null = null,
   ) {
     super(publicErrorMessage(status, code));
     this.name = "AdminApiError";
@@ -2023,6 +2030,20 @@ export class AdminApiClient {
     return this.request("GET", `/catalog/gachas/${encodeURIComponent(gachaId)}/versions/${encodeURIComponent(versionId)}/prize-imports${before ? `?before=${encodeURIComponent(before)}` : ""}`, {});
   }
 
+  updatePrizeDisplay(gachaId: string, versionId: string, prizeId: string,
+    body: { expected_revision: number; grade_label: string | null; display_name: string | null }, idempotencyKey: string,
+  ): Promise<{ data: { revision: number } }> {
+    return this.request("PATCH", `/catalog/gachas/${encodeURIComponent(gachaId)}/versions/${encodeURIComponent(versionId)}/prizes/${encodeURIComponent(prizeId)}/display`, { body, idempotencyKey });
+  }
+
+  previewDisplayCsv(gachaId: string, versionId: string, body: { file_name: string; content_base64: string }): Promise<PrizeDisplayPlan> {
+    return this.request("POST", `/catalog/gachas/${encodeURIComponent(gachaId)}/versions/${encodeURIComponent(versionId)}/display-corrections/preview`, { body });
+  }
+
+  applyDisplayCsv(gachaId: string, versionId: string, body: { file_name: string; content_base64: string; plan_checksum: string }, idempotencyKey: string): Promise<{ data: { changed_count: number } }> {
+    return this.request("POST", `/catalog/gachas/${encodeURIComponent(gachaId)}/versions/${encodeURIComponent(versionId)}/display-corrections/apply`, { body, idempotencyKey });
+  }
+
   listGachaVersionPrizes(
     gachaId: string,
     versionId: string,
@@ -3404,7 +3425,7 @@ export class AdminApiClient {
   }
 
   private async request<T>(
-    method: "DELETE" | "GET" | "POST" | "PUT",
+    method: "DELETE" | "GET" | "PATCH" | "POST" | "PUT",
     path:
       | `/line-chat${string}`
       | `/line-templates${string}`
@@ -3700,7 +3721,7 @@ async function toAdminApiError(
   response: Response,
   requestId: string,
 ): Promise<AdminApiError> {
-  let problem: ProblemDetails & Partial<Pick<AdminPrizeImportValidation, "errors" | "error_count">> = {};
+  let problem: ProblemDetails & { error_csv_base64?: string } & Partial<Pick<AdminPrizeImportValidation, "errors" | "error_count">> = {};
   const contentType = response.headers.get("Content-Type") ?? "";
   if (contentType.includes("application/problem+json") || contentType.includes("application/json")) {
     problem = (await response.json().catch(() => ({}))) as typeof problem;
@@ -3718,6 +3739,7 @@ async function toAdminApiError(
     problem.code === "CSV_VALIDATION_FAILED" && Array.isArray(problem.errors) && typeof problem.error_count === "number"
       ? { code: "CSV_VALIDATION_FAILED", errors: problem.errors, error_count: problem.error_count }
       : null,
+    problem.code === "CSV_VALIDATION_FAILED" && typeof problem.error_csv_base64 === "string" ? problem.error_csv_base64 : null,
   );
 }
 

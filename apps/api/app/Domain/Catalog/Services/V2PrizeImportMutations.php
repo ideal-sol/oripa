@@ -53,7 +53,7 @@ trait V2PrizeImportMutations
                 if ($operation['action'] === 'create') {
                     $after = $operation['after'];
                     $creates[] = ['gachaRank' => $operation['gachaRank'], 'asset' => $operation['asset'],
-                        'payload' => [...$after, 'external_id' => $operation['externalId'], 'source_banner_id' => $operation['source_banner_id'],
+                        'payload' => [...$after, 'external_id' => $operation['externalId'],
                             'total_inventory' => $after['quantity'], 'is_active' => true]];
                 }
             }
@@ -98,6 +98,12 @@ trait V2PrizeImportMutations
                 DB::table('catalog_gacha_version_prizes')->where('id', $relation->id)->update([
                     ...$economics, 'initial_inventory' => $after['quantity'], 'sort_order' => $after['sort_order'],
                 ]);
+            }
+            if (in_array('グレード', $csv['headers'], true)) {
+                $rows = V2PrizeDisplay::rows($version->id)->get()->keyBy('external_id');
+                foreach ($plan['operations'] as $operation) {
+                    V2PrizeDisplay::save($rows->get($operation['externalId']), ['grade_label' => $operation['after']['grade_label']], $admin, $gacha, $version);
+                }
             }
             $this->audit->recordBatch($inventoryAudits);
             $this->assertGachaInventoryCapacity((int) $version->id, (int) $version->total_count);
@@ -155,7 +161,7 @@ trait V2PrizeImportMutations
 
     private function insertRankPrize(object $gacha, object $version, object $gachaRank, ?object $asset, array $payload): object
     {
-        $payload = [...$payload, ...app(V2ExchangeOnlyClassification::class)->selection($payload)];
+        $payload['exchange_only'] = app(V2ExchangeOnlyClassification::class)->resolve($payload);
         return $this->insertRankPrizes($gacha, $version, [compact('gachaRank', 'asset', 'payload')])[0];
     }
 
@@ -172,7 +178,7 @@ trait V2PrizeImportMutations
                 'exchange_points' => $payload['exchange_points'], 'exchange_only' => $payload['exchange_only'] ?? false, 'shipping_only' => $payload['shipping_only'] ?? false,
                 'cost_price' => $payload['cost_price'], 'is_visible' => $payload['is_active'], 'created_at' => $now, 'updated_at' => $now];
             $masters[] = [...$shared, 'public_id' => $publicId, 'code' => 'prize-'.str_replace('-', '', $publicId),
-                'source_banner_id' => $payload['source_banner_id'], 'external_id' => $payload['external_id'] ?? null, 'gacha_id' => $gacha->id, 'revision' => 1, 'archived_at' => null];
+                'external_id' => $payload['external_id'] ?? null, 'gacha_id' => $gacha->id, 'revision' => 1, 'archived_at' => null];
             $snapshots[$publicId] = [...$shared, 'gacha_version_id' => $version->id,
                 'rank_code' => null, 'rank_display_name' => null, 'rank_sort_order' => null,
                 'initial_inventory' => $payload['total_inventory'], 'sort_order' => $payload['sort_order']];

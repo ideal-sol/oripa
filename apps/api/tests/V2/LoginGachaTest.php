@@ -516,9 +516,7 @@ final class LoginGachaTest extends TestCase
             'content_base64' => 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
         ])->assertCreated()->json();
         $bannerInput = ['category_id' => $category['id'], 'asset_id' => $asset['id'], 'title' => 'Exchange only', 'exchange_only' => true];
-        $this->mutate('POST', '/admin/api/v2/banner-management/banners', [...$bannerInput, 'grade_label' => str_repeat('鑑', 17)])->assertUnprocessable();
-        $banner = $this->mutate('POST', '/admin/api/v2/banner-management/banners', [...$bannerInput, 'grade_label' => '  PSA10  '])
-            ->assertCreated()->assertJsonPath('grade_label', 'PSA10')->json();
+        $banner = $this->mutate('POST', '/admin/api/v2/banner-management/banners', $bannerInput)->assertCreated()->json();
         $input = $this->input($type);
         foreach ($input['prizes'] as &$prize) {
             $prize['presentation_asset_id'] = $asset['id'];
@@ -537,13 +535,6 @@ final class LoginGachaTest extends TestCase
         $projection['publish_start_at'] = '2026-07-01T00:00:00Z';
         $copy = $this->mutate('POST', '/admin/api/v2/catalog/gacha-compositions', $projection)->assertCreated()->json('data');
         self::assertSame(2, DB::table('catalog_prizes')->where('gacha_id', DB::table('catalog_gachas')->where('public_id', $copy['id'])->value('id'))->where('exchange_only', true)->count());
-        $libraryId = DB::table('content_banners')->where('public_id', $banner['id'])->value('id');
-        foreach ([$source, $copy] as $gacha) {
-            $id = DB::table('catalog_gachas')->where('public_id', $gacha['id'])->value('id');
-            self::assertSame(2, DB::table('catalog_prizes')->where('gacha_id', $id)->where('source_banner_id', $libraryId)->count());
-        }
-        $this->mutate('PUT', '/admin/api/v2/banner-management/banners/'.$banner['id'], [...$bannerInput, 'grade_label' => '  '])
-            ->assertOk()->assertJsonPath('grade_label', null);
         $user = $this->user();
         $this->draw($user, $source, 'exchange-only-draw');
         self::assertTrue(DB::table('user_prizes')->where('user_id', $user->id)->value('exchange_only_snapshot'));
@@ -727,6 +718,30 @@ final class LoginGachaTest extends TestCase
             unset($row);
             $this->mutate('PUT', $settingsPath, $payload)->assertOk();
         }
+    }
+
+    public function test_prize_display_survives_draft_recreation_and_copy_is_independent(): void
+    {
+        $input = $this->input();
+        $input['prizes'][0]['external_id'] = 'COPY-CARD';
+        $gacha = $this->mutate('POST', '/admin/api/v2/catalog/gacha-compositions', $input)->assertCreated()->json('data');
+        $path = '/admin/api/v2/catalog/gachas/'.$gacha['id'].'/versions/'.$gacha['current_version']['id'].'/prizes';
+        $prizeId = $this->getJson($path)->assertOk()->json('items.0.id');
+        $this->mutate('PATCH', $path.'/'.$prizeId.'/display', ['expected_revision' => 0, 'grade_label' => 'PSA10', 'display_name' => '元の訂正'])->assertOk();
+        $source = app(V2GachaCopyService::class);
+        $draft = $source->projection($gacha['id'], false);
+        $this->mutate('PUT', '/admin/api/v2/catalog/gachas/'.$gacha['id'].'/composition', [
+            'expected_revision' => $gacha['revision'], 'expected_version_revision' => $gacha['current_version']['revision'],
+            'composition' => $draft,
+        ])->assertOk();
+        $copiedInput = $source->projection($gacha['id'], true);
+        self::assertSame('PSA10', $copiedInput['prizes'][0]['grade_label']);
+        $copiedInput['publish_start_at'] = $input['publish_start_at'];
+        $copy = $this->mutate('POST', '/admin/api/v2/catalog/gacha-compositions', $copiedInput)->assertCreated()->json('data');
+        $copyPath = '/admin/api/v2/catalog/gachas/'.$copy['id'].'/versions/'.$copy['current_version']['id'].'/prizes';
+        $new = $this->getJson($copyPath)->assertOk()->assertJsonPath('items.0.display_name', '元の訂正')->json('items.0');
+        $this->mutate('PATCH', $copyPath.'/'.$new['id'].'/display', ['expected_revision' => $new['display_revision'], 'grade_label' => 'BGS9'])->assertOk();
+        $this->getJson($path)->assertOk()->assertJsonPath('items.0.grade_label', 'PSA10');
     }
 
     public function test_external_ids_round_trip_copy_and_replacement_ignore_old_orphan_prizes(): void
@@ -1171,6 +1186,6 @@ final class LoginGachaTest extends TestCase
             ->withHeaders(['Origin' => 'https://admin.example.test', 'Sec-Fetch-Site' => 'same-origin',
                 'X-XSRF-TOKEN' => $csrf, 'Idempotency-Key' => $key ?? (string) Str::uuid7()]);
 
-        return $method === 'PUT' ? $request->putJson($uri, $payload) : $request->postJson($uri, $payload);
+        return $request->json($method, $uri, $payload);
     }
 }

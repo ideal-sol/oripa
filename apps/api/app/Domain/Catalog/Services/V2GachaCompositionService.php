@@ -55,7 +55,7 @@ final class V2GachaCompositionService
             'ranks.*.rank_id' => 'required|uuid|distinct', 'ranks.*.rank_revision_number' => 'present|nullable|integer|min:1',
             'ranks.*.video_asset_id' => 'nullable|uuid',
             'prizes' => 'required|array|min:1|max:1000',
-            'prizes.*' => 'array:source_prize_id,banner_id,exchange_only,external_id,name,presentation_asset_id,rank_id,exchange_points,cost_price,initial_inventory,shipping_only,percentage',
+            'prizes.*' => 'array:grade_label,display_name,source_prize_id,banner_id,exchange_only,external_id,name,presentation_asset_id,rank_id,exchange_points,cost_price,initial_inventory,shipping_only,percentage',
             'prizes.*.banner_id' => 'nullable|uuid',
             'prizes.*.source_prize_id' => 'nullable|uuid',
             'prizes.*.exchange_only' => 'sometimes|boolean',
@@ -193,6 +193,9 @@ final class V2GachaCompositionService
             'total_count', 'minimum_exchange_points', 'effect_series', 'daily_draw_limit', 'audience_code', 'member_rank_mode', 'member_rank_level', ...V2GachaPurchaseCondition::FIELDS, 'first_time_eligible_days', 'publish_start_at', 'publish_end_at']));
         $attributes += ['category_id' => $category?->id, 'presentation_asset_id' => $asset->id,
             'allowed_draw_counts' => json_encode($payload['allowed_draw_counts'], JSON_THROW_ON_ERROR), 'updated_at' => $now];
+        $saved = $version === null ? collect() : V2PrizeDisplay::rows($version->id)->whereNotNull('d.revision')->get();
+        $byExternal = $saved->whereNotNull('external_id')->keyBy('external_id');
+        $bySource = $saved->keyBy('public_id');
         if ($version === null) {
             $versionId = DB::table('catalog_gacha_versions')->insertGetId($attributes + [
                 'public_id' => (string) Str::uuid7(), 'gacha_id' => $gacha->id, 'version_number' => 1,
@@ -217,17 +220,16 @@ final class V2GachaCompositionService
         $rates = [];
         foreach ($payload['prizes'] as $index => $prizeInput) {
             $prizeAsset = $this->asset($prizeInput['presentation_asset_id'], 'image');
-            $selection = app(V2ExchangeOnlyClassification::class)->selection($prizeInput);
+            $exchangeOnly = app(V2ExchangeOnlyClassification::class)->resolve($prizeInput);
             $publicId = (string) Str::uuid7();
             $content = [
                 'gacha_rank_id' => $ranks[$prizeInput['rank_id']], 'presentation_asset_id' => $prizeAsset->id,
                 'display_name' => $prizeInput['name'], 'description' => null, 'display_price' => 0,
-                'exchange_only' => $selection['exchange_only'],
+                'exchange_only' => $exchangeOnly,
                 'exchange_points' => $prizeInput['exchange_points'], 'shipping_only' => $prizeInput['shipping_only'],
                 'cost_price' => $prizeInput['cost_price'], 'is_visible' => true, 'created_at' => $now, 'updated_at' => $now,
             ];
             $prizeId = DB::table('catalog_prizes')->insertGetId($content + [
-                'source_banner_id' => $selection['source_banner_id'],
                 'external_id' => $prizeInput['external_id'] ?? null,
                 'public_id' => $publicId, 'code' => 'prize-'.str_replace('-', '', $publicId), 'gacha_id' => $gacha->id, 'revision' => 1,
             ]);
@@ -240,6 +242,21 @@ final class V2GachaCompositionService
                 'gacha_version_id' => $versionId, 'prize_id' => $prizeId,
                 'initial_inventory' => $prizeInput['initial_inventory'], 'sort_order' => $index + 1,
             ]);
+            $prior = isset($prizeInput['external_id']) ? $byExternal->get($prizeInput['external_id']) : $bySource->get($prizeInput['source_prize_id'] ?? '');
+            if ($prior !== null) {
+                V2PrizeDisplay::inherit($prior, $relationId, $exchangeOnly, true);
+            } elseif (! $existing) {
+                $patch = array_intersect_key($prizeInput, ['grade_label' => true, 'display_name' => true]);
+                if ($patch !== []) {
+                    $display = V2PrizeDisplay::values($patch, $exchangeOnly);
+                    if (array_filter($display, static fn ($value) => $value !== null) !== []) {
+                        DB::table('catalog_gacha_version_prize_display')->insert([...$display,
+                            'gacha_version_prize_id' => $relationId, 'revision' => 1, 'updated_at' => $now,
+                            'updated_by_admin_id' => $context->adminId,
+                        ]);
+                    }
+                }
+            }
             DB::table('prize_inventories')->insert([
                 'gacha_version_prize_id' => $relationId, 'gacha_draw_state_id' => null,
                 'total_quantity' => $prizeInput['initial_inventory'], 'available_quantity' => $prizeInput['initial_inventory'],

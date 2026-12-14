@@ -113,5 +113,5 @@ function display(value: string | number | boolean | null) {
 }
 
 function fieldLabel(field: string) {
-  return ({ quantity: "枚数", exchange_points: "交換ポイント", cost_price: "原価", shipping_only: "発送のみ", sort_order: "表示順", name: "景品名", image: "画像", rank: "ランク" } as Record<string, string>)[field] ?? field;
+  return ({ grade_label: "グレード", quantity: "枚数", exchange_points: "交換ポイント", cost_price: "原価", shipping_only: "発送のみ", sort_order: "表示順", name: "景品名", image: "画像", rank: "ランク" } as Record<string, string>)[field] ?? field;
 }
