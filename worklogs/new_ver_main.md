@@ -1,3 +1,11 @@
+## OLDFENCE-20261214 — Verify shared writer dependencies across the OLD Test API switch
+
+Strict Change / R3 / Application Runtime Activation deferred. Issue none.
+The site administrator can enroll the reviewed source and Composer lock blob
+for each side of this transition. The fence verifies every enrolled shared
+writer input against both serving and selected source trees, including resume
+and recovery. Host registration retains the prior binding for recovery.
+
 ## OLDGRADE-20261214 — OLD Test direct draw contract enrollment
 
 Strict Change / R3 / Application Runtime Activation deferred. Issue none.
