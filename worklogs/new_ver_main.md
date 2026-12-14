@@ -15109,3 +15109,7 @@ The PR records fixed-head checks and review. OLD Test image acceptance and activ
 ## PREDIS-20261214 — Predis security maintenance
 
 Strict Change / R3, Application Runtime Activation deferred. The locked Predis runtime package moves from v3.7.1 to v3.8.1 for GHSA-wv76-v8xg-gx83. The existing Composer constraint admits the patched version. The solver updated one package, with zero additions or removals. No shared environment operation. Final-HEAD checks and review are recorded on the Draft PR.
+
+## REL-061 — Bundle alpha.61 publication ledger
+
+R3 / Strict Change / Runtime Activation none. Reconciled Artifact 16734958906 against its exact-ID readback, preserving all 40 predecessors and clearing the candidate. Storefront adoption is a separate change. Artifact Release Lock stays held through ledger merge and closeout. [Release record](../docs/operations/releases/storefront-contract-artifact.md#rel-061-effect-series-and-version-prize-display-corrections-contract-alpha61-reconciliation).
