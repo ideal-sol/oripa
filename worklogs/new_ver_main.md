@@ -15083,13 +15083,6 @@ Canonical build for reuse and read-only route verification. The PR records the
 fixed-head checks. Host adoption is recorded separately under the existing lock.
 The next requested feature deployment measures ordinary end-to-end acceptance.
 
-## DEPSEC-20261211 — Composer security prerequisite for #775
-
-Strict Change / R3 / Application Runtime Activation deferred. Issue none.
-The Node 22.24.0 merge preflight classified the three engine manifests as a dependency change. Fresh locked audits returned 21 unapproved Composer findings across four packages and zero pnpm findings. Every remaining unapproved finding blocks this PR class.
-The minimum patched versions are Predis 3.7.1, Laravel 13.46.0, Guzzle 7.17.4 and CommonMark 2.10.9. Guzzle requires promises ^2.6.2 and psr7 ^2.13.7, locked at their minimums. The solver updated six runtime records with zero additions or removals. All other records, development dependencies, composer.json and lock metadata are identical. Composer validate and the fresh locked audit passed.
-The PR records fixed-head checks and review. OLD Test image acceptance and activation require separate authorization.
-
 ## EFFECTGRADE-20261214 — 演出シリーズと版ごとの景品表示訂正
 
 Strict Change / R3 / Application Runtime Activation deferred. Issue #781, Draft PR #782. Base 3f821cb38b13dafce3d39a27aa74aa42daba32ce.
@@ -15103,3 +15096,10 @@ Release候補はPublic alpha.55、Admin alpha.50、Client/Testkit alpha.61。Sit
 公開詳細のID・slugは既存の公開キャッシュ設定を維持。抽選結果はno-store。公開詳細をキャッシュ経由で読む場合の反映時間は保証しない。先方確認中の運用事項と未提供の演出素材は別途引継ぐ。検証結果と最終HEADはDraft PRに記録する。
 
 DB shard 2の1,000回抽選はp95が2,276.691msで基準の2,000msを超過した。隔離PostgreSQLで同じ抽選結果を用いて比較すると、従来の表示訂正クエリは同一景品の当選1,000件を返した。訂正の存在する版別景品だけを取得するよう修正し、返却行数は訂正なしで0行、訂正1件で1行になった。各条件20組の交互計測で応答内容は一致し、表示処理の中央値はそれぞれ7.24msから4.86ms、92.57msから37.27msに短縮した。CIの失敗標本にはSQLの個別時間がなく、超過の全量は帰属できない。Predis単独更新のPR #783を取り込んだHEADで、既存の全shardの基準を再検証する。
+
+## DEPSEC-20261211 — Composer security prerequisite for #775
+
+Strict Change / R3 / Application Runtime Activation deferred. Issue none.
+The Node 22.24.0 merge preflight classified the three engine manifests as a dependency change. Fresh locked audits returned 21 unapproved Composer findings across four packages and zero pnpm findings. Every remaining unapproved finding blocks this PR class.
+The minimum patched versions are Predis 3.7.1, Laravel 13.46.0, Guzzle 7.17.4 and CommonMark 2.10.9. Guzzle requires promises ^2.6.2 and psr7 ^2.13.7, locked at their minimums. The solver updated six runtime records with zero additions or removals. All other records, development dependencies, composer.json and lock metadata are identical. Composer validate and the fresh locked audit passed.
+The PR records fixed-head checks and review. OLD Test image acceptance and activation require separate authorization.
