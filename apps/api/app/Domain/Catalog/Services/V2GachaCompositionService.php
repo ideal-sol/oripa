@@ -34,8 +34,8 @@ final class V2GachaCompositionService
         }
         $fields = ['gacha_type', 'title', 'description', 'notices', 'presentation_asset_id', 'price_points',
             'minimum_exchange_points', 'publish_start_at', 'publish_end_at', 'category_id', 'tag_ids',
-            'total_count', 'daily_draw_limit', 'audience_code', 'member_rank_mode', 'member_rank_level', ...V2GachaPurchaseCondition::FIELDS, 'first_time_eligible_days', 'allowed_draw_counts', 'ranks', 'prizes'];
-        if (array_diff(array_keys($input), $fields) !== [] || array_diff($fields, array_keys($input)) !== []) {
+            'total_count', 'effect_series', 'daily_draw_limit', 'audience_code', 'member_rank_mode', 'member_rank_level', ...V2GachaPurchaseCondition::FIELDS, 'first_time_eligible_days', 'allowed_draw_counts', 'ranks', 'prizes'];
+        if (array_diff(array_keys($input), $fields) !== [] || array_diff($fields, array_keys($input), ['effect_series']) !== []) {
             throw $this->invalid();
         }
         $validator = Validator::make($input, [
@@ -45,6 +45,7 @@ final class V2GachaCompositionService
             'minimum_exchange_points' => 'nullable|integer|min:0|max:9007199254740991',
             'total_count' => 'nullable|integer|min:1|max:2147483647', 'category_id' => 'nullable|uuid',
             'tag_ids' => 'present|array|max:100', 'tag_ids.*' => 'required|uuid|distinct',
+            'effect_series' => 'nullable|string|in:pokezou,iseki,battle,orika',
             'daily_draw_limit' => 'required|integer|min:0|max:2147483647',
             'audience_code' => 'required|in:all_users,first_time_users,line_users',
             'first_time_eligible_days' => 'required|integer|min:1|max:365',
@@ -54,8 +55,9 @@ final class V2GachaCompositionService
             'ranks.*.rank_id' => 'required|uuid|distinct', 'ranks.*.rank_revision_number' => 'present|nullable|integer|min:1',
             'ranks.*.video_asset_id' => 'nullable|uuid',
             'prizes' => 'required|array|min:1|max:1000',
-            'prizes.*' => 'array:source_prize_id,banner_id,exchange_only,external_id,name,presentation_asset_id,rank_id,exchange_points,cost_price,initial_inventory,shipping_only,percentage',
+            'prizes.*' => 'array:source_version_id,source_prize_id,banner_id,exchange_only,external_id,name,presentation_asset_id,rank_id,exchange_points,cost_price,initial_inventory,shipping_only,percentage',
             'prizes.*.banner_id' => 'nullable|uuid',
+            'prizes.*.source_version_id' => 'nullable|uuid',
             'prizes.*.source_prize_id' => 'nullable|uuid',
             'prizes.*.exchange_only' => 'sometimes|boolean',
             'prizes.*.name' => 'required|string|max:191', 'prizes.*.presentation_asset_id' => 'required|uuid',
@@ -189,9 +191,20 @@ final class V2GachaCompositionService
             ]);
         }
         $attributes = array_intersect_key($payload, array_flip(['title', 'description', 'notices', 'price_points',
-            'total_count', 'minimum_exchange_points', 'daily_draw_limit', 'audience_code', 'member_rank_mode', 'member_rank_level', ...V2GachaPurchaseCondition::FIELDS, 'first_time_eligible_days', 'publish_start_at', 'publish_end_at']));
+            'total_count', 'minimum_exchange_points', 'effect_series', 'daily_draw_limit', 'audience_code', 'member_rank_mode', 'member_rank_level', ...V2GachaPurchaseCondition::FIELDS, 'first_time_eligible_days', 'publish_start_at', 'publish_end_at']));
         $attributes += ['category_id' => $category?->id, 'presentation_asset_id' => $asset->id,
             'allowed_draw_counts' => json_encode($payload['allowed_draw_counts'], JSON_THROW_ON_ERROR), 'updated_at' => $now];
+        $saved = $version === null ? collect() : V2PrizeDisplay::rows($version->id)->whereNotNull('d.revision')->get();
+        $byExternal = $saved->whereNotNull('external_id')->keyBy('external_id');
+        $bySource = $saved->keyBy('public_id');
+        $sourceVersions = $existing ? [] : array_column($payload['prizes'], 'source_version_id');
+        $copyDisplay = $sourceVersions === [] ? collect() : DB::table('catalog_gacha_version_prize_display as d')
+            ->join('catalog_gacha_version_prizes as r', 'r.id', '=', 'd.gacha_version_prize_id')
+            ->join('catalog_gacha_versions as v', 'v.id', '=', 'r.gacha_version_id')
+            ->join('catalog_prizes as p', 'p.id', '=', 'r.prize_id')
+            ->whereIn('v.public_id', $sourceVersions)->whereIn('p.public_id', array_column($payload['prizes'], 'source_prize_id'))
+            ->get(['v.public_id as version_id', 'p.public_id as prize_id', 'd.*'])
+            ->keyBy(fn ($row) => $row->version_id.'/'.$row->prize_id);
         if ($version === null) {
             $versionId = DB::table('catalog_gacha_versions')->insertGetId($attributes + [
                 'public_id' => (string) Str::uuid7(), 'gacha_id' => $gacha->id, 'version_number' => 1,
@@ -238,6 +251,15 @@ final class V2GachaCompositionService
                 'gacha_version_id' => $versionId, 'prize_id' => $prizeId,
                 'initial_inventory' => $prizeInput['initial_inventory'], 'sort_order' => $index + 1,
             ]);
+            $prior = isset($prizeInput['external_id']) ? $byExternal->get($prizeInput['external_id']) : $bySource->get($prizeInput['source_prize_id'] ?? '');
+            if ($prior !== null) {
+                V2PrizeDisplay::inherit($prior, $relationId, $exchangeOnly, true);
+            } elseif (isset($prizeInput['source_version_id'], $prizeInput['source_prize_id']) && ! isset($prizeInput['banner_id'])) {
+                $source = $copyDisplay->get($prizeInput['source_version_id'].'/'.$prizeInput['source_prize_id']);
+                if ($source !== null) {
+                    V2PrizeDisplay::inherit($source, $relationId, $exchangeOnly, false);
+                }
+            }
             DB::table('prize_inventories')->insert([
                 'gacha_version_prize_id' => $relationId, 'gacha_draw_state_id' => null,
                 'total_quantity' => $prizeInput['initial_inventory'], 'available_quantity' => $prizeInput['initial_inventory'],

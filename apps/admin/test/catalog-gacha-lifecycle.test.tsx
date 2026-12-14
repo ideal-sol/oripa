@@ -175,6 +175,17 @@ describe("Gacha lifecycle editing", () => {
     expect(screen.queryByRole("option", { name: "予約公開" })).not.toBeInTheDocument();
   });
 
+  it("selects and clears each effect series on the draft form", async () => {
+    renderForm(gacha("draft", "2026-08-01T00:00:00Z"));
+    await screen.findByText("Category A");
+    const series = screen.getByLabelText(/演出シリーズ/u);
+    expect(series).toHaveValue("");
+    for (const value of ["pokezou", "iseki", "battle", "orika", ""]) {
+      fireEvent.change(series, { target: { value } });
+      expect(series).toHaveValue(value);
+    }
+  });
+
   it("keeps every core field editable for a Draft", async () => {
     renderForm(gacha("draft", "2026-08-01T00:00:00Z"));
 

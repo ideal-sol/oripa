@@ -2847,6 +2847,7 @@ export interface components {
             minimum_guarantee: components["schemas"]["MinimumGuarantee"];
         };
         GachaLineupPrize: {
+            grade_label?: string | null;
             /** @description バナー選択時に確定した交換限定条件。trueの場合は発送不可。 */
             exchange_only?: boolean;
             /** @description 現在の公開Versionに固定された配送専用条件。trueは配送のみ・ポイント交換不可。自動発送ではない。 */
@@ -2862,6 +2863,8 @@ export interface components {
             display_order: number;
         };
         GachaDetail: {
+            /** @enum {string|null} */
+            effect_series?: "pokezou" | "iseki" | "battle" | "orika" | null;
             presentation?: {
                 conditions: components["schemas"]["GachaConditions"];
                 purchase_progress: null;
@@ -3105,6 +3108,7 @@ export interface components {
         /** @description LINE Friend State Readの既知Code、または安全に汎用処理する未知のProblem Details。 */
         LineFriendStateReadProblemResponse: components["schemas"]["LineFriendStateReadProblemDetails"] | components["schemas"]["ProblemDetails"];
         DrawPrizeReference: {
+            grade_label?: string | null;
             /** @description 当選時の交換限定スナップショット。 */
             exchange_only?: boolean;
             id: components["schemas"]["OpaqueId"];

@@ -303,6 +303,12 @@ Route::prefix('v2')
             ->whereUuid('catalogResourceId')->name('v2.admin.catalog.rank-effects.show');
         Route::put('/catalog/rank-effects/{catalogResourceId}', [V2AdminCatalogController::class, 'updateRankEffect'])
             ->whereUuid('catalogResourceId')->name('v2.admin.catalog.rank-effects.update');
+        Route::patch('/catalog/gachas/{gachaId}/versions/{versionId}/prizes/{prizeId}/display', [V2AdminCatalogController::class, 'updatePrizeDisplay'])
+            ->where('gachaId', $v2GachaIdentifierPattern)->whereUuid('versionId')->whereUuid('prizeId')->name('v2.admin.catalog.updatePrizeDisplay');
+        Route::post('/catalog/gachas/{gachaId}/versions/{versionId}/display-corrections/preview', [V2AdminCatalogController::class, 'previewPrizeDisplay'])
+            ->where('gachaId', $v2GachaIdentifierPattern)->whereUuid('versionId')->name('v2.admin.catalog.previewPrizeDisplay');
+        Route::post('/catalog/gachas/{gachaId}/versions/{versionId}/display-corrections/apply', [V2AdminCatalogController::class, 'applyPrizeDisplay'])
+            ->where('gachaId', $v2GachaIdentifierPattern)->whereUuid('versionId')->name('v2.admin.catalog.applyPrizeDisplay');
         Route::post('/catalog/gachas/{gachaId}/versions/{versionId}/prize-imports/preview', [V2AdminCatalogController::class, 'previewPrizeImport'])
             ->where('gachaId', $v2GachaIdentifierPattern)->whereUuid('versionId')->name('v2.admin.catalog.prize-imports.preview');
         Route::post('/catalog/gachas/{gachaId}/versions/{versionId}/prize-imports', [V2AdminCatalogController::class, 'applyPrizeImport'])

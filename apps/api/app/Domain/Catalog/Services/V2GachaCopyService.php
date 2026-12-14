@@ -55,6 +55,7 @@ final class V2GachaCopyService
                 $prizes[] = [
                     'external_id' => $relation->external_id,
                     'source_prize_id' => $relation->source_prize_public_id,
+                    ...($copy ? ['source_version_id' => $version->public_id] : []),
                     'name' => $published ? $relation->current_name : $relation->display_name,
                     'presentation_asset_id' => $this->publicId('catalog_presentation_assets', $published ? $relation->current_asset_id : $relation->presentation_asset_id),
                     'rank_id' => $master->public_id, 'exchange_points' => (int) $relation->exchange_points,
@@ -78,6 +79,7 @@ final class V2GachaCopyService
                 'tag_ids' => $published ? DB::table('catalog_gacha_tags as relation')->join('catalog_tags as tag', 'tag.id', '=', 'relation.tag_id')->where('relation.gacha_id', $gacha->id)->orderBy('tag.id')->pluck('tag.public_id')->all()
                     : DB::table('catalog_gacha_version_tags as relation')->join('catalog_tags as tag', 'tag.id', '=', 'relation.tag_id')->where('relation.gacha_version_id', $version->id)->orderBy('tag.id')->pluck('tag.public_id')->all(),
                 'total_count' => $version->total_count === null ? null : (int) $version->total_count,
+                'effect_series' => $version->effect_series,
                 'daily_draw_limit' => (int) $version->daily_draw_limit, 'audience_code' => $version->audience_code,
                 'member_rank_mode' => $version->member_rank_mode,
                 ...V2GachaPurchaseCondition::values($version),

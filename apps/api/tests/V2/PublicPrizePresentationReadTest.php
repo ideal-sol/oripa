@@ -18,6 +18,8 @@ use Tests\TestCase;
 
 final class PublicPrizePresentationReadTest extends TestCase
 {
+    use Fixtures\DrawSnapshotAssertions;
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -50,6 +52,8 @@ final class PublicPrizePresentationReadTest extends TestCase
 
         $detail = $this->getJson('/api/v2/gachas/'.$gachaId)->assertOk()
             ->assertJsonCount(4, 'data.prizes')->json('data');
+        self::assertArrayHasKey('effect_series', $detail);
+        self::assertNull($detail['effect_series']);
         $rank = $detail['ranks'][0];
         self::assertTrue($rank['show_total_stock']);
         self::assertSame(10, $rank['total_stock']);
@@ -134,6 +138,58 @@ final class PublicPrizePresentationReadTest extends TestCase
         self::assertEquals($created['results'][0]['result_image_snapshot'], $result['result_image_snapshot']);
     }
 
+    public function test_version_prize_display_is_read_on_each_detail_draw_and_replay(): void
+    {
+        [$user, $gachaId, $fixture] = $this->fixture('pokezou');
+        $prize = $fixture['prizes'][0]['public_id'];
+        $gacha = DB::table('catalog_gachas')->where('public_id', $gachaId)->firstOrFail();
+        $paths = ['/api/v2/gachas/'.$gachaId, '/api/v2/gachas/by-slug/'.$gacha->slug];
+        $detail = function (?string $label, string $name) use ($paths, $prize): void {
+            foreach ($paths as $path) {
+                $response = $this->getJson($path)->assertOk();
+                $response->assertJsonPath('data.effect_series', 'pokezou');
+                self::assertStringContainsString('max-age=60', $response->headers->get('Cache-Control'));
+                $row = collect($response->json('data.prizes'))->firstWhere('id', $prize);
+                self::assertArrayHasKey('grade_label', $row);
+                self::assertSame($label, $row['grade_label']);
+                self::assertSame($name, $row['name']);
+            }
+        };
+        $original = $fixture['prizes'][0]['name'];
+        $detail(null, $original);
+        $relation = DB::table('catalog_gacha_version_prizes as r')
+            ->join('catalog_prizes as p', 'p.id', '=', 'r.prize_id')
+            ->where('r.gacha_version_id', $gacha->published_version_id)->where('p.public_id', $prize)->value('r.id');
+        $display = DB::table('catalog_gacha_version_prize_display')->where('gacha_version_prize_id', $relation);
+        $display->insert(['gacha_version_prize_id' => $relation, 'grade_label' => 'PSA10',
+            'display_name' => '訂正後', 'revision' => 1, 'updated_at' => now()]);
+        $detail('PSA10', '訂正後');
+        $created = $this->draw($user, $gachaId, 1);
+        $check = static function (array $response, ?string $grade, string $name) use ($prize): void {
+            foreach (['results', 'prize_counts', 'high_rank_results'] as $collection) {
+                foreach ($response[$collection] as $item) {
+                    if (($item['prize']['id'] ?? null) === $prize) {
+                        self::assertArrayHasKey('grade_label', $item['prize']);
+                        self::assertSame($grade, $item['prize']['grade_label']);
+                        self::assertSame($name, $item['prize']['name']);
+                    }
+                }
+            }
+            self::assertSame($prize, $response['results'][0]['prize']['id']);
+        };
+        $check($created, 'PSA10', '訂正後');
+        $snapshot = DB::table('draw_requests')->where('public_id', $created['id'])->value('response_data');
+        self::assertStringNotContainsString('grade_label', $snapshot);
+        foreach (['BGS10', null] as $label) {
+            $name = $label === null ? null : '訂正2';
+            $display->update(['grade_label' => $label, 'display_name' => $name]);
+            $detail($label, $name ?? $original);
+            $check(app(V2DrawService::class)->get($user, $created['id']), $label, $name ?? $original);
+            $check($this->draw($user, $gachaId, 1), $label, $name ?? $original);
+        }
+        self::assertSame($snapshot, DB::table('draw_requests')->where('public_id', $created['id'])->value('response_data'));
+    }
+
     public function test_public_rank_video_paths_deliver_content_without_admin_authentication(): void
     {
         [$user, $gachaId, $fixture] = $this->fixture();
@@ -163,7 +219,7 @@ final class PublicPrizePresentationReadTest extends TestCase
             ->assertUnauthorized();
         self::assertSame($storedPaths, DB::table('catalog_presentation_assets')->orderBy('id')->pluck('public_path')->all());
         $saved = DB::table('draw_requests')->where('public_id', $created['id'])->value('response_data');
-        self::assertEquals($created, json_decode($saved, true, flags: JSON_THROW_ON_ERROR));
+        $this->assertDrawMatchesUngradedSnapshot($created, $saved);
         Auth::guard('v2_user')->setUser($user);
         $read = $this->getJson('/api/v2/draw-requests/'.$created['id'])->assertOk()->json();
         self::assertEquals($created['presentation'], $read['presentation']);
@@ -244,10 +300,11 @@ final class PublicPrizePresentationReadTest extends TestCase
         self::assertEquals($created['results'], $replay['results']);
     }
 
-    private function fixture(): array
+    private function fixture(?string $series = null): array
     {
         $fixture = json_decode(file_get_contents(__DIR__.'/Fixtures/catalog-alpha.json'), true, flags: JSON_THROW_ON_ERROR);
         $fixture['gachas'][0]['sold_count'] = 0;
+        $fixture['versions'][0]['effect_series'] = $series;
         $fixture['versions'][0]['total_count'] = 14;
         $fixture['gacha_prizes'][0]['initial_inventory'] = 3;
         $fixture['gacha_prizes'][1]['initial_inventory'] = 4;

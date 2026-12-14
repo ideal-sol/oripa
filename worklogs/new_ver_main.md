@@ -15083,6 +15083,22 @@ Canonical build for reuse and read-only route verification. The PR records the
 fixed-head checks. Host adoption is recorded separately under the existing lock.
 The next requested feature deployment measures ordinary end-to-end acceptance.
 
+## EFFECTGRADE-20261214 — 演出シリーズと版ごとの景品表示訂正
+
+Strict Change / R3 / Application Runtime Activation deferred. Issue #781, Draft PR #782. Base 3f821cb38b13dafce3d39a27aa74aa42daba32ce.
+
+v1.9に基づき、公開版に演出シリーズを保持し、版ごとの景品に表示名とグレードの訂正を保持する。管理一覧・個別更新とCSVの確認・確定をManageCatalogの対象とした。訂正は版や当選のスナップショットから分離し、景品ラインナップ、初回抽選、結果再取得、冪等再送の応答時に読み取る。購入・抽選・在庫処理、景品マスタとバナーCSV、Notion連携には変更を加えない。
+
+Humanの発行順決定をMigration Allocation Lock下で共有台帳へ記録。#782が2026_12_14_000122を先に使用し、#780担当に同日付の000123を割り当てた。双方の旧Migrationは未Mergeで、共有環境への適用記録はない。旧定義の本番データの巻き戻しや登録時データの補完は行っていない。
+
+Release候補はPublic alpha.55、Admin alpha.50、Client/Testkit alpha.61。Site Schema alpha.23を参照する。チャージオリパの後続候補はPublic alpha.56、Admin alpha.51、Client/Testkit alpha.62。#780は今回のOLD Test対象外。両PRの正式Merge、正式Artifact発行、共有環境へのMigration適用、CDNアップロード、Runtime反映には別途Human承認が必要。
+
+公開詳細のID・slugは既存の公開キャッシュ設定を維持。抽選結果はno-store。公開詳細をキャッシュ経由で読む場合の反映時間は保証しない。先方確認中の運用事項と未提供の演出素材は別途引継ぐ。検証結果と最終HEADはDraft PRに記録する。
+
+DB shard 2の1,000回抽選はp95が2,276.691msで基準の2,000msを超過した。隔離PostgreSQLで同じ抽選結果を用いて比較すると、従来の表示訂正クエリは同一景品の当選1,000件を返した。訂正の存在する版別景品だけを取得するよう修正し、返却行数は訂正なしで0行、訂正1件で1行になった。各条件20組の交互計測で応答内容は一致し、表示処理の中央値はそれぞれ7.24msから4.86ms、92.57msから37.27msに短縮した。CIの失敗標本にはSQLの個別時間がなく、超過の全量は帰属できない。Predis単独更新のPR #783を取り込んだHEADで、既存の全shardの基準を再検証する。
+
+Predis v3.8.1の正式Squashを統合。統合直後のPRイベントは旧Base SHAを捕捉しPolicy Gateで停止した（Run 49246345540）。PR本文を保護mainおよび実差分48パスと照合し、修正済みメタデータを伴う新しいPRイベントで正式検証する。
+
 ## DEPSEC-20261211 — Composer security prerequisite for #775
 
 Strict Change / R3 / Application Runtime Activation deferred. Issue none.

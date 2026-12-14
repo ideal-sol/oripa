@@ -66,7 +66,7 @@ trait V2PrizeImportMutations
             app(V2PrizeExternalIdService::class)->recordChanges($externalIdChanges, $context);
             $inventoryAudits = [];
             foreach ($plan['operations'] as $operation) {
-                if ($operation['action'] !== 'update') {
+                if ($operation['action'] !== 'update' || $operation['displayOnly']) {
                     continue;
                 }
                 $after = $operation['after'];
@@ -98,6 +98,12 @@ trait V2PrizeImportMutations
                 DB::table('catalog_gacha_version_prizes')->where('id', $relation->id)->update([
                     ...$economics, 'initial_inventory' => $after['quantity'], 'sort_order' => $after['sort_order'],
                 ]);
+            }
+            if (in_array('グレード', $csv['headers'], true)) {
+                $rows = V2PrizeDisplay::rows($version->id)->get()->keyBy('external_id');
+                foreach ($plan['operations'] as $operation) {
+                    V2PrizeDisplay::save($rows->get($operation['externalId']), ['grade_label' => $operation['after']['grade_label']], $admin, $gacha, $version);
+                }
             }
             $this->audit->recordBatch($inventoryAudits);
             $this->assertGachaInventoryCapacity((int) $version->id, (int) $version->total_count);

@@ -1,5 +1,5 @@
 // Generated from openapi/bundled/admin.openapi.json.
-// Contract SHA-256: 793f16559295922ef791af4fc2bec926525c43b0dfef08971b652982065bb50a
+// Contract SHA-256: 7a59af6f62545f80a952517dc393b590a63044d9d780217a98b883740a111f5a
 // Do not edit manually.
 
 export const ADMIN_API_BASE_PATH = "/admin/api/v2" as const;
@@ -1685,6 +1685,10 @@ export interface AdminGachaRankMutationResult {
 }
 
 export interface AdminGachaVersionPrize extends AdminCatalogPrize {
+  registered_name?: string;
+  display_revision?: number;
+  display_name?: string | null;
+  grade_label?: string | null;
   cost_price: number;
   total_inventory: number;
   available_inventory: number;
@@ -1770,6 +1774,7 @@ export interface AdminCompositionRank {
 
 export interface AdminCompositionPrize {
   source_prize_id?: string;
+  source_version_id?: string;
   external_id?: string | null;
   name: string;
   presentation_asset_id: string;
@@ -1923,6 +1928,8 @@ export interface AdminPrizeImportHistory {
   next_before: string | null;
 }
 
+export type AdminEffectSeries = "pokezou" | "iseki" | "battle" | "orika";
+
 export interface AdminGachaComposition {
   use_default_rank_video?: boolean;
   gacha_type: AdminGachaType;
@@ -1937,6 +1944,7 @@ export interface AdminGachaComposition {
   category_id: string | null;
   tag_ids: string[];
   total_count: number | null;
+  effect_series?: AdminEffectSeries | null;
   daily_draw_limit: number;
   audience_code: "all_users" | "first_time_users" | "line_users";
   member_rank_mode?: "none" | "at_least" | "only" | "at_most";
@@ -1977,6 +1985,7 @@ export interface AdminCatalogGachaCoreVersion {
   price_points: number;
   total_count: number;
   minimum_exchange_points?: number | null;
+  effect_series?: AdminEffectSeries | null;
   daily_draw_limit: number;
   audience_code: "all_users" | "first_time_users" | "line_users";
   member_rank_mode?: "none" | "at_least" | "only" | "at_most";
@@ -2110,6 +2119,7 @@ export interface AdminCatalogGachaCoreCreate {
   tag_ids: string[];
   price_points: number;
   total_count: number;
+  effect_series?: AdminEffectSeries | null;
   daily_draw_limit: number;
   audience_code: "all_users" | "first_time_users" | "line_users";
   member_rank_mode?: "none" | "at_least" | "only" | "at_most";
@@ -2135,6 +2145,7 @@ export interface AdminCatalogGachaUpdate {
   tag_ids: string[];
   price_points?: number;
   total_count?: number;
+  effect_series?: AdminEffectSeries | null;
   daily_draw_limit?: number;
   audience_code?: "all_users" | "first_time_users" | "line_users";
   member_rank_mode?: "none" | "at_least" | "only" | "at_most";
@@ -2186,6 +2197,7 @@ export interface AdminCatalogGachaVersion {
   price_points: number;
   total_count: number;
   minimum_exchange_points?: number | null;
+  effect_series?: AdminEffectSeries | null;
   daily_draw_limit?: number;
   audience_code?: "all_users" | "first_time_users" | "line_users";
   member_rank_mode?: "none" | "at_least" | "only" | "at_most";

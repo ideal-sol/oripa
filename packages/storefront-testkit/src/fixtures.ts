@@ -840,6 +840,7 @@ export const PUBLIC_CATALOG_FIXTURE = Object.freeze({
   data: {
     id: "0198a001-0000-7000-8000-000000000011",
     slug: "fixture-catalog",
+    effect_series: "pokezou",
     title: "Fixture Catalog Gacha",
     price_points: 100,
     total_count: 1000,
@@ -918,6 +919,7 @@ export const PUBLIC_CATALOG_FIXTURE = Object.freeze({
         id: `0198a001-0000-7000-8000-${String(20 + index).padStart(12, "0")}`,
         name: `Fixture景品${index + 1}`,
         rank_id: "0198a001-0000-7000-8000-000000000003",
+        grade_label: index === 0 ? "PSA10" : null,
         presentation_asset: lineupPrizeAsset(7 + index),
         total_inventory: quantity,
         shipping_only: index === 0,
@@ -1216,6 +1218,7 @@ const fullDrawResults = Array.from({ length: 1000 }, (_, index) => ({
   prize: {
     id: "0198a001-0000-7000-8000-000000000009",
     name: "Fixture S景品",
+    grade_label: "PSA10",
     presentation_asset: lineupPrizeAsset(7),
   },
   point_back: null,
@@ -1251,6 +1254,7 @@ export const PUBLIC_DRAW_FIXTURE = Object.freeze({
       prize: {
         id: "0198a001-0000-7000-8000-000000000009",
         name: "Fixture S景品",
+        grade_label: "PSA10",
         presentation_asset: lineupPrizeAsset(7),
       },
       rank: {

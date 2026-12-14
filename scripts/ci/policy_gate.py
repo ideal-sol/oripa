@@ -325,6 +325,7 @@ V2_IDENTITY_REQUIRED_FILES = {
     "apps/api/database/migrations-v2/2026_11_24_000119_create_v2_user_conversion_events.php",
     "apps/api/database/migrations-v2/2026_11_27_000120_add_v2_stripe_checkout.php",
     "apps/api/database/migrations-v2/2026_12_02_000121_add_stripe_attempt_link_display.php",
+    "apps/api/database/migrations-v2/2026_12_14_000122_add_version_prize_display_and_effect_series.php",
     "apps/api/database/migrations-v2/2026_10_11_000082_create_v2_banner_imports.php",
     "apps/api/database/migrations-v2/2026_10_12_000083_add_v2_signup_sms_gate.php",
     "apps/api/database/migrations-v2/2026_10_13_000084_create_v2_banner_asset_operations.php",
@@ -1161,6 +1162,7 @@ ADMIN_SKELETON_FILES = {
     "apps/admin/src/components/catalog/catalog-prize-asset-mutation-form.tsx",
     "apps/admin/src/components/catalog/external-id-field.tsx",
     "apps/admin/src/components/catalog/catalog-prize-import.tsx",
+    "apps/admin/src/components/catalog/prize-display-editor.tsx",
     "apps/admin/src/components/catalog/catalog-prize-import.module.css",
     "apps/admin/test/prize-import.test.tsx",
     "apps/admin/src/components/catalog/catalog-section-navigation.tsx",
@@ -3295,6 +3297,7 @@ def validate_v2_identity_boundary(repository: Path, paths: Iterable[str]) -> Non
         "2026_11_24_000119_create_v2_user_conversion_events.php",
         "2026_11_27_000120_add_v2_stripe_checkout.php",
         "2026_12_02_000121_add_stripe_attempt_link_display.php",
+        "2026_12_14_000122_add_version_prize_display_and_effect_series.php",
     ]
     if migration_files != expected_migrations:
         raise PolicyFailure("V2 Identity migration set is not exact")
@@ -4808,6 +4811,9 @@ def validate_v2_catalog_boundary(repository: Path, paths: Iterable[str]) -> None
     if not required_admin_operations.issubset(admin_operation_ids):
         raise PolicyFailure("V2 Admin Catalog operation set is incomplete")
     allowed_admin_catalog_methods = {
+        "/catalog/gachas/{gacha_id}/versions/{gacha_version_id}/prizes/{prize_id}/display": {"patch"},
+        "/catalog/gachas/{gacha_id}/versions/{gacha_version_id}/display-corrections/preview": {"post"},
+        "/catalog/gachas/{gacha_id}/versions/{gacha_version_id}/display-corrections/apply": {"post"},
         "/catalog/gachas/{gacha_id}/versions/{gacha_version_id}/prize-imports/preview": {"post"},
         "/catalog/gachas/{gacha_id}/versions/{gacha_version_id}/prize-imports": {"get", "post"},
         "/catalog/categories": {"get", "post"},
@@ -4925,12 +4931,26 @@ def validate_v2_catalog_boundary(repository: Path, paths: Iterable[str]) -> None
     }
     if actual_admin_catalog_methods != allowed_admin_catalog_methods:
         raise PolicyFailure("V2 Admin Catalog contract contains prohibited mutation")
+    display_path = "/catalog/gachas/{gacha_id}/versions/{gacha_version_id}/prizes/{prize_id}/display"
+    display_patch = admin_bundle["paths"][display_path]["patch"]
+    display_schema = admin_bundle["components"]["schemas"].get("AdminPrizeDisplayPatch", {})
+    if (
+        display_patch.get("operationId") != "updateAdminPrizeDisplay"
+        or display_patch.get("security") != [{"adminSession": []}]
+        or display_patch.get("requestBody", {}).get("content", {}).get("application/json", {}).get("schema")
+        != {"$ref": "#/components/schemas/AdminPrizeDisplayPatch"}
+        or display_schema.get("additionalProperties") is not False
+        or display_schema.get("required") != ["expected_revision"]
+        or set(display_schema.get("properties", {})) != {"grade_label", "display_name", "expected_revision"}
+    ):
+        raise PolicyFailure("V2 Admin Catalog prize display patch exceeds its approved scope")
     admin_catalog_contract = json.dumps(
         {
             "paths": {
                 path: {
                     ("approved_draft_prize_removal" if method == "delete"
                      and path == "/catalog/gachas/{gacha_id}/versions/{gacha_version_id}/prizes/{prize_id}"
+                     else "version_prize_display" if method == "patch" and path == display_path
                      else method): operation
                     for method, operation in value.items()
                 }

@@ -120,7 +120,7 @@ final class V2DrawService
                         );
                     }
 
-                    return $response;
+                    return $this->withPrizeDisplay($request, $response);
                 }
                 $gacha = DB::table('catalog_gachas')
                     ->where('public_id', $gachaPublicId)
@@ -449,7 +449,7 @@ final class V2DrawService
                     'draw.completed:'.$drawRequest->public_id
                 );
 
-                return $response;
+                return $this->withPrizeDisplay($drawRequest, $response);
             });
         } catch (Throwable $exception) {
             $mapped = $this->mapException($exception);
@@ -515,9 +515,34 @@ final class V2DrawService
 
         $response = $this->canonicalResponse($request);
 
-        return array_key_exists('presentation', $response)
+        return $this->withPrizeDisplay($request, array_key_exists('presentation', $response)
             ? $response
-            : $this->readPresentation($request, $response);
+            : $this->readPresentation($request, $response));
+    }
+
+    private function withPrizeDisplay(DrawRequest $request, array $response): array
+    {
+        $corrections = DB::table('catalog_gacha_version_prize_display as correction')
+            ->join('catalog_gacha_version_prizes as relation', 'relation.id', '=', 'correction.gacha_version_prize_id')
+            ->join('catalog_prizes as prize', 'prize.id', '=', 'relation.prize_id')
+            ->whereIn('correction.gacha_version_prize_id', DB::table('draw_results')
+                ->where('draw_request_id', $request->id)->select('gacha_version_prize_id'))
+            ->get(['prize.public_id as prize_id', 'relation.exchange_only', 'correction.grade_label', 'correction.display_name'])
+            ->keyBy('prize_id');
+        foreach (['results', 'high_rank_results', 'prize_counts'] as $collection) {
+            foreach ($response[$collection] ?? [] as $index => $item) {
+                if (! is_array($item['prize'] ?? null)) {
+                    continue;
+                }
+                $row = $corrections->get($item['prize']['id']);
+                $response[$collection][$index]['prize']['grade_label'] = $row?->exchange_only ? null : $row?->grade_label;
+                if ($row?->display_name !== null) {
+                    $response[$collection][$index]['prize']['name'] = $row->display_name;
+                }
+            }
+        }
+
+        return $response;
     }
 
     private function readPresentation(DrawRequest $request, array $response): array
