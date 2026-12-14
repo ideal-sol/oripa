@@ -15125,3 +15125,5 @@ Migration 000123 is reserved for this change under the allocation lock. The subs
 ## REL-062 — Bundle alpha.62 publication ledger
 
 R3 / Strict Change / Runtime Activation none. Reconciled Artifact 16752385417 against its exact-ID readback, preserving all 41 predecessors and clearing the candidate. Storefront adoption is a separate change. Artifact Release Lock stays held through ledger merge and closeout. [Release record](../docs/operations/releases/storefront-contract-artifact.md#rel-062-draw-time-grade-snapshots-contract-alpha62-reconciliation).
+
+The first ledger CI exposed an account-closure test that applied the historical alpha.52 non-breaking classification to the latest release. The test verifies the original alpha.51 and alpha.52 classifications and the approved alpha.62 breaking classification separately.
