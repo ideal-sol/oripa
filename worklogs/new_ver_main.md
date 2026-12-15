@@ -1,3 +1,9 @@
+## FASTDB-20261215 — verify the exact OLD Test migration server address
+
+Strict Change / R3 / Application Runtime Activation deferred. Base e701bd6ac46d213f598672e626dc6c297caea09b. Dedicated worktree and task policy FASTDB-20261215. No Issue or source lock. No migration creation, allocation or application. The Human authorized a Draft PR and verification only.
+
+PostgreSQL 17 casts an IPv4 inet to text with a /32 suffix. Use host(inet_server_addr()) to match the exact registered address. Keep every existing endpoint, role, cluster and Formal image check. Both regressions caught the previous behavior. Nine database tests passed with the isolated TCP fixture. Additional isolated checks rejected a different IPv4 address, NULL from a Unix socket, an incorrect cluster, another role, excess privileges and mismatched DSN fields. Host adoption, application release, public switching and Production remain out of scope. The PR records exact-head CI and Strict review.
+
 ## EFFECT-SERIES-EDIT-20261215 — Edit the current series of a published standard Gacha
 
 Strict Change / R3 / Application Runtime Activation deferred. Issue none.
