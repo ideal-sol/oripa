@@ -1,9 +1,9 @@
 {
   "schema_version": "1.0",
   "repository": "ideal-sol/oripa",
-  "source_sha": "45539dd8e1f156d04a81560acdcc4d3d3fc9edb9",
-  "change_id": "LINESUB-20261204",
-  "pr_number": 762,
-  "authority": "Human-approved exact Runtime Source: PR #762 selected for NEWPROD-20261208-LINE. Reviewed HEAD 9a15c0b4a34f83bd3e953820765f62ac13b70149, common tree dfa7b5b88b669220d75a4a08e89bc7223d84b39c. Required checks 5/5 in 47301766641. OLD Test #762/#278 Technical PASS. REL-059 artifact 15827601978, Public alpha.53, Client/Testkit alpha.59. Ledger 121, no migrations. Keep Admin and Agency deployed versions. API and affected workers require new image security verification. Activation requires separate Human GO.",
+  "source_sha": "e701bd6ac46d213f598672e626dc6c297caea09b",
+  "change_id": "EFFECT-SERIES-EDIT-20261215",
+  "pr_number": 791,
+  "authority": "Human-approved exact Runtime Source: PR #791 for NEWPROD-20261216. Reviewed HEAD 536db46ec1f93a7d76ae53cc268c15da413e0b0a, common tree c78229a9a4fc7a8083f5d72b8d83cc312ed83c84. Required checks 5/5 on 49505539424 and 49509420576. REL-062 artifact 16752385417 from PR #785, ledger #786. Client/Testkit alpha.62, Public alpha.56, Admin alpha.50. Planned ledger 121 -> 122 -> 123 -> 124 with only the three migrations listed in the release worklog. Plan API, Admin and API-dependent workers and timers. Storefront #312 requires its own authority. Package Agency only and keep its deployed runtime. Exclude PR #780 and purchase rights. Human approval covers source selection and authority preparation only. Runtime Activation deferred. No artifact issuance, migration execution, activation or Production GO authorized.",
   "activation_authorized": false
 }
