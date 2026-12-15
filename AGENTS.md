@@ -1,5 +1,7 @@
 # AGENTS.md
 
+After host acceptance use `oldtest-mode fast` on the existing OLD Test URLs for ordinary pre-PR browser review. Formal and Fast share test data. Use `oldtest-mode formal` for provider checks and recovery. Follow `docs/operations/deployment/old-test-fast-preview.md` for migration and session boundaries.
+
 ## Purpose
 
 This file governs Codex work in the `ideal-sol/oripa` Platform Repository.

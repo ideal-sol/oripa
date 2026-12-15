@@ -1,3 +1,19 @@
+## OLDFAST-20261215 — pre-PR OLD Test browser review
+
+Strict Change / R3 / Application Runtime Activation deferred. The revised Human decision supersedes the disposable candidate database and separate host proposal. Both modes use the existing OLD Test URLs and one test database. Preview sessions and outbox have separate tables. Formal retains provider traffic. The controller selects one browser mode for all three surfaces and restores the prior selection on failure. Deployment and mode selection use distinct recovery journals. Pre-applied additive migration receipts bind Git blobs to the formal ledger. No live switch, database change or host adoption during source review.
+
+The first disposable API test exposed an incorrect default migration path. The corrected run applied 123 V2 migrations to an empty private database, seeded a catalog fixture and returned HTTP 200 from Laravel health and the public catalog. The local test including cleanup took 304.8 seconds. The host-socket absence and kernel egress denial checks passed in an offline non-root validation container. No canonical database, migration allocation or published contract changed. The focused suite covers interruption recovery, stale ingress generation and rejection of a preview receipt by the formal ARM64 artifact verifier.
+
+Unpushed fixture commits rendered their marker in Storefront HTML in 619.7 seconds and Admin HTML in 375.2 seconds. The Storefront fixture also served its modified CSS. These measurements cover cold offline Next.js candidates on an already seeded engine. To accelerate successive stylesheet edits, the controller can update a parked dev process after comparing immutable source trees, then verify the emitted CSS before publishing.
+
+A local unpublished public operation reached the compiled Site Testkit and the paired Storefront page returned 200. Two subsequent single-file CSS commits on the warm Next.js fixture produced verified stylesheet changes in 27.0 and 21.0 seconds. This exercise used local sockets and non-root application processes. Public DNS, origin adoption, PC/mobile browser checks and the public end-to-end timings await the host phase.
+
+Human accepted the measured cold start. Pre-merge review added a bidirectional public-contract source comparison for independently deployed API and Storefront generations, including rollback. Fifteen focused regressions passed. The ingress runbook now verifies the named TLS vhost and Basic challenge before publishing DNS. Formal squash merge awaits a further Human decision.
+
+The shared-mode fixture exercised desktop and mobile Chromium contexts, including stale writes after switching both ways. An isolated PostgreSQL fixture exercised the Laravel ledger and repeated application of a test-only additive change. The first revised CI event carried the previous changed-path list. The PR now declares the complete scope.
+
+The adopted Formal Storefront baseline is #312 at a64cacbafec52790f322c557d8f21acc9090be14. The controller now requires its internal HTTP 200 before and after selecting Formal, alongside the API probe and public Basic and Admin checks. The regression covers connection refusal before switching and a failed upstream after a successful Basic challenge.
+
 ## OLDGLIBC-20261215 — OLD Test API glibc maintenance
 
 Strict Change / R3 / Application Runtime Activation deferred. Issue none.
