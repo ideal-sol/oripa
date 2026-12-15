@@ -1,3 +1,33 @@
+## NEWPROD-20261216 — Prepare production source authority for PR #791
+
+R3 / Strict Change / Application Runtime Activation deferred. Issue none.
+Human selected Platform #791 and Storefront #312 for authority preparation only.
+The workflow uses protected main after authority merge. Keep the runtime fixed at
+e701bd6ac46d213f598672e626dc6c297caea09b, reviewed HEAD 536db46ec1f93a7d76ae53cc268c15da413e0b0a,
+common tree c78229a9a4fc7a8083f5d72b8d83cc312ed83c84. Both CI runs 49505539424
+and 49509420576 passed all five checks. The Draft PR records its own checks and review.
+
+REL-062 uses contract source #785 (1f4672a833a59f9aac58a15ccd8ded942d557046),
+ledger #786 and artifact 16752385417 from run 49288629407. Reuse Client/Testkit
+alpha.62, Public alpha.56, Admin alpha.50, Webhook alpha.48 and Site Schema alpha.23.
+Storefront #312 (a64cacbafec52790f322c557d8f21acc9090be14) needs its own authority
+bound to the eventual Platform authority squash. Preserve existing brand keys and
+verify delivery of the five additional effect images before rollout.
+
+Plan API, Admin and API-dependent workers and timers. The ARM64 agency build
+packages all three images. Keep the running Agency unchanged. The only planned
+ledger transition is 121 → 122 → 123 → 124, in this order under
+`apps/api/database/migrations-v2/` (SHA-256):
+
+- `2026_12_14_000122_add_version_prize_display_and_effect_series.php` — `b14b0477f4535ce53e65cbfe0dd7c72fcac580ff30636fb2232b1f4e64b5539f`
+- `2026_12_14_000123_add_grade_label_to_draw_results.php` — `48d8822bb5fdb11e664f2ca92225645f8b3c948b760d82fc714a7e573b75dcb0`
+- `2026_12_15_000124_add_current_gacha_effect_series.php` — `ccc7eb21d7b2f3e188c27996f49bdf94838fdca3fa5bb190097b2bd628207615`
+
+Exclude #780, purchase rights, 000125, alpha.63 and OLD Test tooling from rollout.
+Keep provider and feature settings unchanged. No formal build, issuance, migration,
+deployment, activation or Production GO is authorized here. Retain the #767 executor
+and forward-only recovery. This metadata change can be reverted by protected PR.
+
 ## FASTDB-20261215 — verify the exact OLD Test migration server address
 
 Strict Change / R3 / Application Runtime Activation deferred. Base e701bd6ac46d213f598672e626dc6c297caea09b. Dedicated worktree and task policy FASTDB-20261215. No Issue or source lock. No migration creation, allocation or application. The Human authorized a Draft PR and verification only.
