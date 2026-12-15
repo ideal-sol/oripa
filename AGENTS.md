@@ -1,5 +1,7 @@
 # AGENTS.md
 
+For OLD Test pre-merge migrations follow the OLDFAST-MIG-20261215 runbook below. Retain the allocation lock and receipts, review SQL against existing writers and use forward fixes. Never give branch PHP the operator connection.
+
 After host acceptance use `oldtest-mode fast` on the existing OLD Test URLs for ordinary pre-PR browser review. Formal and Fast share test data. Use `oldtest-mode formal` for provider checks and recovery. Follow `docs/operations/deployment/old-test-fast-preview.md` for migration and session boundaries.
 
 ## Purpose
