@@ -261,20 +261,37 @@ class FastPreviewTest(unittest.TestCase):
 
     def test_rejects_non_https_ready(self):
         preview.publish({"storefront": {"id": "1" * 20}}, {})
-        with patch.object(preview, "output", side_effect=['401 Basic realm="OLD Test Fast Preview"', "403"]), self.assertRaises(ValueError):
+        with patch.object(preview, "output", side_effect=['401|fast|Basic realm="Restricted"', "403"]), self.assertRaises(ValueError):
             browser_probe = self._original_probe
             browser_probe(["storefront"])
 
     def test_stale_public_generation_fails_health(self):
         preview.publish({"api": {"id": "1" * 20}}, {})
-        challenge = '401 Basic realm="OLD Test Fast Preview"'
+        challenge = '401|fast|Basic realm="Restricted"'
         with patch.object(preview, "output", side_effect=[challenge, "200 fast", challenge, "{}"]), self.assertRaisesRegex(ValueError, "revision mismatch"):
             self._original_probe(["api"])
 
     def test_authenticated_cache_leak_restores_previous_generation(self):
         preview.publish({"api": {"id": "1" * 20}}, {})
-        with patch.object(preview, "output", side_effect=['401 Basic realm="OLD Test Fast Preview"', "200 fast", "200"]), self.assertRaisesRegex(ValueError, "cache"):
+        with patch.object(preview, "output", side_effect=['401|fast|Basic realm="Restricted"', "200 fast", "200"]), self.assertRaisesRegex(ValueError, "cache"):
             self._original_probe(["api"])
+
+    def test_admin_checks_login_without_basic_and_protected_revision(self):
+        current = {"admin": {"id": "1" * 20}}
+        preview.publish(current, {})
+        with patch.object(preview, "output", side_effect=["200|fast|", json.dumps(current)]) as output:
+            self._original_probe(["admin"])
+        login, revision = [call.args[0] for call in output.call_args_list]
+        self.assertTrue(login[-1].startswith(preview.ADMIN + "/login?"))
+        self.assertNotIn("--netrc-file", login)
+        self.assertTrue(revision[-1].startswith(preview.PUBLIC + "/_oldfast/revision?"))
+        self.assertIn("--netrc-file", revision)
+        self.assertIn("X-Oldfast-Probe: 1", revision)
+        for response in ("401|fast|Basic", "200|formal|", "200|fast|Basic", "503|fast|"):
+            with patch.object(preview, "output", return_value=response), self.assertRaisesRegex(ValueError, "admin"):
+                self._original_probe(["admin"])
+        with patch.object(preview, "output", side_effect=["200|fast|", "{}"]), self.assertRaisesRegex(ValueError, "revision mismatch"):
+            self._original_probe(["admin"])
 
     _original_probe = staticmethod(preview.browser_probe)
 

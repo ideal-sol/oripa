@@ -103,13 +103,17 @@ class IngressTest(unittest.TestCase):
             users = root / "users"
             users.write_bytes(b"test:" + digest)
             users.chmod(0o644)
+            machine = root / "probe"
+            machine.write_bytes(b"machine:" + digest)
+            machine.chmod(0o644)
             with socket.socket() as sock:
                 sock.bind(("127.0.0.1", 0))
                 port = sock.getsockname()[1]
             src = ROOT / "scripts/ops/fast_preview"
             maps = (src / "nginx.conf").read_text()
             server = (src / "nginx-server.conf").read_text()
-            server = server.replace("/etc/nginx/oldtest-fast.htpasswd", str(users))
+            maps = maps.replace("/etc/nginx/oldtest-storefront.htpasswd", str(users))
+            maps = maps.replace("/etc/nginx/oldtest-fast.htpasswd", str(machine))
             server = server.replace("/var/lib/oldtest-fast-preview", tmp)
             server = server.replace("/run/oldtest-fast-gateway/http", tmp + "/gateway")
             conf = maps + f"""
@@ -148,15 +152,18 @@ class IngressTest(unittest.TestCase):
                     if proc.poll() is not None:
                         self.fail(proc.stderr.read().decode())
                     tls = ssl.create_default_context(cafile=str(root / "fullchain.pem"))
-                    def fetch(host, path, auth=False, fast=False, method="GET", origin=None):
+                    def fetch(host, path, auth=False, fast=False, method="GET", origin=None, probe=False):
                         headers = {"Host": host + ".luxe-pack.biz",
                                    "Cookie": "__Host-oripa_user_session=formal; __Host-oldfast_user_session=fast; "
                                              "__Host-oldfast_admin_session=admin; unrelated=private",
                                    "X-XSRF-TOKEN": "sample"}
                         if origin:
                             headers["Origin"] = origin
+                        if probe:
+                            headers["X-Oldfast-Probe"] = "1"
                         if auth:
-                            headers["Authorization"] = "Basic " + base64.b64encode(b"test:fixture").decode()
+                            pair = b"machine:fixture" if auth == "machine" else b"test:fixture"
+                            headers["Authorization"] = "Basic " + base64.b64encode(pair).decode()
                         if fast:
                             headers["X-Oldfast-Page"] = "fast"
                         data = b"{}" if method == "POST" else None
@@ -172,11 +179,23 @@ class IngressTest(unittest.TestCase):
                         self.assertEqual(formal.headers["X-Oldtest-Mode"], "formal")
                         self.assertEqual(json.load(formal)[0], "formal")
                     marker.touch()
+                    self.assertEqual(fetch("test", "/").headers["WWW-Authenticate"], 'Basic realm="Restricted"')
+                    self.assertEqual(fetch("test", "/", probe=True).code, 401)
+                    self.assertEqual(fetch("test", "/", True, probe=True).code, 401)
+                    self.assertEqual(fetch("test", "/", "machine").code, 401)
+                    self.assertEqual(fetch("test", "/", "machine", probe=True).code, 200)
+                    self.assertEqual(fetch("admin-test", "/_oldfast/revision?check=1").code, 404)
+                    self.assertEqual(fetch("admin-test", "/admin/api/v2/me").code, 409)
                     for host, path, expected in [
                         ("test", "/", "storefront"), ("test", "/api/v2/gachas?x=1", "api"),
                         ("admin-test", "/login", "admin"), ("admin-test", "/admin/api/v2/me", "api"),
                     ]:
-                        self.assertEqual(fetch(host, path).code, 401)
+                        anonymous = 401 if host == "test" else 200
+                        with fetch(host, path, fast=True) as reply:
+                            self.assertEqual(reply.code, anonymous)
+                            if host == "admin-test":
+                                self.assertIsNone(reply.headers.get("WWW-Authenticate"))
+                                self.assertEqual(json.load(reply)[0], expected)
                         with fetch(host, path, True, True) as response:
                             self.assertEqual(response.code, 200)
                             self.assertIn("no-store", response.headers["Cache-Control"])
@@ -194,7 +213,7 @@ class IngressTest(unittest.TestCase):
                                                  ["__Host-oldfast_user_session=test; Path=/; Secure; HttpOnly"])
                             else:
                                 self.assertIsNone(response.headers.get("Set-Cookie"))
-                        self.assertEqual(fetch(host, path).code, 401)
+                        self.assertEqual(fetch(host, path, fast=True).code, anonymous)
                     self.assertIn(b"X-Oldfast-Page", fetch("test", "/html", True).read())
                     self.assertEqual(json.load(fetch("test", "/_oldfast/revision", True)), {"generation":"fixture"})
                     asset = "/api/v2/content/assets/abcdef12-3456-7890-abcd-12345678000"
@@ -266,6 +285,8 @@ class IngressTest(unittest.TestCase):
                         revision[name] = dict(id=ident, mode="dev")
                     (active / "revision.json").write_text(json.dumps(revision))
                     for host, expected in [("test", "storefront"), ("admin-test", "admin")]:
+                        if host == "admin-test":
+                            self.assertEqual(upgrade(host, auth=False), expected)
                         self.assertEqual(upgrade(host), expected)
                         self.assertEqual(upgrade(host, origin="other.invalid"), 403)
                         self.assertEqual(upgrade(host, "/_next/hmr/other"), 403)
