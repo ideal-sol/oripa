@@ -10,6 +10,8 @@ A local unpublished public operation reached the compiled Site Testkit and the p
 
 Human accepted the measured cold start. Pre-merge review added a bidirectional public-contract source comparison for independently deployed API and Storefront generations, including rollback. Fifteen focused regressions passed. The ingress runbook now verifies the named TLS vhost and Basic challenge before publishing DNS. Formal squash merge awaits a further Human decision.
 
+The shared-mode fixture exercised desktop and mobile Chromium contexts, including stale writes after switching both ways. An isolated PostgreSQL fixture exercised the Laravel ledger and repeated application of a test-only additive change. The first revised CI event carried the previous changed-path list. The PR now declares the complete scope.
+
 ## OLDGLIBC-20261215 — OLD Test API glibc maintenance
 
 Strict Change / R3 / Application Runtime Activation deferred. Issue none.

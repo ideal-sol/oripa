@@ -21,6 +21,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 class Reply(BaseHTTPRequestHandler):
     def do_GET(self):
+        self.rfile.read(int(self.headers.get("Content-Length", "0")))
         self.send_response(200)
         if self.path == "/html":
             self.send_header("Content-Type", "text/html")
@@ -81,7 +82,6 @@ class IngressTest(unittest.TestCase):
                 ssl_certificate_key {root}/privkey.pem;
                 {server}
                 location / {{
-                    add_header X-Oldtest-Mode formal always;
                     proxy_set_header Authorization "";
                     proxy_pass http://unix:{active}/formal:;
                 }}
@@ -119,7 +119,8 @@ class IngressTest(unittest.TestCase):
                             headers["Authorization"] = "Basic " + base64.b64encode(b"test:fixture").decode()
                         if fast:
                             headers["X-Oldfast-Page"] = "fast"
-                        req = urllib.request.Request(f"https://127.0.0.1:{port}" + path, headers=headers,
+                        data = b"{}" if method == "POST" else None
+                        req = urllib.request.Request(f"https://127.0.0.1:{port}" + path, headers=headers, data=data,
                                                      method=method)
                         try:
                             return urllib.request.urlopen(req, context=tls, timeout=5)
@@ -127,7 +128,9 @@ class IngressTest(unittest.TestCase):
                             return exc
 
                     marker = root / "fast.enabled"
-                    self.assertEqual(json.load(fetch("admin-test", "/login"))[0], "formal")
+                    with fetch("admin-test", "/login") as formal:
+                        self.assertEqual(formal.headers["X-Oldtest-Mode"], "formal")
+                        self.assertEqual(json.load(formal)[0], "formal")
                     marker.touch()
                     for host, path, expected in [
                         ("test", "/", "storefront"), ("test", "/api/v2/gachas?x=1", "api"),
