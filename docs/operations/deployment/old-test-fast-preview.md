@@ -1,0 +1,42 @@
+# OLD Test Fast Preview
+
+OLDFAST-20261215 is the Human-approved addendum to Governance REV3 and Release Gates REV2 for pre-PR browser review. The infrastructure change itself requires Strict CI, fresh review, Human review and squash merge before host adoption. Use this path for application work after host acceptance. Record successful browser availability as `preview-ready`. Record formal Technical PASS only in the existing release process.
+
+## One-time OLD Test setup
+
+Retain the existing OLD Test services, database, ingress and canonical recovery. Confirm the host against the current OLD Test baseline record. Install rootless Podman from the OLD Test OS repository. Create a dedicated unprivileged `oldtest-fast` account with subordinate UID/GID ranges, a delegated cgroup v2 user service and limited disk quota for its **entire** container store. Bound the user slice's aggregate memory, swap and CPU to the OLD Test headroom. Give it read-only access to the two Git object databases and no privileged groups. Keep its home, registry authentication and containers configuration separate. Disable any implicit host mounts, secrets, environment injection and registry credentials. Use only local reviewed images with no secret-bearing layers. The application and build processes use UID 1000, no capabilities, no published ports, no host mounts and a loopback-only network namespace. Only the trusted relay mounts its candidate socket directory.
+
+Install the reviewed command and adjacent start.sh under a root-owned directory. Run the command as the dedicated account with a clean login environment. Create /var/lib/oldtest-fast-preview as oldtest-fast with setgid and the Nginx group, mode 2750. Arrange nginx traverse access on candidate and route directories. The host configuration /etc/oldtest-fast-preview.json must be root-owned, regular, and read-only for the preview account. Set:
+
+- environment to the literal OLD Test Fast Preview and machine_id to the verified OLD Test machine ID.
+- platform_git and storefront_git to the local common Git directories (including .git).
+- php to the local image ID of the approved OLD Test CLI runtime with /var/www/backend/composer.lock and vendor. Import that exact image into the dedicated rootless store. A composer.lock change requires a matching offline dependency seed.
+- postgres to a pinned PostgreSQL 17 image ID with the postgres unprivileged account. Each API candidate initializes its own database and applies migrations and synthetic seed data. Only the matching API and trusted relay share its loopback namespace. Re-deploy API to recreate data. Rollback restores the retained API and its corresponding database.
+- relay to a pinned local image ID containing socat. node is the local ID of the reusable seed below. All four IDs use sha256: followed by 64 hex characters.
+
+Prepare the Node seed once from the two reviewed commits with seed-context.py PLATFORM_GIT PLATFORM_SHA SITE_GIT SITE_SHA NEW_CONTEXT. Build Node.Containerfile (copied into NEW_CONTEXT as Containerfile) with Podman and build argument NODE_IMAGE fixed to the approved Node 22.24.0 digest. Use an isolated builder with access only to the approved package registry. The dependency-only context contains workspace manifests, locks and vendored package tarballs. Its COW layers supply pnpm 10.12.1, native modules and the offline store. New dependency bytes require refreshing the seed before an offline candidate can consume them. Never populate a shared writable cache from an unreviewed candidate.
+
+Create proxied DNS records fast-test and fast-admin with the corresponding OLD Test origin targets. Provision a dedicated origin certificate covering both names, using the certificate name oldtest-fast-preview. Configure renewal using the existing OLD Test ACME mechanism. Ensure the CDN validates the origin certificate and bypasses caching for both hosts. Provision preview-only Basic credentials interactively in /etc/nginx/oldtest-fast.htpasswd, readable by Nginx. Give the controller a dedicated probe identity in /etc/oldtest-fast-preview/probe.netrc, outside every container. Install the supplied nginx.conf as a separate include after checking the certificate, access rights and nginx -t. Reload Nginx gracefully. Confirm 401 challenges on both names and verify both original OLD Test hosts remain healthy.
+
+## Browser iteration
+
+Commit the working changes in their dedicated local worktrees. Use the full commit from git rev-parse HEAD in each tree. These objects stay fixed even if either branch moves during the build. Uncommitted files are excluded. For example, with the two SHAs in PLATFORM_SHA and SITE_SHA:
+
+```sh
+oldtest-fast-deploy all --platform "$PLATFORM_SHA" --storefront "$SITE_SHA"
+oldtest-fast-deploy storefront --platform "$PLATFORM_SHA" --storefront "$SITE_SHA"
+oldtest-fast-deploy api admin --platform "$PLATFORM_SHA"
+oldtest-fast-deploy admin --mode build --platform "$PLATFORM_SHA"
+oldtest-fast-deploy status
+oldtest-fast-deploy rollback
+```
+
+The default dev mode compiles the selected Next.js page on demand. Subsequent CSS changes use a new local commit and the same command. Build mode runs the production-style application build inside the preview. A Storefront candidate generates Client and Testkit from the matching Platform bundle and uses them privately. Regenerate the bundled OpenAPI from its edited source before committing the snapshot. Production lockfiles, contract publication, migration allocation and the formal ledger follow their existing process.
+
+Open https://fast-test.luxe-pack.biz/ or https://fast-admin.luxe-pack.biz/login on desktop or mobile. The authenticated browser uses the same-origin API. The two hosts use the application's host-only realm cookies. The HTTPS gate tests anonymous and authenticated requests. Record the two source SHAs, target, elapsed seconds and Human result. Inspect the affected routes in a browser before opening the application PR.
+
+## Recovery and formal release
+
+A failed build or local health check keeps traffic on the active generation. A failed HTTPS check restores the previous routing. Rollback switches the complete retained set, including its API database. The next invocation collects expired candidates under the deployment lock. For a controller or host restart, verify status and HTTPS, then redeploy the last recorded commits if the containers are unavailable. The canonical OLD Test ingress and database have no dependency on this controller.
+
+Preview emits no OCI export, registry entry, release manifest, attestation or GitHub Artifact. After Human browser confirmation open the normal PR, run all five checks, fixed-head review and squash merge. The formal release builder obtains its own authority and artifacts. NEW Production requires separate Human approval.

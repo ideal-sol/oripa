@@ -1,5 +1,7 @@
 # AGENTS.md
 
+For pre-PR OLD Test browser review, follow the OLDFAST-20261215 addendum in `docs/operations/deployment/old-test-fast-preview.md` after host acceptance.
+
 ## Purpose
 
 This file governs Codex work in the `ideal-sol/oripa` Platform Repository.

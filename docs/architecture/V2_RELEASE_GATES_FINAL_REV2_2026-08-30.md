@@ -1,5 +1,7 @@
 # Oripa V2 Release Gates
 
+The [OLDFAST-20261215 addendum](../operations/deployment/old-test-fast-preview.md) defines browser-ready evidence for isolated OLD Test development. Release and recovery require the formal source, build and merge evidence below.
+
 - Document ID: `V2-RELEASE-GATES-001`
 - Status: **FINAL / Architecture Baseline 2.0 / Revision 2**
 - Confirmed: 2026-08-30

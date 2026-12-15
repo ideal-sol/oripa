@@ -1,3 +1,7 @@
+## OLDFAST-20261215 — pre-PR OLD Test browser review
+
+Strict Change / R3 / Application Runtime Activation deferred. Added the isolated local-commit deploy command, candidate DB, offline Node seed, HTTPS routing and recovery. Focused controller regressions and disposable Nginx TLS/Basic routing tests passed. Human review, host adoption, browser timing and live acceptance remain pending.
+
 ## OLDGLIBC-20261215 — OLD Test API glibc maintenance
 
 Strict Change / R3 / Application Runtime Activation deferred. Issue none.
