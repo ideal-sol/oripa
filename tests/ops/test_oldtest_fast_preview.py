@@ -9,6 +9,7 @@ import sys
 import subprocess
 import tempfile
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 
 
@@ -110,15 +111,49 @@ class FastPreviewTest(unittest.TestCase):
         self.assertTrue(preview.same_inputs(str(repo / ".git"), published, css, ["contract"]))
         self.assertFalse(preview.same_inputs(str(repo / ".git"), published, unpublished, ["contract"]))
 
+    def test_hot_css_uses_only_parked_service_and_recovers_interruption(self):
+        repo = self.state / "repo"
+        subprocess.run(["git", "init", "--quiet", repo], check=True)
+        git = ["git", "-C", str(repo), "-c", "user.name=Fixture", "-c", "user.email=test@example.invalid",
+               "-c", "commit.gpgsign=false"]
+        css = repo / "src/style.css"
+        css.parent.mkdir()
+        def commit(color):
+            css.write_text("body {color:" + color + "}")
+            subprocess.run([*git, "add", "src/style.css"], check=True)
+            subprocess.run([*git, "commit", "--quiet", "-m", "style"], check=True)
+            return preview.output([*git, "rev-parse", "HEAD"])
+        old, new = commit("red"), commit("blue")
+        cfg = {"storefront_git": str(repo / ".git")}
+        args = SimpleNamespace(mode="dev", platform="a" * 40, storefront=new, storefront_page="/")
+        parked = {"storefront": {"id": "1" * 20, "platform": args.platform, "storefront": old, "mode": "dev"}}
+        serving = {"storefront": dict(parked["storefront"], id="2" * 20)}
+        preview.publish(serving, parked)
+        with patch.object(preview, "stylesheet_digest", side_effect=["red", "blue", "red"]), patch.object(preview, "replace_style") as write:
+            self.assertIsNone(preview.warm_style(cfg, "storefront", args, serving, serving))
+            result = preview.warm_style(cfg, "storefront", args, serving, parked)
+            self.assertEqual(result["storefront"], new)
+            self.assertEqual(result["update"], "hot-css")
+            self.assertEqual(self.current(), serving)
+            preview.recover_style(cfg)
+            self.assertEqual([call.args[1] for call in write.call_args_list], [new, old])
+            self.assertTrue(all(call.args[3] == parked["storefront"]["id"] for call in write.call_args_list))
+
     def test_rejects_non_https_ready(self):
         preview.publish({"storefront": {"id": "1" * 20}}, {})
-        with patch.object(preview, "output", side_effect=["401", "403"]), self.assertRaises(ValueError):
+        with patch.object(preview, "output", side_effect=['401 Basic realm="OLD Test Fast Preview"', "403"]), self.assertRaises(ValueError):
             browser_probe = self._original_probe
             browser_probe(["storefront"])
 
     def test_stale_public_generation_fails_health(self):
         preview.publish({"api": {"id": "1" * 20}}, {})
-        with patch.object(preview, "output", side_effect=["401", "200", "{}"]), self.assertRaisesRegex(ValueError, "revision mismatch"):
+        challenge = '401 Basic realm="OLD Test Fast Preview"'
+        with patch.object(preview, "output", side_effect=[challenge, "200", challenge, "{}"]), self.assertRaisesRegex(ValueError, "revision mismatch"):
+            self._original_probe(["api"])
+
+    def test_authenticated_cache_leak_restores_previous_generation(self):
+        preview.publish({"api": {"id": "1" * 20}}, {})
+        with patch.object(preview, "output", side_effect=['401 Basic realm="OLD Test Fast Preview"', "200", "200"]), self.assertRaisesRegex(ValueError, "cache"):
             self._original_probe(["api"])
 
     _original_probe = staticmethod(preview.browser_probe)

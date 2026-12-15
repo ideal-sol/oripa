@@ -40,6 +40,12 @@ The default dev mode compiles the selected Next.js page on demand. Subsequent CS
 
 Open https://fast-test.luxe-pack.biz/ or https://fast-admin.luxe-pack.biz/login on desktop or mobile. The authenticated browser uses the same-origin API. The two hosts use the application's host-only realm cookies. Choose --storefront-page or --admin-page for a changed page that returns HTTP 200 with preview Basic auth. The HTTPS gate challenges anonymous requests, probes the selected page and verifies the active revision. Each successful receipt records preparation and total time in history.jsonl. Inspect authenticated application flows in a browser before opening the application PR.
 
+### Repeated CSS edits
+
+Use the same deploy command and page for each committed edit. With two distinct dev generations available, a single existing stylesheet change can reuse the parked Next.js server. The controller compares the complete Git diff with the parked commit and checks the emitted stylesheet bytes for the selected page. During recompilation the active host keeps serving its original generation. A verified change records `update: hot-css` and the emitted CSS digest. Multiple files, other code changes, incompatible Platform sources, or a page without a changed stylesheet use a fresh candidate. Source and route journals restore an interrupted switch. If a parked CSS generation cannot be restored in place, the controller reconstructs it from its original commit.
+
+During initial host qualification, a second deployment of the reviewed UI baseline can prime a parked server before the first CSS edit. Measure memory headroom first. Status and history record which services have distinct current and previous candidates.
+
 ## Recovery and formal release
 
 A failed build or local health check keeps traffic on the active generation. A failed HTTPS check restores the previous routing. Rollback switches the complete retained set, including its API database. The next invocation collects expired candidates under the deployment lock. For a controller or host restart, verify status and HTTPS, then redeploy the last recorded commits if the containers are unavailable. The canonical OLD Test ingress and database have no dependency on this controller.

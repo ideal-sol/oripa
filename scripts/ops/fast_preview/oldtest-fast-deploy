@@ -3,9 +3,12 @@
 import argparse
 import base64
 import fcntl
+import hashlib
+from html.parser import HTMLParser
 import json
 import os
 from pathlib import Path
+from types import SimpleNamespace
 import pwd
 import re
 import secrets
@@ -14,6 +17,7 @@ import stat
 import subprocess
 import tempfile
 import time
+from urllib.parse import urlsplit
 
 CONFIG = Path("/etc/oldtest-fast-preview.json")
 STATE = Path("/var/lib/oldtest-fast-preview")
@@ -80,6 +84,135 @@ def snapshot(repo, sha, paths, container, directory):
             source.stdout.close()
         if source.wait():
             raise ValueError("failed to transfer snapshot")
+
+
+class Stylesheets(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.urls = set()
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        if tag == "link" and "stylesheet" in (attrs.get("rel") or "").split():
+            url = attrs.get("href") or ""
+            parsed = urlsplit(url)
+            if (not parsed.netloc and not parsed.scheme and parsed.path.startswith("/_next/static/")
+                    and parsed.path.endswith(".css") and ".." not in parsed.path):
+                self.urls.add(url)
+
+
+def stylesheet_digest(service, item):
+    origin = ADMIN if service == "admin" else PUBLIC
+    cmd = ["curl", "-qfsS", "--noproxy", "*", "--max-time", "15", "--max-filesize", "8388608",
+           "--unix-socket", str(STATE / item["id"] / "http"), "-H", "Host: " + origin[8:]]
+    def fetch(path, mime):
+        response = run([*cmd, "-w", "\n%{http_code} %{content_type}", "http://localhost" + path],
+                       stdout=subprocess.PIPE).stdout
+        body, status = response.rsplit(b"\n", 1)
+        if status.split(b";")[0].lower() != b"200 " + mime:
+            raise ValueError("unexpected stylesheet response")
+        return body
+    links = Stylesheets()
+    links.feed(fetch(item["page"], b"text/html").decode("utf-8"))
+    if not 0 < len(links.urls) <= 32:
+        raise ValueError("no bounded stylesheet inventory")
+    digests = sorted(hashlib.sha256(fetch(url, b"text/css")).digest() for url in links.urls)
+    return hashlib.sha256(b"".join(digests)).hexdigest()
+
+
+def replace_style(repo, sha, service, ident, path):
+    name = "oldfast-" + ident
+    root = "/tmp/preview/" + ("platform/" if service == "admin" else "site/")
+    blob = run(["git", "--no-replace-objects", "--git-dir", repo, "cat-file", "blob", sha + ":" + path],
+               stdout=subprocess.PIPE).stdout
+    # Atomic replacement only in the parked, unprivileged application container.
+    run(engine("exec", "-i", name, "sh", "-ec",
+               'temp=$(mktemp "$1.XXXXXX"); cat >"$temp"; echo "$2  $temp" | sha256sum -c - >/dev/null; chmod 644 "$temp"; mv -f "$temp" "$1"',
+               "css", root + path, hashlib.sha256(blob).hexdigest()), input=blob)
+
+
+def recover_style(cfg):
+    journal = STATE / "pending-style.json"
+    if not journal.exists():
+        return
+    change = json.loads(journal.read_text())
+    service = change["service"]
+    state = json.loads((STATE / "active/state.json").read_text())
+    active = state["current"].get(service, {})
+    if active.get("id") != change["id"] or active.get(change["source"]) != change["new"]:
+        restored = False
+        try:
+            replace_style(cfg[change["source"] + "_git"], change["old"], service, change["id"], change["path"])
+            deadline = time.monotonic() + 90
+            while time.monotonic() < deadline:
+                try:
+                    if stylesheet_digest(service, change) == change["before"]:
+                        restored = True
+                        break
+                except (ValueError, subprocess.CalledProcessError):
+                    pass
+                time.sleep(.5)
+        except subprocess.CalledProcessError:
+            pass
+        if not restored:
+            old = state["previous"][service]
+            args = SimpleNamespace(platform=old["platform"], storefront=old.get("storefront"), mode=old["mode"])
+            setattr(args, service + "_page", old["page"])
+            state["previous"][service] = candidate(cfg, service, args, secrets.token_hex(10))
+            publish(state["current"], state["previous"])
+    journal.unlink()
+
+
+def warm_style(cfg, service, args, current, previous):
+    if service == "api" or args.mode != "dev":
+        return None
+    parked = previous.get(service, {})
+    if (parked.get("mode") != "dev" or parked["id"] == current.get(service, {}).get("id")
+            or (service == "storefront" and parked["platform"] != args.platform)):
+        return None
+    source = "platform" if service == "admin" else "storefront"
+    old, new = parked[source], getattr(args, source)
+    if not re.fullmatch("[0-9a-f]{40}", new or ""):
+        raise ValueError("expected a full source commit")
+    repo = cfg[source + "_git"]
+    git = ["git", "--no-replace-objects", "--git-dir", repo]
+    if output([*git, "cat-file", "-t", new]) != "commit":
+        raise ValueError("expected commit")
+    # Raw NUL-delimited inventory also checks regular-file modes and rejects renames/additions.
+    diff = run([*git, "diff", "--no-renames", "--raw", "-z", old, new], stdout=subprocess.PIPE).stdout
+    prefix = b"apps/admin/src/" if service == "admin" else b"src/"
+    match = re.fullmatch(rb":100644 100644 [0-9a-f]+ [0-9a-f]+ M\x00(" + prefix +
+                         rb"(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_.-]+\.css)\x00", diff)
+    if not match:
+        return None
+    path = match.group(1).decode("ascii")
+    if max(int(output([*git, "cat-file", "-s", sha + ":" + path])) for sha in (old, new)) > 1048576:
+        return None
+    item = dict(parked, page=getattr(args, service + "_page"), update="hot-css")
+    try:
+        before = stylesheet_digest(service, item)
+    except (ValueError, subprocess.CalledProcessError):
+        return None
+    change = {"service": service, "id": parked["id"], "source": source, "old": old, "new": new,
+              "path": path, "before": before, "page": item["page"]}
+    journal = STATE / "pending-style.json"
+    with tempfile.NamedTemporaryFile(dir=STATE, mode="w", delete=False) as temp:
+        json.dump(change, temp)
+    os.replace(temp.name, journal)
+    replace_style(repo, new, service, parked["id"], path)
+    deadline = time.monotonic() + 120
+    while time.monotonic() < deadline:
+        try:
+            digest = stylesheet_digest(service, item)
+            if digest != before:
+                item["css_digest"] = digest
+                item[source] = new
+                return item
+        except (ValueError, subprocess.CalledProcessError):
+            pass
+        time.sleep(.5)
+    recover_style(cfg)
+    return None
 
 
 def create(name, ident, image, network, user, args, options=()):
@@ -223,11 +356,15 @@ def browser_probe(targets):
         origin = ADMIN if service == "admin" else PUBLIC
         url = origin + expected[service].get("page", DEFAULT_PAGE[service]) + "?oldfast=" + secrets.token_hex(8)
         cmd = ["curl", "-qsS", "--noproxy", "*", "--max-time", "30", "--proto", "=https",
-               "--output", "/dev/null", "--write-out", "%{http_code}"]
-        if output([*cmd, url]) != "401":
+               "--output", "/dev/null"]
+        anonymous = [*cmd, "-w", "%{http_code} %header{www-authenticate}", url]
+        challenge = '401 Basic realm="OLD Test Fast Preview"'
+        if output(anonymous) != challenge:
             raise ValueError(service + " did not challenge anonymous HTTPS")
-        if output([*cmd, "--netrc-file", "/etc/oldtest-fast-preview/probe.netrc", url]) != "200":
+        if output([*cmd, "-w", "%{http_code}", "--netrc-file", "/etc/oldtest-fast-preview/probe.netrc", url]) != "200":
             raise ValueError(service + " authenticated HTTPS failed")
+        if output(anonymous) != challenge:
+            raise ValueError(service + " authenticated page was exposed by ingress cache")
         revision = output(["curl", "-qfsS", "--noproxy", "*", "--max-time", "15", "--max-filesize", "16384",
                            "--netrc-file", "/etc/oldtest-fast-preview/probe.netrc",
                            origin + "/_oldfast/revision?check=" + secrets.token_hex(8)])
@@ -270,6 +407,7 @@ def main():
         journal = STATE / "before-probe"
         if journal.is_symlink():
             os.replace(journal, STATE / "active")
+        recover_style(cfg)
         active = STATE / "active/state.json"
         state = json.loads(active.read_text()) if active.exists() else {}
         current, previous = state.get("current", {}), state.get("previous", {})
@@ -289,11 +427,12 @@ def main():
         try:
             for service in targets:
                 preparing = time.monotonic()
-                ident = secrets.token_hex(10)
-                pending[service] = candidate(cfg, service, args, ident)
+                warm = warm_style(cfg, service, args, current, previous) if len(targets) == 1 else None
+                pending[service] = warm or candidate(cfg, service, args, secrets.token_hex(10))
                 pending[service]["preparation_seconds"] = round(time.monotonic() - preparing, 2)
             verified_switch(pending, current, targets)
         finally:
+            recover_style(cfg)
             collect()
         receipt = json.dumps({"status": "preview-ready", "components": pending,
                               "elapsed_seconds": round(time.monotonic() - started, 2),

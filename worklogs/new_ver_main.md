@@ -4,6 +4,10 @@ Strict Change / R3 / Application Runtime Activation deferred. Added the isolated
 
 The first disposable API test exposed an incorrect default migration path. The corrected run applied 123 V2 migrations to an empty private database, seeded a catalog fixture and returned HTTP 200 from Laravel health and the public catalog. The local test including cleanup took 304.8 seconds. The host-socket absence and kernel egress denial checks passed in an offline non-root validation container. No canonical database, migration allocation or published contract changed. The focused suite covers interruption recovery, stale ingress generation and rejection of a preview receipt by the formal ARM64 artifact verifier.
 
+Unpushed fixture commits rendered their marker in Storefront HTML in 619.7 seconds and Admin HTML in 375.2 seconds. The Storefront fixture also served its modified CSS. These measurements cover cold offline Next.js candidates on an already seeded engine. To accelerate successive stylesheet edits, the controller can update a parked dev process after comparing immutable source trees, then verify the emitted CSS before publishing.
+
+A local unpublished public operation reached the compiled Site Testkit and the paired Storefront page returned 200. Two subsequent single-file CSS commits on the warm Next.js fixture produced verified stylesheet changes in 27.0 and 21.0 seconds. This exercise used local sockets and non-root application processes. Public DNS, origin adoption, PC/mobile browser checks and the public end-to-end timings await the host phase.
+
 ## OLDGLIBC-20261215 — OLD Test API glibc maintenance
 
 Strict Change / R3 / Application Runtime Activation deferred. Issue none.
