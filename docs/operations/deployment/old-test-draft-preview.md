@@ -1,5 +1,7 @@
 # OLD Test Draft Preview — DRAFTPREVIEW-20261119
 
+For pre-PR OLD Test browser review, follow the OLDFAST-20261215 addendum in `docs/operations/deployment/old-test-fast-preview.md` after host acceptance.
+
 Status: construction Draft; Strict Change / Activation deferred. Human authorized
 construction, focused verification, Required CI and Strict review only. Merge,
 installation, image dispatch/import, Runtime switch, migrations and Worker or

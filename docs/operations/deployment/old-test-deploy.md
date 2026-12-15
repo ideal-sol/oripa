@@ -1,5 +1,7 @@
 # OLD Test deployment
 
+For pre-PR browser iteration after host acceptance, use [OLD Test Fast Preview](old-test-fast-preview.md).
+
 ## Simple deployment
 
 ### One-time OLD Test DB session timezone maintenance

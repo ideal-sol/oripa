@@ -1,5 +1,7 @@
 # Oripa V2 Release Gates
 
+The [OLDFAST-20261215 addendum](../operations/deployment/old-test-fast-preview.md) defines browser-ready evidence on the shared OLD Test URLs and PostgreSQL database. Reconcile pre-applied additions against the exact approved source and ledger before formal rollout. Release and recovery require the formal source, build and merge evidence below.
+
 - Document ID: `V2-RELEASE-GATES-001`
 - Status: **FINAL / Architecture Baseline 2.0 / Revision 2**
 - Confirmed: 2026-08-30

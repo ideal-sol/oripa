@@ -1,0 +1,124 @@
+#!/usr/bin/python3 -I
+"""Apply explicitly selected additive OLD Test changes from a local commit."""
+import argparse
+import fcntl
+import json
+import os
+from pathlib import Path
+import re
+import stat
+import subprocess
+
+CONFIG = Path("/etc/oldtest-fast-preview.json")
+DIRECTORY = "apps/api/database/migrations-v2"
+NAME = re.compile(r"\d{4}_\d{2}_\d{2}_(\d{6})_[a-z0-9_]+\.php", re.ASCII)
+TYPES = {"integer": "integer", "bigInteger": "bigint", "text": "text", "boolean": "boolean",
+         "uuid": "uuid", "string": "varchar(255)", "jsonb": "jsonb"}
+
+
+def additive_sql(source):
+    # Interpret only a literal subset. Never execute branch PHP as the DDL owner.
+    pattern = (
+        r"<\?php\s+use Illuminate\\Database\\Migrations\\Migration;\s+"
+        r"use Illuminate\\Database\\Schema\\Blueprint;\s+use Illuminate\\Support\\Facades\\Schema;\s+"
+        r"return new class extends Migration\s*\{\s*public function up\(\): void\s*\{\s*"
+        r"Schema::(create|table)\('([a-z][a-z0-9_]{0,62})',\s*(?:static )?function\s*\(Blueprint \$table\)"
+        r"(?:: void)?\s*\{([^{}]+)\}\);\s*\}\s*public function down\(\): void\s*\{[^{}]*\}\s*\};\s*"
+    )
+    match = re.fullmatch(pattern, source)
+    if not match:
+        raise ValueError("requires a reviewed formal migration")
+    action, table, body = match.groups()
+    columns = []
+    for line in body.strip().split(";"):
+        if not line.strip():
+            continue
+        if action == "create" and line.strip() == "$table->id()":
+            columns.append("id bigserial primary key")
+            continue
+        field = re.fullmatch(r"\$table->([a-zA-Z]+)\('([a-z][a-z0-9_]{0,62})'\)(->nullable\(\))?", line.strip())
+        if not field or field[1] not in TYPES or (action == "table" and not field[3]):
+            raise ValueError("only new tables and nullable columns are supported")
+        columns.append('"' + field[2] + '" ' + TYPES[field[1]] + ("" if field[3] else " NOT NULL"))
+    if not columns:
+        raise ValueError("empty migration")
+    if action == "create":
+        return f'CREATE TABLE public."{table}" (' + ", ".join(columns) + ");"
+    return f'ALTER TABLE public."{table}" ' + ", ".join("ADD COLUMN " + col for col in columns) + ";"
+
+
+def changes(git, sha, selected, bindings):
+    if not re.fullmatch("[0-9a-f]{40}", sha):
+        raise ValueError("expected exact commit")
+    tree = git("ls-tree", "-r", sha + ":" + DIRECTORY)
+    inventory = {}
+    numbers = set()
+    for line in tree.splitlines():
+        meta, name = line.split("\t")
+        if name == "README.md":
+            continue
+        match = NAME.fullmatch(name)
+        if not match or match[1] in numbers or not re.fullmatch("100644 blob [0-9a-f]{40}", meta):
+            raise ValueError("invalid or conflicting migration allocation")
+        numbers.add(match[1])
+        inventory[name] = meta.split()[-1]
+    if sorted(inventory)[-len(selected):] != selected:
+        raise ValueError("select the exact migration suffix")
+    sql = ["BEGIN;", "SET LOCAL lock_timeout='3s';", "SET LOCAL statement_timeout='30s';",
+           "LOCK TABLE public.migrations IN SHARE ROW EXCLUSIVE MODE;"]
+    prefix = []
+    for name, blob in sorted(inventory.items()):
+        stem = name[:-4]
+        if name in selected:
+            if bindings.get(name) != blob:
+                raise ValueError("match the allocated and reviewed Git blob")
+            ddl = additive_sql(git("cat-file", "blob", blob))
+            expected = "ARRAY[" + ",".join("'" + prior + "'" for prior in prefix) + "]::text[]"
+            sql.append(f"""DO $apply$
+BEGIN
+    IF EXISTS (SELECT FROM public.migrations WHERE migration='{stem}') THEN
+        IF NOT EXISTS (SELECT FROM oldfast.applied WHERE migration='{stem}' AND blob='{blob}') THEN
+            RAISE EXCEPTION 'applied file identity unknown';
+        END IF;
+    ELSE
+        IF ARRAY(SELECT migration::text FROM public.migrations ORDER BY migration COLLATE "C") <> {expected} THEN
+            RAISE EXCEPTION 'unexpected ledger';
+        END IF;
+        {ddl}
+        INSERT INTO public.migrations(migration,batch)
+            SELECT '{stem}',coalesce(max(batch),0)+1 FROM public.migrations;
+        INSERT INTO oldfast.applied(migration,blob) VALUES ('{stem}','{blob}');
+    END IF;
+END
+$apply$;""")
+        prefix += [stem]
+    sql.append("COMMIT;")
+    return "\n".join(sql)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--platform", required=True)
+    parser.add_argument("files", nargs="+")
+    args = parser.parse_args()
+    info = CONFIG.lstat()
+    if os.getuid() or info.st_uid or not stat.S_ISREG(info.st_mode) or info.st_mode & 0o022:
+        raise ValueError("requires root-owned OLD Test configuration")
+    cfg = json.loads(CONFIG.read_text())
+    if cfg["environment"] != "OLD Test Fast Preview" or cfg["machine_id"] != Path("/etc/machine-id").read_text().strip():
+        raise ValueError("wrong host")
+    def git(*command):
+        return subprocess.check_output(["git", "--no-replace-objects", "--git-dir", cfg["platform_git"],
+                                        *command], text=True)
+    with open("/run/lock/oripa-v2-migration-allocation.lock", "a") as allocation, \
+            open("/run/lock/oripa-v2-preview-deployment.lock", "a") as deployment, \
+            open("/var/lib/oldtest-fast-preview/lock", "r") as preview:
+        for lock in (allocation, deployment, preview):
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        sql = changes(git, args.platform, args.files, cfg["allocated_migrations"])
+        subprocess.run(["/usr/bin/psql", "-X", "-w", "-v", "ON_ERROR_STOP=1", "service=oldtest_fast_ddl"],
+                       input=sql, text=True, check=True, env={"PGSERVICEFILE": "/etc/oldtest-fast-preview/pg_service.conf"})
+
+
+if __name__ == "__main__":
+    main()
