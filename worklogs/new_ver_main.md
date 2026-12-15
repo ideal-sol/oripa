@@ -1,3 +1,20 @@
+## EFFECT-SERIES-EDIT-20261215 — Edit the current series of a published standard Gacha
+
+Strict Change / R3 / Application Runtime Activation deferred. Issue none.
+The GitHub transport and CI identifier EDIT-20261215 maps to this task.
+Dedicated branch feat/EFFECT-SERIES-EDIT-20261215 uses protected main
+f9e575ba71054f614437f1d2f305369795f82a6c. Human approved migration 000124
+under the allocation lock and deferred #780 to 000125. No peer source changes.
+
+Use the existing presentation update and save action. Preserve explicit clears
+and copy the current setting on draft restoration. Both detail URLs require
+revalidation. A forward-only migration seeds the current series from published
+snapshots and tracks publication by either runtime during rollout.
+Verified the protected 123 to 124 upgrade in isolated PostgreSQL, legacy writes,
+Admin form behavior and lifecycle tests. The PR records exact results and CI.
+No contract or dependency changes, shared migration or runtime activation.
+Keep the column on rollback and use a forward correction for presentation data.
+
 ## OLDGLIBC-20261215 — OLD Test API glibc maintenance
 
 Strict Change / R3 / Application Runtime Activation deferred. Issue none.

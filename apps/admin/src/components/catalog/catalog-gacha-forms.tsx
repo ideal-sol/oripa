@@ -256,7 +256,7 @@ export function CatalogGachaCoreForm({
         <div className="catalog-form-grid">
           <NumberField disabled={postPublished} label="消費ポイント" min={1} onChange={(pricePoints) => setDraft({ ...draft, pricePoints })} value={draft.pricePoints} />
           <NumberField disabled={postPublished} label="総口数" min={1} onChange={(totalCount) => setDraft({ ...draft, totalCount })} value={draft.totalCount} />
-          <EffectSeriesField disabled={postPublished} value={draft.effectSeries} onChange={(effectSeries) => setDraft({ ...draft, effectSeries })} />
+          <EffectSeriesField value={draft.effectSeries} onChange={(effectSeries) => setDraft({ ...draft, effectSeries })} />
           <NumberField disabled={postPublished} label="1日規定回数（0は無制限・JST 0時リセット）" min={0} onChange={(dailyDrawLimit) => setDraft({ ...draft, dailyDrawLimit })} value={draft.dailyDrawLimit} />
           {mode === "create" ? <label>状態<input disabled value="下書き" /></label> : <label>状態<select value={draft.managementStatus} onChange={(event) => setDraft({ ...draft, managementStatus: event.target.value as GachaCoreDraft["managementStatus"] })}>{managementStatusOptions(current?.publication_status, scheduledStartReached, current?.first_published_at != null).map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>}
         </div>

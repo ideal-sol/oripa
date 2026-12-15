@@ -13,6 +13,9 @@ use Illuminate\Support\Str;
 
 final class V2CatalogController
 {
+    // Current presentation can change without a new version. Revalidate both detail URLs before reuse.
+    private const DETAIL_CACHE_CONTROL = 'public, max-age=60, no-cache';
+
     public function __construct(
         private readonly V2CatalogReadService $catalog
     ) {
@@ -126,7 +129,7 @@ final class V2CatalogController
             return $this->success(
                 ['data' => $this->catalog->getByPublicId($gachaId)],
                 $request,
-                (string) config('v2_catalog.collection_cache_control')
+                self::DETAIL_CACHE_CONTROL
             );
         } catch (V2CatalogException $exception) {
             return $this->problem($request, $exception);
@@ -139,7 +142,7 @@ final class V2CatalogController
             return $this->success(
                 ['data' => $this->catalog->getBySlug($slug)],
                 $request,
-                (string) config('v2_catalog.collection_cache_control')
+                self::DETAIL_CACHE_CONTROL
             );
         } catch (V2CatalogException $exception) {
             return $this->problem($request, $exception);

@@ -2068,7 +2068,9 @@ final class V2AdminCatalogReadService
             'price_points' => (int) $row->price_points,
             'total_count' => $row->total_count === null ? null : (int) $row->total_count,
             'minimum_exchange_points' => $row->minimum_exchange_points === null ? null : (int) $row->minimum_exchange_points,
-            'effect_series' => $row->effect_series,
+            'effect_series' => $presentation?->gacha_type === 'standard'
+                ? $presentation->current_effect_series
+                : $row->effect_series,
             'daily_draw_limit' => (int) ($row->daily_draw_limit ?? 0),
             'audience_code' => $row->audience_code ?? 'all_users',
             'member_rank_mode' => $row->member_rank_mode ?? 'none',
