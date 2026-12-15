@@ -31,7 +31,7 @@ return new class extends Migration
         // Also covers publication by the previous runtime during rollout. Ordinary edits,
         // including explicit clears, must never reload the immutable snapshot.
         DB::unprepared(<<<'SQL'
-            CREATE FUNCTION catalog_set_current_effect_series() RETURNS trigger LANGUAGE plpgsql AS $$
+            CREATE OR REPLACE FUNCTION catalog_set_current_effect_series() RETURNS trigger LANGUAGE plpgsql AS $$
             BEGIN
                 IF NEW.gacha_type = 'standard' AND NEW.published_version_id IS NOT NULL
                    AND NEW.published_version_id IS DISTINCT FROM OLD.published_version_id THEN

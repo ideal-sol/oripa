@@ -16,6 +16,10 @@ Admin form behavior and lifecycle tests. The PR records exact results and CI.
 No contract or dependency changes, shared migration or runtime activation.
 Keep the column on rollback and use a forward correction for presentation data.
 
+The first DB smoke run retained the trigger function across table recreation.
+Use the existing replaceable function convention for repeated clean installs.
+Admin CI passed all 586 tests including the two local timeout cases.
+
 ## OLDFAST-20261215 — pre-PR OLD Test browser review
 
 Strict Change / R3 / Application Runtime Activation deferred. The revised Human decision supersedes the disposable candidate database and separate host proposal. Both modes use the existing OLD Test URLs and one test database. Preview sessions and outbox have separate tables. Formal retains provider traffic. The controller selects one browser mode for all three surfaces and restores the prior selection on failure. Deployment and mode selection use distinct recovery journals. Pre-applied additive migration receipts bind Git blobs to the formal ledger. No live switch, database change or host adoption during source review.
