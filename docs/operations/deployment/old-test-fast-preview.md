@@ -18,6 +18,10 @@ Prepare the Node seed once from the two reviewed commits with seed-context.py PL
 
 Create proxied DNS records fast-test and fast-admin with the corresponding OLD Test origin targets. Provision a dedicated origin certificate covering both names, using the certificate name oldtest-fast-preview. Configure renewal using the existing OLD Test ACME mechanism. Ensure the CDN validates the origin certificate and bypasses caching for both hosts. Provision preview-only Basic credentials interactively in /etc/nginx/oldtest-fast.htpasswd, readable by Nginx. Give the controller a dedicated probe identity in /etc/oldtest-fast-preview/probe.netrc, outside every container. Install the supplied nginx.conf as a separate include after checking the certificate, access rights and nginx -t. Reload Nginx gracefully. Confirm 401 challenges on both names and verify both original OLD Test hosts remain healthy.
 
+For reusable test accounts and catalog data, provision an optional PostgreSQL custom-format dump of the dedicated synthetic preview database at /etc/oldtest-fast-preview/synthetic-fixture.dump (root-owned, preview group, mode 0640). Never use a formal OLD Test or Production dump. Each new API restores that fixture into a new empty database before applying database/migrations-v2. Without a dump the controller builds a fresh V2 schema and a sample category. A paired feature commit may supply Database\\Seeders\\FastPreviewSeeder for feature-specific fixtures. The controller generates private, preview-only identity keys once so encrypted synthetic fixtures remain usable across candidates.
+
+For the fast CSS path, verify the Site's reviewed vendored artifact once. Set vendored_platform_source to its authoritative Platform source_commit and vendored_site_source to that verified Site commit. The controller compares the actual Git trees for contracts, packages, dependencies and vendored files. A match reuses the Site packages and skips Platform compilation. An absent binding or changed inputs triggers local contract generation from the selected Platform commit.
+
 ## Browser iteration
 
 Commit the working changes in their dedicated local worktrees. Use the full commit from git rev-parse HEAD in each tree. These objects stay fixed even if either branch moves during the build. Uncommitted files are excluded. For example, with the two SHAs in PLATFORM_SHA and SITE_SHA:
@@ -25,15 +29,16 @@ Commit the working changes in their dedicated local worktrees. Use the full comm
 ```sh
 oldtest-fast-deploy all --platform "$PLATFORM_SHA" --storefront "$SITE_SHA"
 oldtest-fast-deploy storefront --platform "$PLATFORM_SHA" --storefront "$SITE_SHA"
+oldtest-fast-deploy storefront --platform "$PLATFORM_SHA" --storefront "$SITE_SHA" --storefront-page /mypage
 oldtest-fast-deploy api admin --platform "$PLATFORM_SHA"
 oldtest-fast-deploy admin --mode build --platform "$PLATFORM_SHA"
 oldtest-fast-deploy status
 oldtest-fast-deploy rollback
 ```
 
-The default dev mode compiles the selected Next.js page on demand. Subsequent CSS changes use a new local commit and the same command. Build mode runs the production-style application build inside the preview. A Storefront candidate generates Client and Testkit from the matching Platform bundle and uses them privately. Regenerate the bundled OpenAPI from its edited source before committing the snapshot. Production lockfiles, contract publication, migration allocation and the formal ledger follow their existing process.
+The default dev mode compiles the selected Next.js page on demand. Subsequent CSS changes use a new local commit and the same command. Build mode runs the production-style application build inside the preview. A Storefront candidate bundles the selected Platform public OpenAPI source, generates Client and Testkit, then uses them privately. Production lockfiles, contract publication, migration allocation and the formal ledger follow their existing process.
 
-Open https://fast-test.luxe-pack.biz/ or https://fast-admin.luxe-pack.biz/login on desktop or mobile. The authenticated browser uses the same-origin API. The two hosts use the application's host-only realm cookies. The HTTPS gate tests anonymous and authenticated requests. Record the two source SHAs, target, elapsed seconds and Human result. Inspect the affected routes in a browser before opening the application PR.
+Open https://fast-test.luxe-pack.biz/ or https://fast-admin.luxe-pack.biz/login on desktop or mobile. The authenticated browser uses the same-origin API. The two hosts use the application's host-only realm cookies. Choose --storefront-page or --admin-page for a changed page that returns HTTP 200 with preview Basic auth. The HTTPS gate challenges anonymous requests, probes the selected page and verifies the active revision. Each successful receipt records preparation and total time in history.jsonl. Inspect authenticated application flows in a browser before opening the application PR.
 
 ## Recovery and formal release
 

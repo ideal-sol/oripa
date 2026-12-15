@@ -36,6 +36,7 @@ class IngressTest(unittest.TestCase):
             root.chmod(0o755)
             active = root / "active"
             active.mkdir()
+            (active / "revision.json").write_text('{"generation":"fixture"}')
             for svc in ("storefront", "admin", "api"):
                 server = socketserver.UnixStreamServer(str(active / svc), Reply)
                 self.addCleanup(server.server_close)
@@ -58,6 +59,8 @@ class IngressTest(unittest.TestCase):
             conf = (ROOT / "scripts/ops/fast_preview/nginx.conf").read_text()
             conf = conf.replace("listen 443 ssl;", f"listen 127.0.0.1:{port} ssl;")
             conf = conf.replace("listen [::]:443 ssl;", "")
+            conf = conf.replace("listen 80;", "listen unix:" + tmp + "/redirect.sock;")
+            conf = conf.replace("listen [::]:80;", "")
             conf = conf.replace("/etc/letsencrypt/live/oldtest-fast-preview", tmp)
             conf = conf.replace("/etc/nginx/oldtest-fast.htpasswd", str(users))
             conf = conf.replace("/var/lib/oldtest-fast-preview", tmp)
@@ -78,6 +81,7 @@ class IngressTest(unittest.TestCase):
                     for host, route, expected in [
                         ("fast-test", "/", "storefront"), ("fast-test", "/api/v2/gachas?x=1", "api"),
                         ("fast-admin", "/login", "admin"), ("fast-admin", "/admin/api/v2/me", "api"),
+                        ("fast-test", "/_oldfast/revision", "revision"),
                         ("fast-test", "/admin/api/v2/me", None), ("fast-admin", "/api/v2/gachas", None)
                     ]:
                         req = urllib.request.Request(f"https://127.0.0.1:{port}" + route,
@@ -91,7 +95,8 @@ class IngressTest(unittest.TestCase):
                         self.assertIn("Basic", denied.exception.headers["WWW-Authenticate"])
                         req.add_header("Authorization", "Basic " + base64.b64encode(b"test:fixture").decode())
                         with urllib.request.urlopen(req, context=tls) as response:
-                            self.assertEqual(response.read().decode(), f"{expected} {route} None")
+                            body = '{"generation":"fixture"}' if expected == "revision" else f"{expected} {route} None"
+                            self.assertEqual(response.read().decode(), body)
                 finally:
                     proc.terminate()
                     proc.wait(timeout=10)

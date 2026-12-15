@@ -2,6 +2,8 @@
 
 Strict Change / R3 / Application Runtime Activation deferred. Added the isolated local-commit deploy command, candidate DB, offline Node seed, HTTPS routing and recovery. Focused controller regressions and disposable Nginx TLS/Basic routing tests passed. Human review, host adoption, browser timing and live acceptance remain pending.
 
+The first disposable API test exposed an incorrect default migration path. The corrected run applied 123 V2 migrations to an empty private database, seeded a catalog fixture and returned HTTP 200 from Laravel health and the public catalog. The local test including cleanup took 304.8 seconds. The host-socket absence and kernel egress denial checks passed in an offline non-root validation container. No canonical database, migration allocation or published contract changed. The focused suite covers interruption recovery, stale ingress generation and rejection of a preview receipt by the formal ARM64 artifact verifier.
+
 ## OLDGLIBC-20261215 — OLD Test API glibc maintenance
 
 Strict Change / R3 / Application Runtime Activation deferred. Issue none.

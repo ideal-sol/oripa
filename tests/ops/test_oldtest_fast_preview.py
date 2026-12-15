@@ -2,8 +2,11 @@ import fcntl
 import importlib.machinery
 import importlib.util
 import json
+import os
+import runpy
 from pathlib import Path
 import sys
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -17,6 +20,8 @@ loader.exec_module(preview)
 
 class FastPreviewTest(unittest.TestCase):
     def setUp(self):
+        original_umask = os.umask(0o027)
+        self.addCleanup(os.umask, original_umask)
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.state = Path(temp.name)
@@ -69,6 +74,14 @@ class FastPreviewTest(unittest.TestCase):
         self.deploy("rollback")
         self.assertEqual(self.current(), baseline)
 
+    def test_interrupted_public_probe_restores_known_good_routing(self):
+        baseline = {"api": {"id": "1" * 20}}
+        preview.publish(baseline, {})
+        (self.state / "before-probe").symlink_to((self.state / "active").resolve())
+        preview.publish({"api": {"id": "2" * 20}}, baseline)
+        self.deploy("status")
+        self.assertEqual(self.current(), baseline)
+
     def test_simultaneous_deploy_is_rejected_before_build(self):
         with (self.state / "lock").open("w") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
@@ -81,12 +94,44 @@ class FastPreviewTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 preview.snapshot("git", source, (), "candidate", "/tmp")
 
+    def test_only_unchanged_contract_inputs_can_reuse_vendored_packages(self):
+        repo = self.state / "repo"
+        subprocess.run(["git", "init", "--quiet", repo], check=True)
+        git = ["git", "-C", str(repo), "-c", "user.name=Fixture", "-c", "user.email=test@example.invalid",
+               "-c", "commit.gpgsign=false"]
+        def commit(path, content):
+            (repo / path).write_text(content)
+            subprocess.run([*git, "add", path], check=True)
+            subprocess.run([*git, "commit", "--quiet", "-m", "fixture"], check=True)
+            return preview.output([*git, "rev-parse", "HEAD"])
+        published = commit("contract", "published")
+        css = commit("style.css", ".card { color: blue }")
+        unpublished = commit("contract", "new operation")
+        self.assertTrue(preview.same_inputs(str(repo / ".git"), published, css, ["contract"]))
+        self.assertFalse(preview.same_inputs(str(repo / ".git"), published, unpublished, ["contract"]))
+
     def test_rejects_non_https_ready(self):
+        preview.publish({"storefront": {"id": "1" * 20}}, {})
         with patch.object(preview, "output", side_effect=["401", "403"]), self.assertRaises(ValueError):
             browser_probe = self._original_probe
             browser_probe(["storefront"])
 
+    def test_stale_public_generation_fails_health(self):
+        preview.publish({"api": {"id": "1" * 20}}, {})
+        with patch.object(preview, "output", side_effect=["401", "200", "{}"]), self.assertRaisesRegex(ValueError, "revision mismatch"):
+            self._original_probe(["api"])
+
     _original_probe = staticmethod(preview.browser_probe)
+
+    def test_formal_arm64_verifier_rejects_preview_receipt(self):
+        verifier = runpy.run_path(str(SCRIPT.parents[1] / "preview_image_artifact.py"))
+        preview.publish({"api": {"id": "1" * 20}}, {})
+        route = self.state / "active"
+        (route / "manifest.json").write_bytes((route / "state.json").read_bytes())
+        with self.assertRaisesRegex(verifier["ArtifactError"], "manifest_schema_invalid"):
+            verifier["verify_artifact"](route, task_id="OLDFAST-20261215", pr_number=790,
+                                        source_sha="1" * 40, artifact_kind="production-candidate",
+                                        architecture="arm64")
 
 
 if __name__ == "__main__":
