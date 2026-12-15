@@ -1,3 +1,13 @@
+## FASTBURST-20261215 — Bound OLD Test Fast Preview relay reads
+
+R3 / Strict Change / Application Runtime Activation immediate. Issue none.
+OLDFAST-IMAGE-HMR-FIX-20261215 follow-up to #795. A browser burst exhausted
+the Unix listener backlog. Recovered Formal and reproduced the 502 locally.
+Queue reads per socket without retrying mutations. Handle the development
+overlay font only on an exact same-origin GET. Retain the reviewed application
+generations, Basic challenge, page checks and storage isolation. Verify
+parallel reads, both public browser surfaces and Formal recovery readiness.
+
 ## FASTHMR-20261215 — OLD Test Fast Preview public images and HMR
 
 R3 / Strict Change / Application Runtime Activation immediate. Issue none.

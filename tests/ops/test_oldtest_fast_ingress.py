@@ -23,6 +23,11 @@ ROOT = Path(__file__).resolve().parents[2]
 class Reply(BaseHTTPRequestHandler):
     def do_GET(self):
         self.rfile.read(int(self.headers.get("Content-Length", "0")))
+        if self.path.endswith(("0005", "/burst.woff2")):
+            time.sleep(.04)  # Exercise a full local listener backlog.
+        if self.path.startswith("/__nextjs_font/") and self.headers.get("Origin") != "http://127.0.0.1:8000":
+            self.send_error(403)
+            return
         if self.headers.get("Upgrade"):
             self.protocol_version = "HTTP/1.1"
             if (self.headers.get("Origin") != "http://127.0.0.1:8000"
@@ -143,11 +148,13 @@ class IngressTest(unittest.TestCase):
                     if proc.poll() is not None:
                         self.fail(proc.stderr.read().decode())
                     tls = ssl.create_default_context(cafile=str(root / "fullchain.pem"))
-                    def fetch(host, path, auth=False, fast=False, method="GET"):
+                    def fetch(host, path, auth=False, fast=False, method="GET", origin=None):
                         headers = {"Host": host + ".luxe-pack.biz",
                                    "Cookie": "__Host-oripa_user_session=formal; __Host-oldfast_user_session=fast; "
                                              "__Host-oldfast_admin_session=admin; unrelated=private",
                                    "X-XSRF-TOKEN": "sample"}
+                        if origin:
+                            headers["Origin"] = origin
                         if auth:
                             headers["Authorization"] = "Basic " + base64.b64encode(b"test:fixture").decode()
                         if fast:
@@ -192,6 +199,29 @@ class IngressTest(unittest.TestCase):
                     self.assertEqual(json.load(fetch("test", "/_oldfast/revision", True)), {"generation":"fixture"})
                     asset = "/api/v2/content/assets/abcdef12-3456-7890-abcd-12345678000"
                     catalog = asset.replace("content/assets", "catalog/presentation-assets") + "2/content"
+                    font = "/__nextjs_font/geist-latin.woff2"
+                    origin = "https://test.luxe-pack.biz"
+                    self.assertEqual(fetch("test", font, True, origin=origin).code, 200)
+                    self.assertEqual(fetch("test", font, True, origin="https://other.invalid").code, 403)
+                    self.assertEqual(fetch("test", font+"/other", True, origin=origin).code, 403)
+                    # Model a multiplexed browser burst at the trusted Nginx socket.
+                    for path in (asset+"5", "/burst.woff2"):
+                        clients = []
+                        try:
+                            for _ in range(20):
+                                client = socket.socket(socket.AF_UNIX)
+                                clients.append(client)
+                                client.settimeout(12)
+                                client.connect(str(root / "gateway"))
+                                client.sendall((f"GET {path} HTTP/1.1\r\nHost: test.luxe-pack.biz\r\n"
+                                                "Connection: close\r\n\r\n").encode())
+                            for client in clients:
+                                with client.makefile("rb") as stream:
+                                    self.assertEqual(stream.readline().split()[1], b"200")
+                                    stream.read()
+                        finally:
+                            for client in clients:
+                                client.close()
                     for url, expected in [(asset+"1", b"api"), (asset+"2", b"formal"), (catalog, b"formal")]:
                         self.assertEqual(fetch("test", url).code, 401)
                         with fetch("test", url, True) as reply:

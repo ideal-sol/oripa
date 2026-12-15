@@ -1,5 +1,5 @@
 // Trusted local adapter. Only Nginx can access this Unix socket.
-import { createServer, request } from "node:http";
+import { Agent, createServer, request } from "node:http";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
@@ -7,6 +7,9 @@ import { join } from "node:path";
 
 const [, , root, socket] = process.argv;
 const active = join(root, "active");
+// HTTP/2 bursts can exceed the Unix relay listen backlog. Queue reads per
+// socket path, never pool connections across revisions or retry mutations.
+const reads = new Agent({ keepAlive: false, maxSockets: 3 });
 const hosts = new Map([
   ["test.luxe-pack.biz", "user"],
   ["admin-test.luxe-pack.biz", "admin"],
@@ -58,7 +61,7 @@ function outgoing(lines, realm) {
 }
 
 function upstream(req, res, service, realm) {
-  const headers = { host: req.headers.host, "x-forwarded-proto": "https" };
+  const headers = { host: req.headers.host, "x-forwarded-proto": "https", connection: "close" };
   for (const name of ["accept", "accept-language", "content-type", "content-length", "origin",
     "user-agent", "x-xsrf-token", "x-oripa-auth-transaction", "x-request-id",
     "x-oripa-client-version", "x-oripa-site-version", "idempotency-key", "x-requested-with", "rsc", "next-url",
@@ -66,8 +69,11 @@ function upstream(req, res, service, realm) {
     if (req.headers[name]) headers[name] = req.headers[name];
   }
   if (service === "api") headers.cookie = incoming(req.headers.cookie, realm);
+  // The dev overlay font also uses Next's loopback origin check.
+  if (service !== "api" && req.method === "GET" && req.url === "/__nextjs_font/geist-latin.woff2"
+      && headers.origin === "https://" + headers.host) headers.origin = "http://127.0.0.1:8000";
   const backend = request({ socketPath: join(active, service), path: req.url, method: req.method,
-    headers, agent: false, timeout: 30000 }, response => {
+    headers, agent: ["GET", "HEAD"].includes(req.method) ? reads : false, timeout: 30000 }, response => {
     const type = response.headers["content-type"] ?? "";
     const html = service !== "api" && /^text\/html\b/i.test(type);
     const cookies = service === "api" ? outgoing(response.headers["set-cookie"] ?? [], realm) : [];
@@ -116,8 +122,8 @@ const catalogImage = new RegExp("^/api/v2/catalog/presentation-assets/" + uuid +
 
 function image(req, res, socketPath, fallback) {
   const backend = request({
-    socketPath, path: req.url, method: req.method, agent: false, timeout: 30000,
-    headers: { host: "test.luxe-pack.biz", "x-forwarded-proto": "https" },
+    socketPath, path: req.url, method: req.method, agent: reads, timeout: 30000,
+    headers: { host: "test.luxe-pack.biz", "x-forwarded-proto": "https", connection: "close" },
   }, response => {
     const type = response.headers["content-type"] ?? "";
     if (response.statusCode === 404 && fallback) {
