@@ -1,3 +1,14 @@
+## FASTHMR-20261215 — OLD Test Fast Preview public images and HMR
+
+R3 / Strict Change / Application Runtime Activation immediate. Issue none.
+Human task OLDFAST-IMAGE-HMR-FIX-20261215 authorizes OLD Test only.
+Route exact public raster reads through existing publication checks and pin
+same-origin HMR upgrades to the selected dev sockets. Keep Basic authentication,
+realm isolation, ordinary API markers and private no-store responses.
+Disposable TLS ingress tests cover allowed and denied reads and upgrades.
+The PR records fixed-head checks and review. Verify both browser surfaces
+after adoption and select Formal for recovery. No migration or application edits.
+
 ## NEWPROD-20261216 — Prepare production source authority for PR #791
 
 R3 / Strict Change / Application Runtime Activation deferred. Issue none.

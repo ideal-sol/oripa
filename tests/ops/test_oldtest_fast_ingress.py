@@ -1,5 +1,6 @@
 """Exercise the reviewed vhost in a disposable Nginx instance on loopback."""
 import base64
+import hashlib
 from http.server import BaseHTTPRequestHandler
 import os
 from pathlib import Path
@@ -22,6 +23,37 @@ ROOT = Path(__file__).resolve().parents[2]
 class Reply(BaseHTTPRequestHandler):
     def do_GET(self):
         self.rfile.read(int(self.headers.get("Content-Length", "0")))
+        if self.headers.get("Upgrade"):
+            self.protocol_version = "HTTP/1.1"
+            if (self.headers.get("Origin") != "http://127.0.0.1:8000"
+                    or self.headers.get("Host") != "127.0.0.1:8000"
+                    or "Cookie" in self.headers or "Authorization" in self.headers):
+                self.send_error(403)
+                return
+            key = self.headers["Sec-WebSocket-Key"] + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+            self.send_response(101)
+            self.send_header("Connection", "Upgrade")
+            self.send_header("Upgrade", "websocket")
+            self.send_header("Sec-WebSocket-Accept", base64.b64encode(hashlib.sha1(key.encode()).digest()).decode())
+            self.send_header("Set-Cookie", "blocked=true")
+            self.end_headers()
+            payload = self.server.service.encode()
+            self.wfile.write(bytes([129, len(payload)]) + payload)
+            return
+        if self.path.startswith(("/api/v2/content/assets/", "/api/v2/catalog/presentation-assets/")):
+            if any(k in self.headers for k in ("Cookie", "Authorization", "X-XSRF-TOKEN")):
+                self.send_error(400)
+                return
+            if "0003" in self.path or (self.server.service == "api" and "0001" not in self.path):
+                self.send_error(404)
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html" if "0004" in self.path else "image/png")
+            self.send_header("Set-Cookie", "blocked=true")
+            self.end_headers()
+            if self.command == "GET":
+                self.wfile.write(self.server.service.encode())
+            return
         self.send_response(200)
         if self.path == "/html":
             self.send_header("Content-Type", "text/html")
@@ -35,6 +67,7 @@ class Reply(BaseHTTPRequestHandler):
                                      self.headers.get("Cookie"), self.headers.get("X-XSRF-TOKEN")]).encode())
 
     do_POST = do_GET
+    do_HEAD = do_GET
 
     def log_message(self, *args):
         pass
@@ -87,10 +120,10 @@ class IngressTest(unittest.TestCase):
                 }}
             }}
             """
-            gateway = subprocess.Popen(["node", str(src / "gateway.mjs"), tmp, tmp + "/gateway"])
+            gateway = subprocess.Popen(["node", str(src / "gateway.mjs"), tmp, tmp + "/gateway", str(active / "formal")])
             self.addCleanup(gateway.wait, 5)
             self.addCleanup(gateway.terminate)
-            for _ in range(100):
+            for _ in range(300):
                 if (root / "gateway").is_socket():
                     break
                 time.sleep(.04)
@@ -157,6 +190,59 @@ class IngressTest(unittest.TestCase):
                         self.assertEqual(fetch(host, path).code, 401)
                     self.assertIn(b"X-Oldfast-Page", fetch("test", "/html", True).read())
                     self.assertEqual(json.load(fetch("test", "/_oldfast/revision", True)), {"generation":"fixture"})
+                    asset = "/api/v2/content/assets/abcdef12-3456-7890-abcd-12345678000"
+                    catalog = asset.replace("content/assets", "catalog/presentation-assets") + "2/content"
+                    for url, expected in [(asset+"1", b"api"), (asset+"2", b"formal"), (catalog, b"formal")]:
+                        self.assertEqual(fetch("test", url).code, 401)
+                        with fetch("test", url, True) as reply:
+                            self.assertEqual(reply.read(), expected)
+                            self.assertIsNone(reply.headers.get("Set-Cookie"))
+                            self.assertIn("no-store", reply.headers["Cache-Control"])
+                        self.assertEqual(fetch("test", url, True, method="HEAD").code, 200)
+                        self.assertEqual(fetch("test", url, True, method="POST").code, 409)
+                        self.assertEqual(fetch("admin-test", url, True).code, 404)
+                    for suffix, status in [("3", 404), ("4", 404), ("2/other", 409), ("", 409),
+                                           ("2?override=yes", 409), ("2%2Fother", 400)]:
+                        self.assertEqual(fetch("test", asset+suffix, True).code, status)
+
+                    def upgrade(host, path="/_next/hmr?id=demo-1", origin=None, auth=True):
+                        host += ".luxe-pack.biz"
+                        request = (f"GET {path} HTTP/1.1\r\nHost: {host}\r\nOrigin: https://{origin or host}\r\n"
+                                   "Connection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\n"
+                                   "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nCookie: test=blocked\r\n")
+                        if auth:
+                            request += "Authorization: Basic " + base64.b64encode(b"test:fixture").decode() + "\r\n"
+                        with socket.create_connection(("127.0.0.1", port), timeout=8) as conn:
+                            with tls.wrap_socket(conn, server_hostname="127.0.0.1") as client:
+                                client.sendall((request + "\r\n").encode())
+                                with client.makefile("rb") as stream:
+                                    code = int(stream.readline().split()[1])
+                                    headers = []
+                                    while line := stream.readline().strip():
+                                        headers.append(line.lower())
+                                    self.assertFalse(any(h.startswith(b"set-cookie:") for h in headers))
+                                    if code == 101:
+                                        self.assertEqual(stream.read(1), b"\x81")
+                                        return stream.read(stream.read(1)[0]).decode()
+                                    return code
+
+                    self.assertEqual(upgrade("test", auth=False), 401)
+                    self.assertEqual(upgrade("test"), 403)
+                    revision = {}
+                    for index, name in enumerate(("storefront", "admin")):
+                        ident = str(index) * 20
+                        (root / ident).mkdir()
+                        (root / ident / "http").symlink_to(active / name)
+                        revision[name] = dict(id=ident, mode="dev")
+                    (active / "revision.json").write_text(json.dumps(revision))
+                    for host, expected in [("test", "storefront"), ("admin-test", "admin")]:
+                        self.assertEqual(upgrade(host), expected)
+                        self.assertEqual(upgrade(host, origin="other.invalid"), 403)
+                        self.assertEqual(upgrade(host, "/_next/hmr/other"), 403)
+                        self.assertEqual(upgrade(host, "/api/v2/gachas"), 403)
+                    revision["admin"]["mode"] = "build"
+                    (active / "revision.json").write_text(json.dumps(revision))
+                    self.assertEqual(upgrade("admin-test"), 403)
                     self.assertEqual(fetch("test", "/admin/api/v2/me", True, True).code, 404)
                     self.assertEqual(fetch("admin-test", "/api/v2/gachas", True, True).code, 404)
                     for path in ("/webhooks/v2/stripe", "/webhooks/v2/paidy/a", "/webhooks/v2/line",
