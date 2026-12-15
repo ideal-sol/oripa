@@ -1,5 +1,7 @@
 # Oripa V2 Release Gates
 
+Under the [OLDFAST-MIG-20261215 Human decision](../operations/deployment/old-test-fast-preview.md#pre-merge-migrations), OLD Test may reconcile a postponed pre-merge change outside a later release only with a verified private receipt and an intact Formal baseline. Keep old writers compatible and retain applied data across application switches. Never substitute these receipts for Production ledger evidence.
+
 The [OLDFAST-20261215 addendum](../operations/deployment/old-test-fast-preview.md) defines browser-ready evidence on the shared OLD Test URLs and PostgreSQL database. Reconcile pre-applied additions against the exact approved source and ledger before formal rollout. Release and recovery require the formal source, build and merge evidence below.
 
 - Document ID: `V2-RELEASE-GATES-001`

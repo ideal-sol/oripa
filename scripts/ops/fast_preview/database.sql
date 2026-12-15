@@ -46,6 +46,7 @@ BEGIN
 
     -- Explicit shared business data. No automatic grants on future tables.
     FOR item IN SELECT tablename FROM pg_tables WHERE schemaname='public' AND
+        tablename NOT IN ('content_banner_import_jobs','content_banner_import_rows','content_banner_asset_operations') AND
         tablename ~ '^(users$|admins$|admin_(roles|permissions|totp_methods|webauthn_credentials|recovery_codes)$|audit_logs$|catalog_|gacha_|draw_|wallets$|point_(lots|operations|ledger_entries|balance_snapshots|lot_reservations|adjustments)$|user_(prizes|prize_status_histories|tags|tag_assignments)$|prize_inventor|banners?$|content_|shipping_addresses$)' LOOP
         EXECUTE format('GRANT SELECT,INSERT,UPDATE ON public.%I TO oldfast_app', item);
         IF EXISTS (SELECT FROM information_schema.columns WHERE table_schema='public'
@@ -57,7 +58,7 @@ BEGIN
         END IF;
     END LOOP;
     FOR item IN SELECT tablename FROM pg_tables WHERE schemaname='public' AND
-        tablename ~ '^(payments$|payment_status_histories$|payment_receipt_snapshots$|point_purchase_plans$|member_rank_|qa_|pre_registration_settings$|referral_point_settings$|point_purchase_plan_limited_bonus_campaigns$|user_phone_numbers$|user_referrals$|admin_authentication_policy$|shipping_|login_gacha|site_|notices$|news$|settings$)' LOOP
+        tablename ~ '^(content_banner_import_jobs$|content_banner_import_rows$|content_banner_asset_operations$|payments$|payment_status_histories$|payment_receipt_snapshots$|point_purchase_plans$|member_rank_|qa_|pre_registration_settings$|referral_point_settings$|point_purchase_plan_limited_bonus_campaigns$|user_phone_numbers$|user_referrals$|admin_authentication_policy$|shipping_|login_gacha|site_|notices$|news$|settings$)' LOOP
         EXECUTE format('GRANT SELECT ON public.%I TO oldfast_app', item);
     END LOOP;
     IF has_table_privilege('oldfast_app','public.outbox_messages','INSERT')
