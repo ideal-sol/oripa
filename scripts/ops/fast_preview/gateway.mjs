@@ -1,5 +1,6 @@
 // Trusted local adapter. Only Nginx can access this Unix socket.
 import { createServer, request } from "node:http";
+import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
@@ -106,7 +107,38 @@ function upstream(req, res, service, realm) {
   req.pipe(backend);
 }
 
-createServer(async (req, res) => {
+// Use the existing fenced OLD public reader. No storage keys, mounts, caller
+// headers, query strings, redirects or response cookies cross this boundary.
+const reader = process.argv[4] ?? "/run/nginx/oldtest-private/api.sock";
+const uuid = "[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}";
+const contentImage = new RegExp("^/api/v2/content/assets/" + uuid + "$");
+const catalogImage = new RegExp("^/api/v2/catalog/presentation-assets/" + uuid + "/content$");
+
+function image(req, res, socketPath, fallback) {
+  const backend = request({
+    socketPath, path: req.url, method: req.method, agent: false, timeout: 30000,
+    headers: { host: "test.luxe-pack.biz", "x-forwarded-proto": "https" },
+  }, response => {
+    const type = response.headers["content-type"] ?? "";
+    if (response.statusCode === 404 && fallback) {
+      response.resume();
+      return image(req, res, fallback);
+    }
+    if (response.statusCode !== 200 || !/^image\/(jpeg|png|webp|gif|avif)$/i.test(type)) {
+      response.resume();
+      return res.writeHead(response.statusCode >= 500 ? 502 : 404).end();
+    }
+    res.writeHead(200, { "Content-Type": type, "X-Content-Type-Options": "nosniff" });
+    response.on("error", () => res.destroy());
+    response.pipe(res);
+  });
+  backend.on("timeout", () => backend.destroy());
+  backend.on("error", () => res.headersSent ? res.destroy() : res.writeHead(502).end());
+  res.once("close", () => backend.destroy());
+  backend.end();
+}
+
+const gateway = createServer(async (req, res) => {
   const realm = hosts.get(req.headers.host);
   if (!realm || !existsSync(join(root, "fast.enabled"))) return res.writeHead(409).end();
   const path = req.url.split("?")[0];
@@ -119,9 +151,67 @@ createServer(async (req, res) => {
     return;
   }
   const admin = realm === "admin";
+  if (!admin && ["GET", "HEAD"].includes(req.method)) {
+    // Prefer local uploads on the content route. The catalog reader checks
+    // publication references and the stored checksum before serving bytes.
+    if (contentImage.test(req.url)) return image(req, res, join(active, "api"), reader);
+    if (catalogImage.test(req.url)) return image(req, res, reader);
+  }
   const api = admin ? /^\/admin\/api\/v2(\/|$)/.test(path) : /^\/api\/v2(\/|$)/.test(path);
   if (!api && /^\/(admin\/api|api|webhooks|agency)(\/|$)/.test(path)) return res.writeHead(404).end();
   if ((api || !["GET", "HEAD"].includes(req.method)) && req.headers["x-oldfast-page"] !== "fast")
     return res.writeHead(409).end();
   upstream(req, res, api ? "api" : admin ? "admin" : "storefront", realm);
-}).listen(socket);
+});
+
+gateway.on("upgrade", async (req, client, head) => {
+  client.on("error", () => client.destroy());
+  const deny = () => client.end("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n");
+  const { host, origin, upgrade } = req.headers;
+  const key = req.headers["sec-websocket-key"];
+  if (!hosts.has(host) || origin !== "https://" + host || req.method !== "GET"
+      || !/^\/_next\/hmr(?:\?id=[A-Za-z0-9_-]{1,64})?$/.test(req.url)
+      || upgrade?.toLowerCase() !== "websocket" || req.headers["sec-websocket-version"] !== "13"
+      || !/^[A-Za-z0-9+/]{22}==$/.test(key) || !existsSync(join(root, "fast.enabled"))) return deny();
+  const service = hosts.get(host) === "admin" ? "admin" : "storefront";
+  const generation = async () => {
+    const revision = JSON.parse(await readFile(join(active, "revision.json")));
+    return revision[service]?.mode === "dev" ? revision[service].id : null;
+  };
+  const id = await generation().catch(() => null);
+  if (!/^[a-f0-9]{20}$/.test(id)) return deny();
+  // Only after checking the browser's exact HTTPS origin, start a separate
+  // loopback-origin handshake to this generation's isolated Next server.
+  const backend = request({
+    socketPath: join(root, id, "http"), path: req.url, agent: false, timeout: 10000,
+    headers: { Host: "127.0.0.1:8000", Origin: "http://127.0.0.1:8000",
+      Connection: "Upgrade", Upgrade: "websocket",
+      "Sec-WebSocket-Key": key, "Sec-WebSocket-Version": "13" },
+  });
+  client.once("close", () => backend.destroy());
+  backend.on("timeout", () => backend.destroy());
+  backend.on("error", deny);
+  backend.on("response", response => { response.resume(); deny(); });
+  backend.on("upgrade", (response, peer, initial) => {
+    const accept = createHash("sha1").update(key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").digest("base64");
+    if (response.statusCode !== 101 || response.headers["sec-websocket-accept"] !== accept
+        || client.destroyed || !existsSync(join(root, "fast.enabled"))) {
+      peer.destroy();
+      return deny();
+    }
+    peer.setTimeout(0);
+    client.write("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+      + "Sec-WebSocket-Accept: " + accept + "\r\n\r\n");
+    const monitor = setInterval(async () => {
+      if (!existsSync(join(root, "fast.enabled")) || await generation().catch(() => null) !== id) peer.destroy();
+    }, 2000);
+    peer.on("error", () => peer.destroy());
+    peer.on("close", () => { clearInterval(monitor); client.destroy(); });
+    client.on("close", () => peer.destroy());
+    if (initial.length) client.write(initial);
+    if (head.length) peer.write(head);
+    peer.pipe(client).pipe(peer);
+  });
+  backend.end();
+});
+gateway.listen(socket);
