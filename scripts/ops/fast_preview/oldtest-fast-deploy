@@ -362,22 +362,26 @@ def collect():
 
 def browser_probe(targets):
     expected = json.loads((STATE / "active/revision.json").read_text())
+    probe = ["-H", "X-Oldfast-Probe: 1", "--netrc-file", "/etc/oldtest-fast-preview/probe.netrc"]
     for service in targets:
         origin = ADMIN if service == "admin" else PUBLIC
         url = origin + expected[service].get("page", DEFAULT_PAGE[service]) + "?oldfast=" + secrets.token_hex(8)
         cmd = ["curl", "-qsS", "--noproxy", "*", "--max-time", "10", "-H", "X-Oldfast-Page: fast", "--proto", "=https",
                "--output", "/dev/null"]
-        anonymous = [*cmd, "-w", "%{http_code} %header{www-authenticate}", url]
-        challenge = '401 Basic realm="OLD Test Fast Preview"'
-        if output(anonymous) != challenge:
-            raise ValueError(service + " did not challenge anonymous HTTPS")
-        if output([*cmd, "-w", "%{http_code} %header{x-oldtest-mode}", "--netrc-file", "/etc/oldtest-fast-preview/probe.netrc", url]) != "200 fast":
-            raise ValueError(service + " authenticated HTTPS failed")
-        if output(anonymous) != challenge:
-            raise ValueError(service + " authenticated page was exposed by ingress cache")
+        anonymous = [*cmd, "-w", "%{http_code}|%header{x-oldtest-mode}|%header{www-authenticate}", url]
+        if service == "admin":
+            if output(anonymous) != "200|fast|":
+                raise ValueError("admin requires Fast HTTPS without Basic")
+        else:
+            challenge = '401|fast|Basic realm="Restricted"'
+            if output(anonymous) != challenge:
+                raise ValueError(service + " did not challenge anonymous HTTPS")
+            if output([*cmd, "-w", "%{http_code} %header{x-oldtest-mode}", *probe, url]) != "200 fast":
+                raise ValueError(service + " authenticated HTTPS failed")
+            if output(anonymous) != challenge:
+                raise ValueError(service + " authenticated page was exposed by ingress cache")
         revision = output(["curl", "-qfsS", "--noproxy", "*", "--max-time", "15", "--max-filesize", "16384",
-                           "--netrc-file", "/etc/oldtest-fast-preview/probe.netrc",
-                           origin + "/_oldfast/revision?check=" + secrets.token_hex(8)])
+                           *probe, PUBLIC + "/_oldfast/revision?check=" + secrets.token_hex(8)])
         if json.loads(revision) != expected:
             raise ValueError(service + " public preview revision mismatch")
 

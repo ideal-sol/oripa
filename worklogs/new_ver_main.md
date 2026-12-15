@@ -1,3 +1,12 @@
+## FASTAUTH-20261215 — Align Fast browser authentication with OLD Test
+
+R3 / Strict Change / Application Runtime Activation immediate. Issue none.
+Human requests the existing OLD Test Storefront credentials and no HTTP Basic
+on Admin. Keep the application login and MFA, the separate machine probe and
+the protected revision check. Update Fast ingress, HTTPS checks, tests and
+runbook only. All 19 local preview and TLS ingress tests passed. Verify both
+public hosts after deployment. Keep application generations and data intact.
+
 ## FASTBURST-20261215 — Bound OLD Test Fast Preview relay reads
 
 R3 / Strict Change / Application Runtime Activation immediate. Issue none.
