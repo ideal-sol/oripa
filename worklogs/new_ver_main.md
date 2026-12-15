@@ -1,11 +1,15 @@
-## NEWPROD-SEC-20261216 — Production image security maintenance
+## SEC-20261216 — Production image security maintenance
 
 R3 / Strict Change / Application Runtime Activation deferred. Issue none.
 For NEWPROD-20261216, pin installed Apache and glibc packages in the API
 production stage. Match the Admin BusyBox and OpenSSL pins in the bundled
 Agency production image. The release runbook requires security checks for
 new images. Agency activation remains out of scope.
-Checked ARM64 package availability against the previous image inventories.
+Debian resolved eight ARM64 upgrades with no additions or removals.
+The isolated amd64 PHP 8.4.28 and Apache loopback check passed.
+Verified Alpine aarch64 availability for all five existing packages.
+PR #796 initially failed policy on missing headings. Corrected the PR
+metadata and validated the declared paths against the diff.
 Keep #791 application behavior, REL-062, migrations through 124, preview and
 base images unchanged. Record checks and review on the draft PR.
 A later authority change and formal image scans require separate approval.
