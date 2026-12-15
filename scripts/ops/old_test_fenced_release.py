@@ -11,16 +11,28 @@ import old_test_simple as simple
 from old_test_simple_source import require
 
 
+PREVIOUS_API = "808faac494194895026d2c1f1f7a101fc76a975c"
+GRADE_API = "9a45b122141d34c70b0347ec81ea639d2e3a0095"
 COMPOSER_TRANSITION = {
-    "808faac494194895026d2c1f1f7a101fc76a975c": "d11672fe051d4f9fa0eb8d6f90014597c47bb9e7",
-    "9a45b122141d34c70b0347ec81ea639d2e3a0095": "e6b1746b8409f18e43a85e542c61c0517c53e528",
+    PREVIOUS_API: "d11672fe051d4f9fa0eb8d6f90014597c47bb9e7",
+    GRADE_API: "e6b1746b8409f18e43a85e542c61c0517c53e528",
 }
+GLIBC_RECIPE = "3938b34ae8a92b096cc9e3d4b69987fc3d36bd45b838ab0f34ba4c2b4a7ab54b"
 
 
-def writer_blob(name, registration, revision):
+def writer_blob(name, registration, revision, site=None):
     if isinstance(registration, dict):
-        require(name == "apps/api/composer.lock" and registration == COMPOSER_TRANSITION
-                and revision in registration, "shared_writer_compatibility_unknown")
+        require(name == "apps/api/composer.lock" and revision in registration, "shared_writer_compatibility_unknown")
+        if registration != COMPOSER_TRANSITION:
+            from old_test_php_authority import checked
+            require(site and site.get("php_gate", {}).get("recipe"), "shared_writer_compatibility_unknown")
+            recipe = checked(site["php_gate"]["recipe"])
+            successor = recipe["source_sha"]
+            require(simple.SHA.fullmatch(successor) and successor not in COMPOSER_TRANSITION
+                    and recipe["source_recipe_sha256"] == GLIBC_RECIPE
+                    and registration == {PREVIOUS_API: COMPOSER_TRANSITION[PREVIOUS_API],
+                                         successor: COMPOSER_TRANSITION[GRADE_API]},
+                    "shared_writer_compatibility_unknown")
         return registration[revision]
     require(isinstance(registration, str) and simple.SHA.fullmatch(registration), "invalid_writer_input")
     return registration
@@ -172,7 +184,7 @@ def select(plan, journal, save, guard):
             require(re.fullmatch(r"[A-Za-z0-9_./-]+", name) and not Path(name).is_absolute()
                     and ".." not in Path(name).parts, "invalid_writer_input")
             for revision in {source, current}:
-                oid = writer_blob(name, registration, revision)
+                oid = writer_blob(name, registration, revision, site)
                 actual = host.run(["/usr/bin/git", "-C", site["database"]["source_repository"],
                                    "rev-parse", "--verify", revision + ":" + name])
                 require(actual.decode().strip() == oid, "shared_writer_compatibility_unknown")
