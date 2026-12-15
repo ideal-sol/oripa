@@ -33,6 +33,8 @@ oldtest-mode formal
 
 During formal mode, all stages a complete set on private sockets. The result is staged. Single-service changes and generation rollback require fast mode. One marker selects the entire browser surface. A failed switch restores the original mode. After an interruption, run status to reconcile the journal. Select formal for integration, formal deployment and recovery. Keep Formal services and workers running for callbacks. The formal Storefront requires Basic realm Restricted and Admin has its normal login without Basic. If Human temporarily disables Storefront Basic, restore it with Human authorization before the formal checks. Never substitute preview challenges for those checks.
 
+For the return to Formal, the Storefront baseline is PR #312 at `a64cacbafec52790f322c557d8f21acc9090be14`. The controller requires HTTP 200 from the internal Storefront root and API health endpoint before changing modes and again after checking public HTTPS. A failed preflight keeps the current mode. A failed second check restores it even when Nginx returned the expected Basic challenge.
+
 Ordinary iteration uses fast mode. Close old tabs and reload after switches. A trusted gateway marks requests from preview documents, filters request headers, maps only the matching realm's preview cookies, clears previous realm login cookies on HTML load and keeps Basic credentials out of application processes. Formal rejects stale marked requests. Preview rejects unmarked API calls and mutations. Do not enter live credentials. The same browser origin shares client storage. Use a clean test browser profile when switching trust contexts. The adapter expects Next HTML with a head element and the application's fetch/XHR transport.
 
 ## Shared OLD Test data

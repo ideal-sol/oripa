@@ -84,11 +84,52 @@ class FastPreviewTest(unittest.TestCase):
 
     def test_formal_health_does_not_accept_anonymous_storefront_or_admin_basic(self):
         restricted = '401|formal|Basic realm="Restricted"'
-        with patch.object(preview, "output", side_effect=[restricted, "200|formal|", restricted, "200"]):
+        with patch.object(preview, "output", side_effect=[restricted, "200|formal|", restricted, "200", "200"]):
             preview.verify_formal()
         for responses in (["200|formal|"], [restricted, restricted]):
             with patch.object(preview, "output", side_effect=responses), self.assertRaises(ValueError):
                 preview.verify_formal()
+
+    def test_formal_switch_requires_storefront_before_and_after_basic_challenge(self):
+        storefront = "http://127.0.0.1:3241/"
+        api = "http://127.0.0.1:8621/api/health"
+        restricted = '401|formal|Basic realm="Restricted"'
+        for failure in ("before", "after", None):
+            calls = []
+
+            def probe(command):
+                url = command[-1].split("?")[0]
+                calls.append((preview.mode(), url))
+                if url == storefront:
+                    if failure == "before" and preview.mode() == "fast":
+                        raise subprocess.CalledProcessError(7, command)
+                    if failure == "after" and preview.mode() == "formal":
+                        return "503"
+                    return "200"
+                if url == api:
+                    return "200"
+                if url == preview.ADMIN + "/login":
+                    return "200|formal|"
+                return restricted
+
+            with self.subTest(failure=failure), patch.object(preview, "output", side_effect=probe):
+                if failure == "before":
+                    with self.assertRaises(subprocess.CalledProcessError):
+                        self.deploy("formal")
+                    self.assertEqual(calls, [("fast", api), ("fast", storefront)])
+                elif failure == "after":
+                    with self.assertRaisesRegex(ValueError, "formal Storefront unavailable"):
+                        self.deploy("formal")
+                else:
+                    self.deploy("formal")
+                if failure != "before":
+                    self.assertEqual(calls, [("fast", api), ("fast", storefront),
+                                             ("formal", preview.PUBLIC + "/api/v2/gachas"),
+                                             ("formal", preview.ADMIN + "/login"),
+                                             ("formal", preview.PUBLIC + "/"),
+                                             ("formal", api), ("formal", storefront)])
+                self.assertEqual(preview.mode(), "fast" if failure else "formal")
+                self.assertFalse((self.state / "before-mode").exists())
 
     def test_ingress_failure_restores_previous_pair(self):
         baseline = {"admin": {"id": "1" * 20}}

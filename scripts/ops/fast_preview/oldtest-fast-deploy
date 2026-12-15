@@ -405,6 +405,16 @@ def mode():
     return "fast" if (STATE / MODE).is_file() else "formal"
 
 
+def check_formal_apps(api_timeout):
+    # Match old_test_simple.http_health. Nginx can challenge even when Next is down.
+    curl = ["curl", "-qsS", "--noproxy", "*", "-o", "/dev/null", "-w", "%{http_code}"]
+    if output([*curl, "--max-time", api_timeout, "http://127.0.0.1:8621/api/health"]) != "200":
+        raise ValueError("formal API unavailable")
+    if output([*curl, "--connect-timeout", "2", "--max-time", "10", "--max-filesize", "4194304",
+               "http://127.0.0.1:3241/"]) != "200":
+        raise ValueError("formal Storefront unavailable")
+
+
 def verify_formal():
     curl = ["curl", "-qsS", "--noproxy", "*", "--max-time", "8", "-o", "/dev/null"]
     for service in SERVICES:
@@ -414,22 +424,18 @@ def verify_formal():
         if (service == "admin" and status == "200|formal|") or (service != "admin" and status == '401|formal|Basic realm="Restricted"'):
             continue
         raise ValueError("unexpected formal ingress on " + service)
-    if output([*curl, "-w", "%{http_code}", "http://127.0.0.1:8621/api/health"]) != "200":
-        raise ValueError("formal API unavailable")
+    check_formal_apps(api_timeout="8")
 
 
 def check_local(target, current):
     if target == "formal":
-        endpoints = [("http://127.0.0.1:8621/api/health", [])]
-    else:
-        endpoints = []
-        for service, item in current.items():
-            origin = ADMIN if service == "admin" else PUBLIC
-            endpoints.append(("http://localhost" + item["page"],
-                              ["--unix-socket", str(STATE / item["id"] / "http"), "-H", "Host: " + origin[8:]]))
-    for url, extra in endpoints:
+        check_formal_apps(api_timeout="5")
+        return
+    for service, item in current.items():
+        origin = ADMIN if service == "admin" else PUBLIC
         if output(["curl", "-qsS", "--noproxy", "*", "--max-time", "5", "-o", "/dev/null",
-                   "-w", "%{http_code}", *extra, url]) != "200":
+                   "-w", "%{http_code}", "--unix-socket", str(STATE / item["id"] / "http"),
+                   "-H", "Host: " + origin[8:], "http://localhost" + item["page"]]) != "200":
             raise ValueError(target + " failed readiness")
 
 

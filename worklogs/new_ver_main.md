@@ -12,6 +12,8 @@ Human accepted the measured cold start. Pre-merge review added a bidirectional p
 
 The shared-mode fixture exercised desktop and mobile Chromium contexts, including stale writes after switching both ways. An isolated PostgreSQL fixture exercised the Laravel ledger and repeated application of a test-only additive change. The first revised CI event carried the previous changed-path list. The PR now declares the complete scope.
 
+The adopted Formal Storefront baseline is #312 at a64cacbafec52790f322c557d8f21acc9090be14. The controller now requires its internal HTTP 200 before and after selecting Formal, alongside the API probe and public Basic and Admin checks. The regression covers connection refusal before switching and a failed upstream after a successful Basic challenge.
+
 ## OLDGLIBC-20261215 — OLD Test API glibc maintenance
 
 Strict Change / R3 / Application Runtime Activation deferred. Issue none.
