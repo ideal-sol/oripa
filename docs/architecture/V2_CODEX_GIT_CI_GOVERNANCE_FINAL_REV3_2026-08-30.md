@@ -1,6 +1,6 @@
 # Oripa V2 Codex, Git, and CI Governance
 
-The 2026-12-15 Human addendum permits local pre-PR browser review in the isolated OLD Test Fast Preview environment after its formal adoption. See [OLDFAST-20261215](../operations/deployment/old-test-fast-preview.md).
+The revised 2026-12-15 Human decision makes Fast Preview the ordinary local pre-PR browser route after host adoption. Fast and Formal use the existing OLD Test URLs and database. Allocated additive changes may precede merge under the [OLDFAST-20261215 procedure](../operations/deployment/old-test-fast-preview.md).
 
 - Document ID: `V2-CODEX-GIT-CI-GOVERNANCE-001`
 - Status: **FINAL / Architecture Baseline 3.0 / Revision 3**

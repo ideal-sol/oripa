@@ -13,7 +13,7 @@ LEDGER = (
     "BEGIN READ ONLY; SET LOCAL statement_timeout='5s'; "
     "SELECT json_build_object('database',current_database(),'ledger',coalesce("
     '(SELECT json_agg(migration ORDER BY migration COLLATE "C") FROM public.migrations),'
-    "'[]'::json)); ROLLBACK;"
+    "'[]'::json), 'preview', to_regnamespace('oldfast') IS NOT NULL); ROLLBACK;"
 )
 
 
@@ -135,7 +135,19 @@ def read_database(settings, query):
 
 
 def ledger(plan, settings):
-    return [name + ".php" for name in read_database(settings, LEDGER)["ledger"]]
+    result = read_database(settings, LEDGER)
+    return [name + ".php" for name in result["ledger"]]
+
+
+def verify_preview(settings, entries, current):
+    receipt = read_database(settings, (
+        "BEGIN READ ONLY; SET LOCAL statement_timeout='5s'; "
+        "SELECT json_build_object('database',current_database(),'applied',"
+        "coalesce(json_object_agg(migration,blob),'{}'::json)) FROM oldfast.applied; ROLLBACK;"
+    ))
+    for stem, blob in receipt["applied"].items():
+        name = stem + ".php"
+        require(name in current and entries.get(name) == blob, "preview_migration_changed")
 
 
 def inventory(plan, target, data, guard):
@@ -148,7 +160,10 @@ def inventory(plan, target, data, guard):
     entries = files(settings, source)
     for name in plan["migration"]["files"]:
         classification(settings, source, name, entries[name])
-    current = ledger(plan, settings)
+    reading = read_database(settings, LEDGER)
+    current = [name + ".php" for name in reading["ledger"]]
+    if reading["preview"]:
+        verify_preview(settings, entries, current)
     simple.migration_suffix(sorted(entries), current, plan["migration"]["files"])
     return dict(
         inventory=sorted(entries), ledger=current, source=source, destructive=False, side_effects_known=True

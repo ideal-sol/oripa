@@ -26,9 +26,12 @@ class FastPreviewTest(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.state = Path(temp.name)
-        for name, value in (("STATE", self.state), ("config", lambda: {})):
+        for name, value in (("STATE", self.state), ("config", lambda **kwargs: {})):
             self.enter_patch(patch.object(preview, name, value))
         self.enter_patch(patch.object(preview, "browser_probe"))
+        (self.state / preview.MODE).touch()
+        self.enter_patch(patch.object(preview, "FORMAL_LOCK", self.state / "formal"))
+        preview.FORMAL_LOCK.touch()
         self.discarded = self.enter_patch(patch.object(preview, "discard"))
 
     def enter_patch(self, obj):
@@ -56,6 +59,36 @@ class FastPreviewTest(unittest.TestCase):
         self.assertEqual((self.state / "active").resolve(), before)
         self.assertEqual(self.current(), baseline)
         self.assertEqual(self.discarded.call_count, 2)
+
+    def test_switch_both_directions_and_failed_switch_preserves_routes(self):
+        active = {name: {"id": str(i) * 20} for i, name in enumerate(preview.SERVICES)}
+        preview.publish(active, {})
+        self.enter_patch(patch.object(preview, "check_local"))
+        with patch.object(preview, "verify_formal") as formal, patch.object(preview, "candidate") as build:
+            self.deploy("formal")
+            self.assertEqual(preview.mode(), "formal")
+            with self.assertRaisesRegex(ValueError, "formal mode"):
+                self.deploy("api")
+            preview.browser_probe.side_effect = ValueError("unhealthy")
+            with self.assertRaises(ValueError):
+                self.deploy("fast")
+            self.assertEqual(preview.mode(), "formal")
+            preview.browser_probe.side_effect = None
+            self.deploy("fast")
+            formal.side_effect = ValueError("unhealthy")
+            with self.assertRaises(ValueError):
+                self.deploy("formal")
+            self.assertEqual(preview.mode(), "fast")
+            self.assertEqual(self.current(), active)
+            build.assert_not_called()
+
+    def test_formal_health_does_not_accept_anonymous_storefront_or_admin_basic(self):
+        restricted = '401|formal|Basic realm="Restricted"'
+        with patch.object(preview, "output", side_effect=[restricted, "200|formal|", restricted, "200"]):
+            preview.verify_formal()
+        for responses in (["200|formal|"], [restricted, restricted]):
+            with patch.object(preview, "output", side_effect=responses), self.assertRaises(ValueError):
+                preview.verify_formal()
 
     def test_ingress_failure_restores_previous_pair(self):
         baseline = {"admin": {"id": "1" * 20}}
@@ -194,12 +227,12 @@ class FastPreviewTest(unittest.TestCase):
     def test_stale_public_generation_fails_health(self):
         preview.publish({"api": {"id": "1" * 20}}, {})
         challenge = '401 Basic realm="OLD Test Fast Preview"'
-        with patch.object(preview, "output", side_effect=[challenge, "200", challenge, "{}"]), self.assertRaisesRegex(ValueError, "revision mismatch"):
+        with patch.object(preview, "output", side_effect=[challenge, "200 fast", challenge, "{}"]), self.assertRaisesRegex(ValueError, "revision mismatch"):
             self._original_probe(["api"])
 
     def test_authenticated_cache_leak_restores_previous_generation(self):
         preview.publish({"api": {"id": "1" * 20}}, {})
-        with patch.object(preview, "output", side_effect=['401 Basic realm="OLD Test Fast Preview"', "200", "200"]), self.assertRaisesRegex(ValueError, "cache"):
+        with patch.object(preview, "output", side_effect=['401 Basic realm="OLD Test Fast Preview"', "200 fast", "200"]), self.assertRaisesRegex(ValueError, "cache"):
             self._original_probe(["api"])
 
     _original_probe = staticmethod(preview.browser_probe)

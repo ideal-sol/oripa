@@ -1,7 +1,6 @@
 #!/usr/bin/python3 -I
 """OLD Test only. Operate an offline rootless container set and private Unix sockets."""
 import argparse
-import base64
 import fcntl
 import hashlib
 from html.parser import HTMLParser
@@ -28,8 +27,8 @@ PLATFORM_FILES = ("apps/admin", "packages", "apps/agency/package.json", "openapi
 # Public wire definitions, shared references, bundle configuration and thin client.
 PUBLIC_CONTRACT = ("openapi/public", "openapi/components", "openapi/redocly.yaml",
                    "packages/storefront-client/src", "packages/storefront-client/package.json")
-PUBLIC = "https://fast-test.luxe-pack.biz"
-ADMIN = "https://fast-admin.luxe-pack.biz"
+PUBLIC = "https://test.luxe-pack.biz"
+ADMIN = "https://admin-test.luxe-pack.biz"
 
 
 def run(args, **kw):
@@ -54,7 +53,7 @@ def same_inputs(repo, baseline, candidate_sha, paths):
     return subprocess.run(command).returncode == 0
 
 
-def config():
+def config(require_engine=True):
     st = CONFIG.lstat()
     if not stat.S_ISREG(st.st_mode) or st.st_uid or st.st_mode & 0o022:
         raise ValueError("unsafe host binding")
@@ -63,9 +62,11 @@ def config():
             cfg["environment"] != "OLD Test Fast Preview" or
             cfg["machine_id"] != Path("/etc/machine-id").read_text().strip()):
         raise ValueError("wrong host or account")
+    if not require_engine:
+        return cfg
     if output(engine("info", "--format", "{{.Host.Security.Rootless}}")) != "true":
         raise ValueError("rootless engine required")
-    for key in ("node", "php", "postgres", "relay"):
+    for key in ("node", "php", "relay"):
         if not re.fullmatch("sha256:[0-9a-f]{64}", cfg[key]):
             raise ValueError("pin a local image ID")
     return cfg
@@ -246,22 +247,27 @@ def discard(ident):
     if not re.fullmatch("[0-9a-f]{20}", ident):
         raise ValueError("unexpected component ID")
     # Joiners must be removed before their network namespace owner.
-    for suffix in ("-relay", "-db", ""):
+    for suffix in ("-relay", "-pg-link", ""):
         run(engine("rm", "--ignore", "--force", "--volumes", "oldfast-" + ident + suffix),
             stdout=subprocess.DEVNULL)
     shutil.rmtree(STATE / ident)
 
 
-def identity_file():
-    path = STATE / "preview-identity.env"
-    if not path.exists():
-        with tempfile.NamedTemporaryFile(dir=STATE, mode="w", delete=False) as temp:
-            for key in ("APP_KEY", "V2_AUDIT_HMAC_KEY", "V2_CONTACT_HMAC_KEY", "V2_PII_CORRELATION_KEY"):
-                encoded = base64.b64encode(secrets.token_bytes(32)).decode("ascii")
-                temp.write(f"{key}=base64:{encoded}\n")
-        os.replace(temp.name, path)
-    if path.is_symlink() or stat.S_IMODE(path.stat().st_mode) != 0o600:
-        raise ValueError("invalid preview identity file")
+def database_env():
+    path = Path("/etc/oldtest-fast-preview/api.env")
+    info = path.lstat()
+    if not stat.S_ISREG(info.st_mode) or info.st_uid or info.st_mode & 0o027:
+        raise ValueError("unsafe preview keyring")
+    allowed = {"APP_KEY", "APP_PREVIOUS_KEYS", "V2_AUDIT_HMAC_KEY", "V2_CONTACT_HMAC_KEY",
+               "V2_PII_CORRELATION_KEY", "V2_PII_CORRELATION_PREVIOUS_KEYS", "DB_DATABASE", "DB_PASSWORD"}
+    values = {}
+    for line in path.read_text().splitlines():
+        key, sep, value = line.partition("=")
+        if not sep or not value or key in values or key not in allowed:
+            raise ValueError("invalid preview keyring")
+        values[key] = value
+    if allowed - {"V2_PII_CORRELATION_PREVIOUS_KEYS", "APP_PREVIOUS_KEYS"} - values.keys():
+        raise ValueError("missing OLD Test data binding")
     return str(path)
 
 
@@ -280,10 +286,11 @@ def candidate(cfg, service, args, ident):
            "-e", "NEXT_PUBLIC_SITE_URL=" + PUBLIC, "-e", "ADMIN_ALLOWED_HOSTS=" + ADMIN[8:],
            "-e", "V2_PUBLIC_ORIGIN=" + PUBLIC, "-e", "V2_ADMIN_ORIGIN=" + ADMIN]
     if api:
-        env += ["--env-file", identity_file(), "-e", "APP_ENV=testing", "-e", "APP_DEBUG=false", "-e", "DB_CONNECTION=pgsql",
-                "-e", "DB_HOST=127.0.0.1", "-e", "DB_DATABASE=preview", "-e", "DB_USERNAME=preview",
-                "-e", "QUEUE_CONNECTION=database", "-e", "MAIL_MAILER=array", "-e", "CACHE_STORE=array",
-                "-e", "V2_TRUSTED_PROXY_IPS=127.0.0.1"]
+        env += ["--env-file", database_env(), "-e", "APP_ENV=testing", "-e", "APP_DEBUG=false",
+                "-e", "DB_CONNECTION=pgsql", "-e", "DB_HOST=127.0.0.1", "-e", "DB_USERNAME=oldfast_app",
+                "-e", "V2_WEBAUTHN_RP_ID=" + ADMIN[8:], "-e", "V2_WEBAUTHN_ORIGIN=" + ADMIN,
+                "-e", "V2_AUTH_TRANSACTION_STORE=file", "-e", "QUEUE_CONNECTION=disabled",
+                "-e", "MAIL_MAILER=array", "-e", "CACHE_STORE=file", "-e", "V2_TRUSTED_PROXY_IPS=127.0.0.1"]
     if vendored:
         env += ["-e", "OLDFAST_VENDORED_CONTRACT=1"]
     create(name, ident, cfg["php" if api else "node"], "none", "1000:1000",
@@ -296,25 +303,10 @@ def candidate(cfg, service, args, ident):
     if service == "storefront":
         snapshot(cfg["storefront_git"], args.storefront, (), name, root + "/site")
     if api:
-        create(name + "-db", ident, cfg["postgres"], "container:" + name, "postgres",
-               ["docker-entrypoint.sh", "postgres"], ["-e", "POSTGRES_HOST_AUTH_METHOD=trust",
-                "-e", "POSTGRES_USER=preview", "-e", "POSTGRES_DB=preview", "-e", "PGDATA=/tmp/preview-db"])
-        for _ in range(60):
-            if subprocess.run(engine("exec", name + "-db", "pg_isready", "-h", "127.0.0.1",
-                                     "-U", "preview"), stdout=subprocess.DEVNULL).returncode == 0:
-                break
-            time.sleep(1)
-        else:
-            raise ValueError("candidate DB startup failed")
-        fixture = Path("/etc/oldtest-fast-preview/synthetic-fixture.dump")
-        if fixture.exists():
-            info = fixture.lstat()
-            if not stat.S_ISREG(info.st_mode) or info.st_uid or info.st_mode & 0o027:
-                raise ValueError("unsafe synthetic fixture")
-            with fixture.open("rb") as stream:
-                run(engine("exec", "-i", name + "-db", "pg_restore", "--exit-on-error",
-                           "--no-owner", "--no-acl", "-U", "preview", "-d", "preview"),
-                    stdin=stream, stdout=subprocess.DEVNULL)
+        # Only the trusted transport sees the fixed, DB-only Unix socket.
+        create(name + "-pg-link", ident, cfg["relay"], "container:" + name, "0:0",
+               ["socat", "TCP4-LISTEN:5432,bind=127.0.0.1,reuseaddr,fork", "UNIX-CONNECT:/db/pg"],
+               ["--mount", "type=bind,src=/run/oldtest-fast-db,target=/db,ro"])
     with Path(__file__).with_name("start.sh").open("rb") as script:
         run(engine("exec", "-i", name, "sh", "-c", "cat >/tmp/start.sh"), stdin=script)
     run(engine("exec", "-d", name, "sh", "-c",
@@ -373,13 +365,13 @@ def browser_probe(targets):
     for service in targets:
         origin = ADMIN if service == "admin" else PUBLIC
         url = origin + expected[service].get("page", DEFAULT_PAGE[service]) + "?oldfast=" + secrets.token_hex(8)
-        cmd = ["curl", "-qsS", "--noproxy", "*", "--max-time", "30", "--proto", "=https",
+        cmd = ["curl", "-qsS", "--noproxy", "*", "--max-time", "10", "-H", "X-Oldfast-Page: fast", "--proto", "=https",
                "--output", "/dev/null"]
         anonymous = [*cmd, "-w", "%{http_code} %header{www-authenticate}", url]
         challenge = '401 Basic realm="OLD Test Fast Preview"'
         if output(anonymous) != challenge:
             raise ValueError(service + " did not challenge anonymous HTTPS")
-        if output([*cmd, "-w", "%{http_code}", "--netrc-file", "/etc/oldtest-fast-preview/probe.netrc", url]) != "200":
+        if output([*cmd, "-w", "%{http_code} %header{x-oldtest-mode}", "--netrc-file", "/etc/oldtest-fast-preview/probe.netrc", url]) != "200 fast":
             raise ValueError(service + " authenticated HTTPS failed")
         if output(anonymous) != challenge:
             raise ValueError(service + " authenticated page was exposed by ingress cache")
@@ -405,11 +397,82 @@ def verified_switch(current, previous, targets):
     journal.unlink()
 
 
+MODE = "fast.enabled"
+FORMAL_LOCK = Path("/run/lock/oripa-v2-preview-deployment.lock")
+
+
+def mode():
+    return "fast" if (STATE / MODE).is_file() else "formal"
+
+
+def verify_formal():
+    curl = ["curl", "-qsS", "--noproxy", "*", "--max-time", "8", "-o", "/dev/null"]
+    for service in SERVICES:
+        origin = ADMIN if service == "admin" else PUBLIC
+        url = origin + DEFAULT_PAGE[service] + "?check=" + secrets.token_hex(8)
+        status = output([*curl, "-w", "%{http_code}|%header{x-oldtest-mode}|%header{www-authenticate}", url])
+        if (service == "admin" and status == "200|formal|") or (service != "admin" and status == '401|formal|Basic realm="Restricted"'):
+            continue
+        raise ValueError("unexpected formal ingress on " + service)
+    if output([*curl, "-w", "%{http_code}", "http://127.0.0.1:8621/api/health"]) != "200":
+        raise ValueError("formal API unavailable")
+
+
+def check_local(target, current):
+    if target == "formal":
+        endpoints = [("http://127.0.0.1:8621/api/health", [])]
+    else:
+        endpoints = []
+        for service, item in current.items():
+            origin = ADMIN if service == "admin" else PUBLIC
+            endpoints.append(("http://localhost" + item["page"],
+                              ["--unix-socket", str(STATE / item["id"] / "http"), "-H", "Host: " + origin[8:]]))
+    for url, extra in endpoints:
+        if output(["curl", "-qsS", "--noproxy", "*", "--max-time", "5", "-o", "/dev/null",
+                   "-w", "%{http_code}", *extra, url]) != "200":
+            raise ValueError(target + " failed readiness")
+
+
+def set_mode(target):
+    marker = STATE / MODE
+    if target == "fast":
+        marker.touch()
+    else:
+        marker.unlink(missing_ok=True)
+
+
+def recover_mode():
+    journal = STATE / "before-mode"
+    if journal.exists():
+        set_mode(journal.read_text())
+        journal.unlink()
+
+
+def select_mode(target, current):
+    if target == "fast" and set(current) != set(SERVICES):
+        raise ValueError("prepare all services first")
+    check_local(target, current)
+    journal = STATE / "before-mode"
+    with tempfile.NamedTemporaryFile(dir=STATE, mode="w", delete=False) as temp:
+        temp.write(mode())
+    os.replace(temp.name, journal)
+    try:
+        set_mode(target)
+        if target == "fast":
+            browser_probe(SERVICES)
+        else:
+            verify_formal()
+    except BaseException:
+        recover_mode()
+        raise
+    journal.unlink()
+
+
 def main():
     started = time.monotonic()
     os.umask(0o027)
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("targets", nargs="+", choices=(*SERVICES, "all", "rollback", "status"))
+    parser.add_argument("targets", nargs="+", choices=(*SERVICES, "all", "rollback", "status", "fast", "formal"))
     parser.add_argument("--platform")
     parser.add_argument("--storefront")
     parser.add_argument("--mode", choices=("dev", "build"), default="dev")
@@ -419,19 +482,30 @@ def main():
     for page in (args.storefront_page, args.admin_page):
         if not re.fullmatch(r"/(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_-]*", page):
             parser.error("supply an application page path without query parameters")
-    cfg = config()
+    cfg = config(require_engine=args.targets not in (["formal"], ["status"]))
     with (STATE / "lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        recover_mode()
         journal = STATE / "before-probe"
         if journal.is_symlink():
             os.replace(journal, STATE / "active")
-        recover_style(cfg)
+        if args.targets not in (["formal"], ["status"]):
+            recover_style(cfg)
         active = STATE / "active/state.json"
         state = json.loads(active.read_text()) if active.exists() else {}
         current, previous = state.get("current", {}), state.get("previous", {})
         if args.targets == ["status"]:
-            print(json.dumps(state))
+            print(json.dumps(dict(state, mode=mode())))
             return
+        if args.targets in (["fast"], ["formal"]):
+            with FORMAL_LOCK.open("r") as formal:
+                fcntl.flock(formal, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                select_mode(args.targets[0], current)
+            print(json.dumps({"mode": mode(), "elapsed_seconds": round(time.monotonic() - started, 2)}))
+            return
+        staging = mode() == "formal"
+        if staging and args.targets != ["all"]:
+            raise ValueError("formal mode active; stage all or select fast first")
         collect()
         if args.targets == ["rollback"]:
             if not previous:
@@ -453,11 +527,14 @@ def main():
                 warm = warm_style(cfg, service, args, current, previous) if len(targets) == 1 else None
                 pending[service] = warm or candidate(cfg, service, args, secrets.token_hex(10))
                 pending[service]["preparation_seconds"] = round(time.monotonic() - preparing, 2)
-            verified_switch(pending, current, targets)
+            if staging:
+                publish(pending, current)
+            else:
+                verified_switch(pending, current, targets)
         finally:
             recover_style(cfg)
             collect()
-        receipt = json.dumps({"status": "preview-ready", "components": pending,
+        receipt = json.dumps({"status": "staged" if staging else "preview-ready", "components": pending,
                               "elapsed_seconds": round(time.monotonic() - started, 2),
                               "completed_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
                               "storefront_url": PUBLIC, "admin_url": ADMIN})

@@ -8,24 +8,10 @@ api)
     cmp composer.lock /var/www/backend/composer.lock
     cp -a /var/www/backend/vendor .
     mkdir -p storage/framework/cache/data storage/framework/sessions storage/framework/views storage/logs bootstrap/cache
-    preview_key() { php -r 'echo "base64:",base64_encode(random_bytes(32));'; }
-    : "${APP_KEY:=$(preview_key)}" "${V2_AUDIT_HMAC_KEY:=$(preview_key)}"
-    : "${V2_CONTACT_HMAC_KEY:=$(preview_key)}" "${V2_PII_CORRELATION_KEY:=$(preview_key)}"
-    export APP_KEY V2_AUDIT_HMAC_KEY V2_CONTACT_HMAC_KEY V2_PII_CORRELATION_KEY
+    # The restricted role can only use preview auth and outbox tables.
+    grep -q "'search_path' => 'public'" config/database.php
+    sed -i "s/'search_path' => 'public'/'search_path' => 'oldfast,public'/" config/database.php
     php artisan package:discover
-    php artisan migrate --force --path=database/migrations-v2
-    if [ -f database/seeders/FastPreviewSeeder.php ]; then
-        php artisan db:seed --force --class=FastPreviewSeeder
-    else
-        php <<'PHP'
-<?php
-$db = new PDO('pgsql:host=127.0.0.1;dbname=preview', 'preview');
-$db->exec("INSERT INTO catalog_categories
-    (public_id, code, slug, display_name, created_at, updated_at)
-    VALUES (gen_random_uuid(), 'fast-preview', 'fast-preview', 'Fast Preview', now(), now())
-    ON CONFLICT (code) DO NOTHING");
-PHP
-    fi
     exec php artisan serve --host=127.0.0.1 --port=8000
     ;;
 admin|storefront)
