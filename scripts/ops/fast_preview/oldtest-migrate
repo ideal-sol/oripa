@@ -1,123 +1,192 @@
-#!/usr/bin/python3 -I
-"""Apply explicitly selected additive OLD Test changes from a local commit."""
+#!/opt/oripa-old-test/fast/venv/bin/python3 -I
+"""OLD Test only. Render offline, then apply an operator-reviewed exact plan."""
 import argparse
 import fcntl
+import hashlib
 import json
 import os
 from pathlib import Path
+import pwd
+import resource
 import re
 import stat
 import subprocess
+import sys
+import tempfile
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+
+from migration_plan import SHA, apply, check_review, digest, inventory, require, scope
 
 CONFIG = Path("/etc/oldtest-fast-preview.json")
-DIRECTORY = "apps/api/database/migrations-v2"
-NAME = re.compile(r"\d{4}_\d{2}_\d{2}_(\d{6})_[a-z0-9_]+\.php", re.ASCII)
-TYPES = {"integer": "integer", "bigInteger": "bigint", "text": "text", "boolean": "boolean",
-         "uuid": "uuid", "string": "varchar(255)", "jsonb": "jsonb"}
+PRIVATE = Path("/etc/oldtest-fast-preview")
+DEPLOYMENT = "/run/lock/oripa-v2-preview-deployment.lock"
+ALLOCATION = "/run/lock/oripa-v2-migration-allocation.lock"
+PREVIEW = "/var/lib/oldtest-fast-preview/lock"
 
 
-def additive_sql(source):
-    # Interpret only a literal subset. Never execute branch PHP as the DDL owner.
-    pattern = (
-        r"<\?php\s+use Illuminate\\Database\\Migrations\\Migration;\s+"
-        r"use Illuminate\\Database\\Schema\\Blueprint;\s+use Illuminate\\Support\\Facades\\Schema;\s+"
-        r"return new class extends Migration\s*\{\s*public function up\(\): void\s*\{\s*"
-        r"Schema::(create|table)\('([a-z][a-z0-9_]{0,62})',\s*(?:static )?function\s*\(Blueprint \$table\)"
-        r"(?:: void)?\s*\{([^{}]+)\}\);\s*\}\s*public function down\(\): void\s*\{[^{}]*\}\s*\};\s*"
-    )
-    match = re.fullmatch(pattern, source)
-    if not match:
-        raise ValueError("requires a reviewed formal migration")
-    action, table, body = match.groups()
-    columns = []
-    for line in body.strip().split(";"):
-        if not line.strip():
-            continue
-        if action == "create" and line.strip() == "$table->id()":
-            columns.append("id bigserial primary key")
-            continue
-        field = re.fullmatch(r"\$table->([a-zA-Z]+)\('([a-z][a-z0-9_]{0,62})'\)(->nullable\(\))?", line.strip())
-        if not field or field[1] not in TYPES or (action == "table" and not field[3]):
-            raise ValueError("only new tables and nullable columns are supported")
-        columns.append('"' + field[2] + '" ' + TYPES[field[1]] + ("" if field[3] else " NOT NULL"))
-    if not columns:
-        raise ValueError("empty migration")
-    if action == "create":
-        return f'CREATE TABLE public."{table}" (' + ", ".join(columns) + ");"
-    return f'ALTER TABLE public."{table}" ' + ", ".join("ADD COLUMN " + col for col in columns) + ";"
+def trusted(path):
+    info = path.lstat()
+    require(path.is_absolute() and not info.st_uid and stat.S_ISREG(info.st_mode)
+            and not info.st_mode & 0o022, "unsafe operator file")
+    for parent in path.parents:
+        entry = parent.lstat()
+        require(not entry.st_uid and stat.S_ISDIR(entry.st_mode) and not entry.st_mode & 0o022,
+                "untrusted operator directory")
+    return path.read_bytes()
 
 
-def changes(git, sha, selected, bindings):
-    if not re.fullmatch("[0-9a-f]{40}", sha):
-        raise ValueError("expected exact commit")
-    tree = git("ls-tree", "-r", sha + ":" + DIRECTORY)
-    inventory = {}
-    numbers = set()
-    for line in tree.splitlines():
-        meta, name = line.split("\t")
-        if name == "README.md":
-            continue
-        match = NAME.fullmatch(name)
-        if not match or match[1] in numbers or not re.fullmatch("100644 blob [0-9a-f]{40}", meta):
-            raise ValueError("invalid or conflicting migration allocation")
-        numbers.add(match[1])
-        inventory[name] = meta.split()[-1]
-    if sorted(inventory)[-len(selected):] != selected:
-        raise ValueError("select the exact migration suffix")
-    sql = ["BEGIN;", "SET LOCAL lock_timeout='3s';", "SET LOCAL statement_timeout='30s';",
-           "LOCK TABLE public.migrations IN SHARE ROW EXCLUSIVE MODE;"]
-    prefix = []
-    for name, blob in sorted(inventory.items()):
-        stem = name[:-4]
-        if name in selected:
-            if bindings.get(name) != blob:
-                raise ValueError("match the allocated and reviewed Git blob")
-            ddl = additive_sql(git("cat-file", "blob", blob))
-            expected = "ARRAY[" + ",".join("'" + prior + "'" for prior in prefix) + "]::text[]"
-            sql.append(f"""DO $apply$
-BEGIN
-    IF EXISTS (SELECT FROM public.migrations WHERE migration='{stem}') THEN
-        IF NOT EXISTS (SELECT FROM oldfast.applied WHERE migration='{stem}' AND blob='{blob}') THEN
-            RAISE EXCEPTION 'applied file identity unknown';
-        END IF;
-    ELSE
-        IF ARRAY(SELECT migration::text FROM public.migrations ORDER BY migration COLLATE "C") <> {expected} THEN
-            RAISE EXCEPTION 'unexpected ledger';
-        END IF;
-        {ddl}
-        INSERT INTO public.migrations(migration,batch)
-            SELECT '{stem}',coalesce(max(batch),0)+1 FROM public.migrations;
-        INSERT INTO oldfast.applied(migration,blob) VALUES ('{stem}','{blob}');
-    END IF;
-END
-$apply$;""")
-        prefix += [stem]
-    sql.append("COMMIT;")
-    return "\n".join(sql)
+def render(image, source):
+    # One disposable process for one exact blob. No boot of candidate app/providers.
+    require(re.fullmatch(r"sha256:[0-9a-f]{64}", image), "expected immutable offline runtime")
+    require(len(source) <= 1024 * 1024, "oversized migration")
+    script = trusted(HERE / "render.php").decode().removeprefix("<?php")
+    uid = pwd.getpwnam("oldtest-fast").pw_uid
+    cmd = ["/usr/sbin/runuser", "-u", "oldtest-fast", "--", "/usr/bin/env", "-i",
+           "HOME=/home/oldtest-fast", "PATH=/usr/bin:/bin",
+           f"XDG_RUNTIME_DIR=/run/user/{uid}", f"DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/{uid}/bus",
+           "/usr/bin/podman", "--remote=false", "run", "--rm", "--pull=never", "--network=none",
+           "--read-only", "--tmpfs=/tmp:rw,noexec,nosuid,nodev,size=8m", "--user=1000:1000",
+           "--cap-drop=all", "--security-opt=no-new-privileges", "--no-healthcheck",
+           "--http-proxy=false", "--image-volume=ignore", "--pids-limit=24", "--memory=256m",
+           "--cpus=1", "--timeout=45", "--log-driver=none", "-i", "--entrypoint=php",
+           image, "-r", script]
+    cap = 2 * 1024 * 1024
+    with tempfile.TemporaryFile() as output:
+        subprocess.run(cmd, input=source, check=True, timeout=75, stdout=output, stderr=subprocess.DEVNULL,
+                       preexec_fn=lambda: resource.setrlimit(resource.RLIMIT_FSIZE, (cap, cap)))
+        require(output.tell() < cap, "oversized result")
+        output.seek(0)
+        queries = json.load(output)
+    require(isinstance(queries, list) and queries and all(isinstance(q, str) for q in queries),
+            "expected deterministic SQL")
+    return queries
+
+
+def fixed_inputs(cfg, policy, source, files):
+    registry = json.loads(trusted(Path("/etc/oripa-old-test-simple/bindings.json")))
+    site = registry["site"]
+    require(registry["environment"] == "old-test"
+            and site["machine"] == hashlib.sha256(Path("/etc/machine-id").read_bytes()).hexdigest(),
+            "not the enrolled OLD Test host")
+    database = site["database"]
+
+    def raw(*cmd):
+        return subprocess.check_output(["/usr/bin/git", "--no-replace-objects", "-C",
+                                        database["source_repository"], *cmd])
+
+    def git(*cmd):
+        return raw(*cmd).decode().strip()
+
+    main = git("rev-parse", "refs/remotes/origin/main")
+    formal = policy["formal"]
+    def container(role):
+        name = site["containers"][role]["name"]
+        info, = json.loads(subprocess.check_output(["/usr/bin/docker", "inspect", "--", name]))
+        require(info["State"]["Running"] and info["Name"] == "/" + name, "OLD service unavailable")
+        network = info["NetworkSettings"]["Networks"][database["private_network"]]
+        environment = dict(v.split("=", 1) for v in info["Config"]["Env"] if "=" in v)
+        return info["Image"], network, environment
+
+    image, api_net, api = container("api")
+    _, db_net, db = container("postgres")
+    require(api_net["NetworkID"] == db_net["NetworkID"]
+            and api["DB_DATABASE"] == db["POSTGRES_DB"] == policy["database"]
+            and db_net["IPAddress"] == policy["address"]
+            and api["DB_HOST"] in [db_net["IPAddress"], *(db_net.get("Aliases") or [])],
+            "endpoint differs from Formal")
+    revision = subprocess.check_output(["/usr/bin/docker", "image", "inspect", "-f",
+                                        '{{index .Config.Labels "org.opencontainers.image.revision"}}',
+                                        image], text=True).strip()
+    require(revision == formal, "refresh compatibility evidence for current Formal API")
+    candidate = inventory(git, source)
+    prior = inventory(git, formal)
+    scope(candidate, prior, inventory(git, main), files, cfg["allocated_migrations"])
+    require(SHA.fullmatch(policy["runtime_source"]), "invalid seed")
+    require(git("rev-parse", source + ":apps/api/composer.lock") ==
+            git("rev-parse", policy["runtime_source"] + ":apps/api/composer.lock"),
+            "offline dependencies changed")
+    return raw, candidate, prior, dict(source=source, main=main, formal=formal, image=cfg["php"])
+
+
+def connect(policy):
+    import psycopg2
+    from psycopg2.extensions import parse_dsn
+    import ipaddress
+
+    # The operator binds the OLD endpoint independently of the preview application.
+    dsn = PRIVATE / "ddl.dsn"
+    require(not dsn.lstat().st_mode & 0o077, "private DDL credentials required")
+    args = parse_dsn(trusted(dsn).decode().strip())
+    address = ipaddress.ip_address(policy["address"])
+    require(address.version == 4 and address.is_private and not address.is_link_local
+            and not address.is_loopback and len(args) == 5, "private OLD Test endpoint required")
+    require(set(args) == {"hostaddr", "port", "dbname", "user", "password"}
+            and args["user"] == "oldfast_ddl" and args["dbname"] == policy["database"]
+            and args["hostaddr"] == policy["address"] and args["port"] == "5432"
+            and ipaddress.ip_address(args["hostaddr"]).is_private, "wrong OLD Test endpoint")
+    conn = psycopg2.connect(**args, connect_timeout=4, application_name="oldfast-migration")
+    with conn, conn.cursor() as cur:
+        cur.execute("SELECT current_database(),inet_server_addr()::text,current_user,"
+                    "rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls,"
+                    "(SELECT system_identifier::text FROM pg_control_system()) "
+                    "FROM pg_roles WHERE rolname=current_user")
+        require(cur.fetchone() == (policy["database"], policy["address"], "oldfast_ddl", False,
+                                   policy["cluster"]), "wrong cluster or privileged role")
+    return conn
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--platform", required=True)
+    action = parser.add_mutually_exclusive_group(required=True)
+    action.add_argument("--plan", action="store_true")
+    action.add_argument("--check", type=Path)
+    action.add_argument("--review", type=Path)
     parser.add_argument("files", nargs="+")
     args = parser.parse_args()
-    info = CONFIG.lstat()
-    if os.getuid() or info.st_uid or not stat.S_ISREG(info.st_mode) or info.st_mode & 0o022:
-        raise ValueError("requires root-owned OLD Test configuration")
-    cfg = json.loads(CONFIG.read_text())
-    if cfg["environment"] != "OLD Test Fast Preview" or cfg["machine_id"] != Path("/etc/machine-id").read_text().strip():
-        raise ValueError("wrong host")
-    def git(*command):
-        return subprocess.check_output(["git", "--no-replace-objects", "--git-dir", cfg["platform_git"],
-                                        *command], text=True)
-    with open("/run/lock/oripa-v2-migration-allocation.lock", "a") as allocation, \
-            open("/run/lock/oripa-v2-preview-deployment.lock", "a") as deployment, \
-            open("/var/lib/oldtest-fast-preview/lock", "r") as preview:
+    require(os.getuid() == 0 and SHA.fullmatch(args.platform), "requires operator and exact SHA")
+    os.umask(0o077)
+    cfg = json.loads(trusted(CONFIG))
+    require(cfg["environment"] == "OLD Test Fast Preview"
+            and cfg["machine_id"] == Path("/etc/machine-id").read_text().strip(), "wrong host")
+    policy = json.loads(trusted(PRIVATE / "migration.json"))
+    raw, entries, prior, identity = fixed_inputs(cfg, policy, args.platform, args.files)
+    if args.plan:
+        steps = []
+        for name in args.files:
+            queries = render(cfg["php"], raw("cat-file", "blob", entries[name]))
+            steps.append(dict(file=name, blob=entries[name], queries=queries, sql_sha256=digest(queries)))
+        print(json.dumps(dict(identity, steps=steps), indent=2))
+        return
+    if args.check:
+        draft = json.loads(trusted(args.check))
+        require(identity == {k: draft[k] for k in identity}
+                and [v["file"] for v in draft["steps"]] == args.files, "wrong draft")
+        for step in draft["steps"]:
+            require(entries[step["file"]] == step["blob"], "wrong draft blob")
+            print(json.dumps(dict(file=step["file"], impact=check_review(step),
+                                  registration=digest([identity, step]))))
+        return
+    # Read the sealed plan only. Never rerun PHP after reviewing the emitted SQL.
+    with open(ALLOCATION, "r") as allocation, open(DEPLOYMENT, "r") as deployment, open(PREVIEW, "r") as preview:
         for lock in (allocation, deployment, preview):
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        sql = changes(git, args.platform, args.files, cfg["allocated_migrations"])
-        subprocess.run(["/usr/bin/psql", "-X", "-w", "-v", "ON_ERROR_STOP=1", "service=oldtest_fast_ddl"],
-                       input=sql, text=True, check=True, env={"PGSERVICEFILE": "/etc/oldtest-fast-preview/pg_service.conf"})
+        require(json.loads(trusted(CONFIG)) == cfg and json.loads(trusted(PRIVATE / "migration.json")) == policy,
+                "host registration moved")
+        _, entries, prior, current = fixed_inputs(cfg, policy, args.platform, args.files)
+        plan = json.loads(trusted(args.review))
+        require(identity == current == {k: plan[k] for k in identity}
+                and [v["file"] for v in plan["steps"]] == args.files, "plan no longer current")
+        for v in plan["steps"]:
+            require(policy["reviewed"][v["file"]] == digest([identity, v]), "register reviewed step digest")
+        conn = connect(policy)
+        try:
+            done = apply(conn, plan, entries, prior)
+            print(json.dumps(dict(source=args.platform, applied=done, verified=args.files)))
+        finally:
+            conn.close()
 
 
 if __name__ == "__main__":

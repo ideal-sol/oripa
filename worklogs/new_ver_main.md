@@ -1,3 +1,9 @@
+## OLDFAST-MIG-20261215 — pre-merge OLD Test migrations
+
+Strict Change / R3 / Application Runtime Activation deferred. Base 5ef35e0bd97bd74c587664306cd5981ea89e5d7c. The Human authorized a Draft PR and isolated verification. No business migration created, reserved or applied to the shared database. The extension stays off the host pending separate adoption. The previous controller stays in Formal mode.
+
+Use offline Laravel rendering, reviewed SQL and a bounded transactional OLD Test operator. Preserve allocations across postponement. Reconcile prior Formal files and exact receipts separately from ordinary pending changes. Leave Production policy and application code unchanged. PostgreSQL 17 rehearsal used the actual effect-series migration from reviewed source 3d6371dad02aff4255d005c54279f80fd32efd2a with representative isolated rows. Checked the historical fallback, old publication writes, clear, CHECK failure, idempotent reuse, Schema Builder grants, concurrent exclusion and failure recovery. The PR records final checks and review. Roll back applications independently and repair shared data forward.
+
 ## OLDFAST-20261215 — pre-PR OLD Test browser review
 
 Strict Change / R3 / Application Runtime Activation deferred. The revised Human decision supersedes the disposable candidate database and separate host proposal. Both modes use the existing OLD Test URLs and one test database. Preview sessions and outbox have separate tables. Formal retains provider traffic. The controller selects one browser mode for all three surfaces and restores the prior selection on failure. Deployment and mode selection use distinct recovery journals. Pre-applied additive migration receipts bind Git blobs to the formal ledger. No live switch, database change or host adoption during source review.

@@ -152,7 +152,27 @@ def asset(plan, role, item):
     return item["identity"]
 
 
-def migration_suffix(source_inventory, ledger, approved):
+def migration_suffix(source_inventory, ledger, approved, preview=None):
+    if preview:
+        # OLD Test only. A receipt may bridge a hole in allocation order, never
+        # an unknown formal row. Verify the deployed image's entire baseline.
+        prior = preview["prior"]
+        receipts = preview["verified"]
+        for group in (source_inventory, ledger, approved, prior, receipts):
+            require(isinstance(group, list) and group == sorted(set(group))
+                    and all(MIGRATION.fullmatch(f) and f.endswith(".php") for f in group),
+                    "ledger_unknown")
+        names = set(source_inventory) | set(ledger)
+        require(len({f[11:17] for f in names}) == len(names), "migration_number_collision")
+        require(set(prior) <= set(ledger) and set(receipts) <= set(ledger)
+                and set(prior) | set(approved) == set(source_inventory)
+                and set(ledger) <= (set(source_inventory) | set(receipts)),
+                "ledger_unknown")
+        ordinary = [f for f in approved if f not in receipts and f not in prior]
+        done = [f for f in ordinary if f in ledger]
+        require(done == ordinary[:len(done)], "unexpected_migration")
+        return ordinary[len(done):]
+
     require(isinstance(source_inventory, list) and isinstance(ledger, list)
             and source_inventory == sorted(set(source_inventory))
             and all(MIGRATION.fullmatch(f) and f.endswith(".php") for f in source_inventory)
@@ -1101,7 +1121,8 @@ def deploy(plan, targets, approval, journal, save, site, lock_check, now=time.ti
                 require(reading["destructive"] is False and reading["side_effects_known"] is True
                         and reading["source"] == acquired["api"]["source"],
                         "migration_requires_separate_go")
-                remaining = migration_suffix(reading["inventory"], reading["ledger"], migration["files"])
+                remaining = migration_suffix(reading["inventory"], reading["ledger"], migration["files"],
+                                             reading.get("preview"))
                 for applied in migration["files"]:
                     if applied not in remaining:
                         completed["migrate/" + applied] = "PASS"
