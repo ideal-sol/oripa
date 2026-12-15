@@ -1521,7 +1521,10 @@ final class V2CatalogMasterMutationService
                     $gacha,
                     [
                         ...$this->validateGachaVersion($payload, false),
-                        'effect_series' => $source->effect_series,
+                        'effect_series' => $gacha->gacha_type === 'standard'
+                            && (int) $gacha->published_version_id === (int) $source->id
+                            ? $gacha->current_effect_series
+                            : $source->effect_series,
                         'daily_draw_limit' => (int) ($source->daily_draw_limit ?? 0),
                         'audience_code' => $source->audience_code ?? 'all_users',
                         'member_rank_mode' => $source->member_rank_mode ?? 'none',
@@ -4899,6 +4902,9 @@ final class V2CatalogMasterMutationService
         DB::table('catalog_gachas')->where('id', $gacha->id)->update([
             'category_id' => $category->id,
             'current_title' => $payload['title'],
+            ...(array_key_exists('effect_series', $payload)
+                ? ['current_effect_series' => $payload['effect_series']]
+                : []),
             'current_description' => $payload['description'],
             'current_notices' => $payload['notices'],
             'current_presentation_asset_id' => $asset->id,
@@ -6793,7 +6799,9 @@ final class V2CatalogMasterMutationService
                 : $source->notices,
             'price_points' => (int) $source->price_points,
             'total_count' => (int) $source->total_count,
-            'effect_series' => $source->effect_series,
+            'effect_series' => $useCurrentPresentation && $gacha->gacha_type === 'standard'
+                ? $gacha->current_effect_series
+                : $source->effect_series,
             'daily_draw_limit' => (int) ($source->daily_draw_limit ?? 0),
             'audience_code' => $source->audience_code ?? 'all_users',
             'member_rank_mode' => $source->member_rank_mode ?? 'none',
@@ -9366,7 +9374,9 @@ final class V2CatalogMasterMutationService
             'price_points' => (int) $row->price_points,
             'total_count' => $row->total_count === null ? null : (int) $row->total_count,
             'minimum_exchange_points' => $row->minimum_exchange_points === null ? null : (int) $row->minimum_exchange_points,
-            'effect_series' => $row->effect_series,
+            'effect_series' => $presentation?->gacha_type === 'standard'
+                ? $presentation->current_effect_series
+                : $row->effect_series,
             'daily_draw_limit' => (int) ($row->daily_draw_limit ?? 0),
             'audience_code' => $row->audience_code ?? 'all_users',
             'member_rank_mode' => $row->member_rank_mode ?? 'none',

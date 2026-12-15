@@ -4,6 +4,7 @@ namespace Tests\V2;
 
 use App\Domain\Catalog\Services\V2CatalogFixtureImporter;
 use App\Domain\Catalog\Services\V2CatalogMasterMutationService;
+use App\Domain\Catalog\Services\V2GachaCopyService;
 use App\Domain\Catalog\Services\V2ScheduledGachaPublishWorker;
 use App\Domain\Draw\Exceptions\V2DrawException;
 use App\Domain\Draw\Services\V2DrawService;
@@ -308,18 +309,119 @@ final class GachaLifecyclePresentationTest extends TestCase
         }
     }
 
+    public function test_current_series_migration_backfills_only_published_snapshots_and_tracks_legacy_publishes(): void
+    {
+        // Transaction-local schema models the pre-migration columns without altering live fixtures.
+        DB::unprepared(<<<'SQL'
+            CREATE SCHEMA series_upgrade;
+            SET LOCAL search_path TO series_upgrade;
+            CREATE TABLE catalog_gachas (id int PRIMARY KEY, gacha_type text, published_version_id int,
+                first_published_at timestamptz, revision int DEFAULT 1, updated_at timestamptz);
+            CREATE TABLE catalog_gacha_versions (id int PRIMARY KEY, gacha_id int, status text, version_number int, effect_series text);
+            INSERT INTO catalog_gachas (id, gacha_type, published_version_id, first_published_at) VALUES
+                (1, 'standard', 11, now()), (2, 'standard', 21, now()), (3, 'standard', NULL, now()),
+                (4, 'standard', NULL, NULL), (5, 'login_daily', 51, now());
+            INSERT INTO catalog_gacha_versions VALUES
+                (11, 1, 'published', 1, 'pokezou'), (12, 1, 'draft', 2, 'battle'),
+                (20, 2, 'published', 1, 'battle'), (21, 2, 'published', 2, NULL), (31, 3, 'published', 1, 'iseki'),
+                (32, 3, 'draft', 2, 'battle'), (41, 4, 'draft', 1, 'orika'), (51, 5, 'published', 1, 'battle');
+            SQL);
+        $migration = require database_path('migrations-v2/2026_12_15_000124_add_current_gacha_effect_series.php');
+        $migration->up();
+        self::assertSame(['pokezou', null, 'iseki', null, null], DB::table('catalog_gachas')
+            ->orderBy('id')->pluck('current_effect_series')->all());
+        self::assertSame([2, 1, 2, 1, 1], DB::table('catalog_gachas')->orderBy('id')->pluck('revision')->all());
+        DB::table('catalog_gacha_versions')->where('id', 41)->update(['status' => 'published']);
+        $row = fn () => DB::table('catalog_gachas')->where('id', 4);
+        $row()->update(['published_version_id' => 41, 'first_published_at' => now()]);
+        self::assertSame('orika', $row()->value('current_effect_series'));
+        $row()->update(['current_effect_series' => null]);
+        $row()->update(['published_version_id' => 41]);
+        self::assertNull($row()->value('current_effect_series'));
+        $this->expectException(QueryException::class);
+        $row()->update(['current_effect_series' => 'unknown']);
+    }
+
+    public function test_published_effect_series_edits_are_current_only_and_visible_on_both_detail_routes(): void
+    {
+        $token = $this->createAdminSession();
+        $prepared = $this->prepareGacha($token, 'series-edit', $this->databaseNow()->subMinute());
+        $this->publish($token, $prepared, 'series-initial-publish');
+        $id = $prepared['gacha_id'];
+        $uri = '/admin/api/v2/catalog/gachas/'.$id;
+        $gacha = DB::table('catalog_gachas')->where('public_id', $id)->firstOrFail();
+        $version = DB::table('catalog_gacha_versions')->where('id', $gacha->published_version_id)->firstOrFail();
+        $projection = fn () => app(V2GachaCopyService::class)->projection($id, true);
+        $before = $projection();
+        self::assertNull($before['effect_series']);
+        $inventory = fn () => DB::table('prize_inventories')->where('gacha_draw_state_id', $gacha->active_draw_state_id)
+            ->orderBy('id')->get()->toJson();
+        $initialInventory = $inventory();
+        $stale = [
+            ...$prepared['input'],
+            'expected_revision' => (int) $gacha->revision,
+            'expected_version_revision' => (int) $version->revision,
+            'effect_series' => 'pokezou',
+        ];
+        $this->mutate($this->createAdminSession(V2AdminRole::Operator), 'PUT', $uri, $stale, 'series-denied')
+            ->assertForbidden();
+        $this->mutate($token, 'PUT', $uri, [...$stale, 'effect_series' => 'unknown'], 'series-invalid')
+            ->assertUnprocessable();
+        foreach ([
+            [['effect_series' => 'pokezou'], 'pokezou'],
+            [['effect_series' => 'iseki'], 'iseki'],
+            [[], 'iseki'],
+            [['effect_series' => null], null],
+            [[], null],
+        ] as $index => [$change, $expected]) {
+            $payload = [
+                ...$prepared['input'],
+                'expected_revision' => (int) $gacha->revision + $index,
+                'expected_version_revision' => (int) $version->revision,
+                ...$change,
+            ];
+            $this->mutate($token, 'PUT', $uri, $payload, 'series-edit-'.$index)
+                ->assertOk()->assertJsonPath('data.publication_status', 'published')
+                ->assertJsonPath('data.current_version.effect_series', $expected);
+            $this->getJson($uri)->assertOk()->assertJsonPath('data.current_version.effect_series', $expected);
+            foreach ([$id, 'by-slug/'.$prepared['slug']] as $key) {
+                $this->getJson('/api/v2/gachas/'.$key)->assertOk()
+                    ->assertHeader('Cache-Control', 'max-age=60, no-cache, public')
+                    ->assertJsonPath('data.effect_series', $expected);
+            }
+            self::assertSame([...$before, 'effect_series' => $expected], $projection());
+        }
+        $this->mutate($token, 'PUT', $uri, $payload, 'series-edit-4')->assertOk()->assertJsonPath('idempotent_replay', true);
+        $this->mutate($token, 'PUT', $uri, $stale, 'series-stale')->assertConflict();
+        $after = DB::table('catalog_gachas')->where('id', $gacha->id)->firstOrFail();
+        self::assertSame($gacha->sold_count, $after->sold_count);
+        self::assertSame($gacha->active_draw_state_id, $after->active_draw_state_id);
+        self::assertSame($gacha->published_version_id, $after->published_version_id);
+        self::assertSame($initialInventory, $inventory());
+        self::assertSame(1, DB::table('catalog_gacha_versions')->where('gacha_id', $gacha->id)->count());
+        self::assertEquals($version, DB::table('catalog_gacha_versions')->where('id', $version->id)->firstOrFail());
+        $this->expectException(QueryException::class);
+        DB::table('catalog_gacha_versions')->where('id', $version->id)->update(['effect_series' => 'battle']);
+    }
+
     public function test_published_can_restore_through_draft_without_rewriting_history(): void
     {
         $token = $this->createAdminSession();
         $prepared = $this->prepareGacha(
             $token,
             'lifecycle-published-draft-restore',
-            $this->databaseNow()->subMinute()
+            $this->databaseNow()->subMinute(),
+            'battle'
         );
         $this->publish($token, $prepared, 'lifecycle-restore-publish');
         $this->assertActivationConstraintIsValid();
         $published = DB::table('catalog_gachas')
             ->where('public_id', $prepared['gacha_id'])->firstOrFail();
+        self::assertSame('battle', $published->current_effect_series);
+        $this->updateGacha($token, $prepared['gacha_id'], [...$prepared['input'], 'effect_series' => null],
+            'published', 'series-clear')->assertOk()->assertJsonPath('data.current_version.effect_series', null);
+        unset($prepared['input']['effect_series']);
+        self::assertNull(app(V2GachaCopyService::class)->projection($prepared['gacha_id'], true)['effect_series']);
         $firstPublishedAt = (string) $published->first_published_at;
         $oldVersionId = (int) $published->published_version_id;
         $oldDrawStateId = (int) $published->active_draw_state_id;
@@ -364,6 +466,7 @@ final class GachaLifecyclePresentationTest extends TestCase
         )->assertOk()
             ->assertJsonPath('data.publication_status', 'draft')
             ->json('data');
+        self::assertNull($restored['current_version']['effect_series']);
         self::assertSame(2, $restored['version_count']);
         self::assertNotSame(
             $prepared['version_id'],
@@ -446,6 +549,7 @@ final class GachaLifecyclePresentationTest extends TestCase
 
         $republished = DB::table('catalog_gachas')
             ->where('id', $published->id)->firstOrFail();
+        self::assertNull($republished->current_effect_series);
         self::assertSame($firstPublishedAt, (string) $republished->first_published_at);
         self::assertNotSame($oldVersionId, (int) $republished->published_version_id);
         self::assertNotSame($oldDrawStateId, (int) $republished->active_draw_state_id);
@@ -1153,6 +1257,7 @@ final class GachaLifecyclePresentationTest extends TestCase
             'state' => V2UserState::Active,
         ]);
         app(V2PointService::class)->grantFree($user->id, 100, 'lifecycle-draw-points');
+        $prepared['input']['effect_series'] = 'orika';
         $prepared['input']['publish_start_at'] = $this->databaseNow()->addSeconds(10)->toIso8601String();
         $this->updateGacha(
             $token,
@@ -1194,6 +1299,7 @@ final class GachaLifecyclePresentationTest extends TestCase
             ->assertOk()->assertJsonPath('data.sale_state', 'on_sale');
         $scheduledGacha = DB::table('catalog_gachas')
             ->where('public_id', $prepared['gacha_id'])->firstOrFail();
+        self::assertSame('orika', $scheduledGacha->current_effect_series);
         self::assertSame('published', $scheduledGacha->management_status);
         self::assertNotNull($scheduledGacha->first_published_at);
         self::assertNull($scheduledGacha->scheduled_start_at);
@@ -1392,9 +1498,11 @@ final class GachaLifecyclePresentationTest extends TestCase
     private function prepareGacha(
         string $token,
         string $slug,
-        CarbonImmutable $startsAt
+        CarbonImmutable $startsAt,
+        ?string $series = null
     ): array {
         $input = [
+            ...($series === null ? [] : ['effect_series' => $series]),
             'title' => 'Lifecycle '.$slug,
             'category_id' => self::CATEGORY_ID,
             'tag_ids' => [self::TAG_ID],

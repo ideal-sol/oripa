@@ -405,7 +405,7 @@ final class V2CatalogReadService
             'gv.price_points',
             DB::raw('COALESCE(inventory_totals.total_count, 0) as total_count'),
             DB::raw('COALESCE(inventory_totals.remaining_count, 0) as remaining_count'),
-            'gv.daily_draw_limit', 'gv.effect_series',
+            'gv.daily_draw_limit', 'g.current_effect_series as effect_series',
             'gv.audience_code',
             'gv.member_rank_mode',
             'gv.member_rank_level',

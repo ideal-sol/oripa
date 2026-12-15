@@ -1,3 +1,25 @@
+## EFFECT-SERIES-EDIT-20261215 — Edit the current series of a published standard Gacha
+
+Strict Change / R3 / Application Runtime Activation deferred. Issue none.
+The GitHub transport and CI identifier EDIT-20261215 maps to this task.
+Dedicated branch feat/EFFECT-SERIES-EDIT-20261215 started on protected main
+f9e575ba71054f614437f1d2f305369795f82a6c. Integrated main 5ef35e0bd97bd74c587664306cd5981ea89e5d7c.
+Human approved migration 000124
+under the allocation lock and deferred #780 to 000125. No peer source changes.
+
+Use the existing presentation update and save action. Preserve explicit clears
+and copy the current setting on draft restoration. Both detail URLs require
+revalidation. A forward-only migration seeds the current series from published
+snapshots and tracks publication by either runtime during rollout.
+Verified the protected 123 to 124 upgrade in isolated PostgreSQL, legacy writes,
+Admin form behavior and lifecycle tests. The PR records exact results and CI.
+No contract or dependency changes, shared migration or runtime activation.
+Keep the column on rollback and use a forward correction for presentation data.
+
+The first DB smoke run retained the trigger function across table recreation.
+Use the existing replaceable function convention for repeated clean installs.
+Admin CI passed all 586 tests including the two local timeout cases.
+
 ## OLDFAST-MIG-20261215 — pre-merge OLD Test migrations (Task ID MIG-20261215)
 
 Draft PR #792 initially failed policy validation because the change name was used as the Task ID. Use the migration subtask ID in policy, PR and review. No policy exceptions or workflow changes. Verified rollback when a backfill exceeds the reviewed row budget.
