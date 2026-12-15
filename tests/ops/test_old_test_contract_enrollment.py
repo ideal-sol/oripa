@@ -132,6 +132,30 @@ class DrawCompatibilityTest(unittest.TestCase):
             module.compatible(raw, self.old, module.ROOT, history, draw_consumer=module.PRE_GRADE_STOREFRONT)
 
 
+class DeniedAdd5Test(unittest.TestCase):
+    def test_only_completed_builds_and_matching_failed_image_can_retire(self):
+        plan = dict(environment="old-test", session=module.DENIED_ADD5, targets=["api", "storefront"],
+                    contract="sha256:" + module.BUNDLE_62, sources={
+                        module.simple.PLATFORM: dict(pr=786, sha=module.GRADE_PLATFORM),
+                        module.storefront.SITE: dict(pr=308, sha=module.GRADE_STOREFRONT)})
+        journal = dict(plan=module.simple.digest(plan), sources={}, progress_at=1, holds=1,
+                       completed={"prepare-build/api": "PASS", "prepare-build/storefront": "PASS"},
+                       assets={"api": {}, "storefront": {}}, results={"api": "FAIL"},
+                       error=dict(target="api", step="prepare-evidence", reason="fixable_high_critical_findings"))
+        decision = dict(result="FAIL", exit_status=42, policy=["CRITICAL", "HIGH"],
+                        selection=dict(image="api", source=module.GRADE_PLATFORM))
+        records = {"plan.json": plan, "journal.json": journal, "api-scan-decision.json": decision}
+        with patch.object(module.host, "checked_file", side_effect=lambda p, private: json.dumps(records[p.name]).encode()), patch.object(
+                module.simple, "asset", side_effect=lambda plan, role, item: role):
+            self.assertEqual(module.denied_add5_evidence()["state"], "retired-security-fail")
+            for change in ({"writer_fence": {}}, {"terminal": "PASS"},
+                           {"completed": {**journal["completed"], "migrate/example": "STARTED"}}):
+                with patch.dict(journal, change), self.assertRaisesRegex(ValueError, "retirement_effect_unknown"):
+                    module.denied_add5_evidence()
+            with patch.dict(decision["selection"], image="other"), self.assertRaisesRegex(ValueError, "retirement_scan_changed"):
+                module.denied_add5_evidence()
+
+
 class RetirementEvidenceTest(unittest.TestCase):
     def setUp(self):
         key = module.storefront.SITE

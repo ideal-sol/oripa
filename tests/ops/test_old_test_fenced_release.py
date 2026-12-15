@@ -140,6 +140,23 @@ class FencedReleaseTest(unittest.TestCase):
                 with self.assertRaisesRegex(release.simple.Hold, "shared_writer_compatibility_unknown"):
                     release.writer_blob(name, registration, source)
 
+    def test_glibc_transition_requires_same_enrolled_source_and_reviewed_recipe(self):
+        successor = "b" * 40
+        pins = {release.PREVIOUS_API: release.COMPOSER_TRANSITION[release.PREVIOUS_API],
+                successor: release.COMPOSER_TRANSITION[release.GRADE_API]}
+        site = {"php_gate": {"recipe": {"path": "fixture"}}}
+        for source, recipe, accepted in ((successor, release.GLIBC_RECIPE, True),
+                                         ("c" * 40, release.GLIBC_RECIPE, False),
+                                         (successor, "0" * 64, False)):
+            with self.subTest(source=source, recipe=recipe), patch("old_test_php_authority.checked", return_value={
+                    "source_sha": source, "source_recipe_sha256": recipe}):
+                if accepted:
+                    for revision, oid in pins.items():
+                        self.assertEqual(release.writer_blob("apps/api/composer.lock", pins, revision, site), oid)
+                else:
+                    with self.assertRaisesRegex(release.simple.Hold, "shared_writer_compatibility_unknown"):
+                        release.writer_blob("apps/api/composer.lock", pins, successor, site)
+
     def test_reviewed_online_and_shared_writer_compatibility(self):
         import json
         import old_test_migration_host as migration

@@ -1,3 +1,12 @@
+## OLDGLIBC-20261215 — OLD Test API glibc maintenance
+
+Strict Change / R3 / Application Runtime Activation deferred. Issue none.
+Pin the four affected Bookworm glibc packages in the OLD Test image stage.
+The administrator can retire the rejected integrated plan after confirming
+its failed scan, build-only effects, unchanged serving identities, open
+admission and original ledger. The writer fence binds the replacement source
+to its enrolled PHP recipe and the two reviewed Composer blobs.
+
 ## OLDFENCE-20261214 — Verify shared writer dependencies across the OLD Test API switch
 
 Strict Change / R3 / Application Runtime Activation deferred. Issue none.

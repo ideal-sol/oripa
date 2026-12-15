@@ -165,6 +165,10 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         bash \
         curl \
+        libc-bin=2.36-9+deb12u15 \
+        libc-dev-bin=2.36-9+deb12u15 \
+        libc6=2.36-9+deb12u15 \
+        libc6-dev=2.36-9+deb12u15 \
         linux-libc-dev=6.1.194-1 \
         libzstd1=1.5.4+dfsg2-5+deb12u1 \
         zlib1g=1:1.2.13.dfsg-1+deb12u1 \

@@ -35,6 +35,7 @@ GRADE_STOREFRONT = "62d1ddf93ba8151a015ed8ab0748556164be7444"
 PRE_GRADE_STOREFRONT = "5a3222e7b3ab9d61c6af1e470d1d173934b15ae8"
 FAILED_SF296 = "OLDTEST-SF296-20261211"
 ACCEPTED_SF296 = "OLDTEST-SF296-R2-20261211"
+DENIED_ADD5 = "OLDTEST-ADD5-FULL-20261214"
 
 
 def sha(raw):
@@ -467,6 +468,70 @@ def retire_failed_build():
         return "retired failed build"
 
 
+def denied_add5_evidence():
+    folder = simple.SESSIONS / DENIED_ADD5
+    def read(name):
+        return json.loads(host.checked_file(folder / name, True))
+    plan, journal, decision = (read(n) for n in ("plan.json", "journal.json", "api-scan-decision.json"))
+    require(plan["environment"] == "old-test" and plan["session"] == DENIED_ADD5
+            and plan["targets"] == ["api", "storefront"] and plan["contract"] == "sha256:" + BUNDLE_62
+            and plan["sources"] == {simple.PLATFORM: {"pr": 786, "sha": GRADE_PLATFORM},
+                                    storefront.SITE: {"pr": 308, "sha": GRADE_STOREFRONT}},
+            "retirement_plans_changed")
+    require(set(journal) == {"plan", "sources", "progress_at", "results", "completed", "assets", "holds", "error"}
+            and journal["plan"] == simple.digest(plan) and journal["results"] == {"api": "FAIL"}
+            and journal["completed"] == {"prepare-build/api": "PASS", "prepare-build/storefront": "PASS"}
+            and set(journal["assets"]) == {"api", "storefront"}
+            and journal["error"]["target"] == "api" and journal["error"]["step"] == "prepare-evidence"
+            and journal["error"]["reason"] == "fixable_high_critical_findings", "retirement_effect_unknown")
+    image = simple.asset(plan, "api", journal["assets"]["api"])
+    manifest = simple.asset(plan, "storefront", journal["assets"]["storefront"])
+    require(decision["result"] == "FAIL" and decision["exit_status"] == 42
+            and decision["selection"]["image"] == image and decision["selection"]["source"] == GRADE_PLATFORM
+            and decision["policy"] == ["CRITICAL", "HIGH"], "retirement_scan_changed")
+    return dict(state="retired-security-fail", session=DENIED_ADD5, plan=journal["plan"],
+                journal=simple.digest(journal), decision=simple.digest(decision), image=image, manifest=manifest)
+
+
+def retire_denied_add5():
+    import old_test_bindings as bindings
+    import old_test_image_reports as reports
+    import old_test_migration_host as db
+    folder = simple.SESSIONS / DENIED_ADD5
+    with (simple.runtime_lock(folder, session_directory=True), simple.runtime_lock(simple.SESSIONS, session_directory=True),
+          simple.runtime_lock() as guard):
+        simple.canonical_idle("contract-enrollment")
+        receipt = denied_add5_evidence()
+        marker = folder / "retired-build.json"
+        if os.path.lexists(marker):
+            require(json.loads(host.checked_file(marker, True)) == receipt, "retirement_record_changed")
+            return "already retired"
+        plan = json.loads(host.checked_file(folder / "plan.json", True))
+        settings = host.config(plan)
+        decision = json.loads(host.checked_file(folder / "api-scan-decision.json", True))
+        report = decision["scan"]
+        path = Path(report["path"])
+        require(path.parent.parent == simple.SESSIONS / "security" and path.name == "report.json",
+                "retirement_scan_changed")
+        raw = host.checked_file(path, True)
+        api = json.loads(host.checked_file(folder / "journal.json", True))["assets"]["api"]
+        require(sha(raw) == report["sha256"] and set(reports.valid_scan(json.loads(raw), api))
+                & set(decision["policy"]), "retirement_scan_changed")
+        workers, previous, configuration = bindings.snapshot(plan)
+        inventory = db.files(settings, GRADE_PLATFORM)
+        require(workers == plan["workers"] and previous == plan["previous"] and configuration == plan["configuration"]
+                and list(inventory)[-2:] == plan["migration"]["files"]
+                and db.ledger(plan, settings) == list(inventory)[:-2], "retirement_host_changed")
+        permits = Path(settings["database"]["writer_fence"]["permit_directory"])
+        require(all((permits / name).is_file() for name in ("human-open", "deploy-open"))
+                and not any(permits.glob("held-*")), "retirement_fence_changed")
+        require(storefront.local_asset(plan)["identity"] == receipt["manifest"], "retirement_release_changed")
+        guard()
+        simple.persist(marker, receipt)
+        require(json.loads(host.checked_file(marker, True)) == receipt, "retirement_readback_failed")
+        return "retired security-denied session"
+
+
 def idle(registry_sha):
     simple.canonical_idle("contract-enrollment")  # cannot own an uppercase release session's fence
     require(not simple.BINDINGS.with_name("registry-continuation.json").exists(), "registry_continuation_active")
@@ -487,6 +552,9 @@ def idle(registry_sha):
         journal = json.loads(host.checked_file(journal_path, True)) if journal_path.exists() else {}
         if registry_sha in (plan.get("site_policy"), journal.get("accepted_registry")):
             marker = path.with_name("retired-build.json")
+            if path.parent.name == DENIED_ADD5 and os.path.lexists(marker):
+                require(json.loads(host.checked_file(marker, True)) == denied_add5_evidence(), "retirement_record_changed")
+                continue
             if path.parent.name == FAILED_SF296 and os.path.lexists(marker):
                 require(json.loads(host.checked_file(marker, True)) == retirement_evidence(), "retirement_record_changed")
                 continue
@@ -561,7 +629,7 @@ def main():
     parser.add_argument("--ledger-source", required=True)
     parser.add_argument("--contract", required=True)
     parser.add_argument("--order", choices=("platform-first", "storefront-first"), required=True)
-    retire = sys.argv[1:] == ["--retire-failed-sf296"]
+    retire = sys.argv[1:] in (["--retire-failed-sf296"], ["--retire-denied-add5"])
     args = None if retire else parser.parse_args()
     require(os.geteuid() == 0 and sys.flags.isolated and sys.flags.no_site and sys.flags.dont_write_bytecode
             and ROOT == Path("/usr/local/lib/oripa-old-test-simple")
@@ -571,7 +639,7 @@ def main():
         for parent in (path, *path.parents):
             simple.trusted(parent, directory=True)
     if retire:
-        print(retire_failed_build())
+        print(retire_denied_add5() if sys.argv[1] == "--retire-denied-add5" else retire_failed_build())
         return
     print(enroll((args.platform_source, args.storefront_source, args.ledger_source, args.contract, args.order)))
 
