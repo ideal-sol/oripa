@@ -1,9 +1,9 @@
 {
   "schema_version": "1.0",
   "repository": "ideal-sol/oripa",
-  "source_sha": "e701bd6ac46d213f598672e626dc6c297caea09b",
-  "change_id": "EFFECT-SERIES-EDIT-20261215",
-  "pr_number": 791,
-  "authority": "Human-approved exact Runtime Source: PR #791 for NEWPROD-20261216. Reviewed HEAD 536db46ec1f93a7d76ae53cc268c15da413e0b0a, common tree c78229a9a4fc7a8083f5d72b8d83cc312ed83c84. Required checks 5/5 on 49505539424 and 49509420576. REL-062 artifact 16752385417 from PR #785, ledger #786. Client/Testkit alpha.62, Public alpha.56, Admin alpha.50. Planned ledger 121 -> 122 -> 123 -> 124 with only the three migrations listed in the release worklog. Plan API, Admin and API-dependent workers and timers. Storefront #312 requires its own authority. Package Agency only and keep its deployed runtime. Exclude PR #780 and purchase rights. Human approval covers source selection and authority preparation only. Runtime Activation deferred. No artifact issuance, migration execution, activation or Production GO authorized.",
+  "source_sha": "dea0b3c6ba70f0b2d449f3ab9824aa0c27394fb1",
+  "change_id": "SEC-20261216",
+  "pr_number": 796,
+  "authority": "Human-approved exact Runtime Source: PR #796 for NEWPROD-20261216. Reviewed HEAD 37ff990a9e0d79992ac3868504ad34cef3db4870, common tree 72cafffc852efcc175b7cf9b3a4b7943eb3d1481. PR CI 49557432452 (5/5), protected main CI 49567743094. Preserve #791 application behavior with 13 security package pins in API and bundled Agency. REL-062 artifact 16752385417 from #785, ledger #786. Client/Testkit alpha.62, Public alpha.56, Admin alpha.50. Ledger 121 to 124 only. Plan API, Admin and API-dependent workers and timers. Package Agency only and retain runtime #566. Storefront #312 needs separate authority. Exclude #780, purchase rights, 000125 and alpha.63. Runtime Activation deferred. No artifact issuance, migration execution, activation or Production GO authorized.",
   "activation_authorized": false
 }

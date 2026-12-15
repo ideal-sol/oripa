@@ -19,6 +19,26 @@ Disposable TLS ingress tests cover allowed and denied reads and upgrades.
 The PR records fixed-head checks and review. Verify both browser surfaces
 after adoption and select Formal for recovery. No migration or application edits.
 
+## PRODAUTH-20261216 — Production source authority for #796
+
+R3 / Strict Change / Application Runtime Activation deferred. Issue none.
+Human selected the #796 squash dea0b3c6ba70f0b2d449f3ab9824aa0c27394fb1 for NEWPROD-20261216.
+Use Change ID SEC-20261216 from the reviewed task and PR title.
+Reviewed HEAD 37ff990a9e0d79992ac3868504ad34cef3db4870 and squash share tree
+72cafffc852efcc175b7cf9b3a4b7943eb3d1481. PR checks passed on 49557432452.
+Require main run 49567743094 and the authority PR checks and fresh review
+before the conditionally approved authority merge. The build workflow uses
+protected main as its authority and the #796 squash as its runtime source.
+
+Keep #791 behavior and the 13 production OS package fixes. Preserve REL-062
+from #785 / #786, artifact 16752385417, and the 124 V2 migration files.
+Only 000122 prize display and effects, 000123 grade label and 000124 current
+effect series extend ledger 121. Exclude #780, purchase rights and alpha.63.
+Plan API, Admin and API-dependent workers and timers. Package Agency only.
+Keep Agency #566 and bind Storefront #312 separately. activation_authorized=false.
+No issuance, waiver, migration, runtime change or Production GO. Retain the
+existing deployment and use reviewed metadata changes for any reversal.
+
 ## SEC-20261216 — Production image security maintenance
 
 R3 / Strict Change / Application Runtime Activation deferred. Issue none.
