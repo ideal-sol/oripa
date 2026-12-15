@@ -1,8 +1,11 @@
+from contextlib import closing
+import json
+import os
 import runpy
 import sys
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 OPS = Path(__file__).resolve().parents[2] / "scripts/ops"
 sys.path.insert(0, str(OPS))
@@ -16,6 +19,41 @@ NEXT = "2099_01_01_999998_example.php"
 
 
 class SharedDatabaseTest(unittest.TestCase):
+    def test_ddl_requires_exact_server_identity(self):
+        connect = migrate["connect"]
+        policy = dict(database="oldfast_probe", address="10.0.0.8", cluster="1234")
+        driver = MagicMock()
+        driver.extensions.parse_dsn.return_value = dict(
+            hostaddr=policy["address"], port="5432", dbname=policy["database"],
+            user="oldfast_ddl", password="fixture")
+        conn = driver.connect.return_value
+        cur = conn.cursor.return_value.__enter__.return_value
+        private = MagicMock()
+        (private / "ddl.dsn").lstat.return_value.st_mode = 0o600
+        expected = (policy["database"], policy["address"], "oldfast_ddl", False, policy["cluster"])
+        with patch.dict(sys.modules, {"psycopg2": driver, "psycopg2.extensions": driver.extensions}), \
+                patch.dict(connect.__globals__, PRIVATE=private, trusted=lambda path: b"fixture"):
+            cur.fetchone.return_value = expected
+            self.assertIs(connect(policy), conn)
+            self.assertIn("host(inet_server_addr())", cur.execute.call_args.args[0])
+            for field, wrong in [(0, "other"), (1, "10.0.0.80"), (1, None), (1, "10.0.0.8/32"),
+                                 (2, "other"), (3, True), (4, "1235")]:
+                cur.fetchone.return_value = expected[:field] + (wrong,) + expected[field + 1:]
+                with self.subTest(field=field, wrong=wrong), self.assertRaises(ValueError):
+                    connect(policy)
+
+    @unittest.skipUnless(os.getenv("OLDFAST_TEST_TCP"), "requires isolated oldfast_probe over TCP")
+    def test_ddl_tcp_address_without_netmask(self):
+        # Root-private fixture directory contains fixture.json and the disposable ddl.dsn.
+        directory = Path(os.environ["OLDFAST_TEST_TCP"])
+        policy = json.loads(migrate["trusted"](directory / "fixture.json"))
+        self.assertEqual(policy["database"], "oldfast_probe")
+        connect = migrate["connect"]
+        with patch.dict(connect.__globals__, PRIVATE=directory), closing(connect(policy)) as conn:
+            with conn.cursor() as cur:
+                cur.execute("SELECT inet_server_addr()::text, host(inet_server_addr())")
+                self.assertEqual(cur.fetchone(), (policy["address"] + "/32", policy["address"]))
+
     def test_only_explicit_allocated_files_with_prerequisites(self):
         a, b = "a" * 40, "b" * 40
         base, entries = {FIRST: a}, {FIRST: a, NEXT: b}
