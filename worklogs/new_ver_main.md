@@ -1,4 +1,6 @@
-## OLDFAST-MIG-20261215 — pre-merge OLD Test migrations
+## OLDFAST-MIG-20261215 — pre-merge OLD Test migrations (Task ID MIG-20261215)
+
+Draft PR #792 initially failed policy validation because the change name was used as the Task ID. Use the migration subtask ID in policy, PR and review. No policy exceptions or workflow changes. Verified rollback when a backfill exceeds the reviewed row budget.
 
 Strict Change / R3 / Application Runtime Activation deferred. Base 5ef35e0bd97bd74c587664306cd5981ea89e5d7c. The Human authorized a Draft PR and isolated verification. No business migration created, reserved or applied to the shared database. The extension stays off the host pending separate adoption. The previous controller stays in Formal mode.
 

@@ -121,6 +121,14 @@ class Database(unittest.TestCase):
                 FOR EACH ROW EXECUTE FUNCTION fill_{table}();
         """)
         second["sql_sha256"] = migrations.digest(second["queries"])
+        second["review"]["max_rows"] = 0
+        with self.assertRaisesRegex(ValueError, "row budget exceeded"):
+            migrations.apply(conn, plan, entries, prior)
+        cur.execute("SELECT to_regclass(%s), count(*) FROM oldfast.execution WHERE migration=%s",
+                    (table, name[:-4]))
+        self.assertEqual(cur.fetchone(), (None, 0))
+        conn.commit()
+        second["review"]["max_rows"] = 1
         start = time.monotonic()
         self.assertEqual(migrations.apply(conn, plan, entries, prior), [name, after])
         print("isolated ordered application seconds", round(time.monotonic() - start, 3))
