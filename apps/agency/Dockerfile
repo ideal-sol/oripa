@@ -18,6 +18,13 @@ COPY apps/admin/src/lib/format/jpy.ts apps/admin/src/lib/format/jpy.ts
 RUN pnpm --filter @oripa/agency build
 
 FROM node:22.24.0-alpine3.24@sha256:c61d3350ca158f233d0089b94230c2225bbad04cf25d7c7b9f7dd1a113ff8a75 AS production
+
+RUN apk add --no-cache \
+    busybox=1.37.0-r32 \
+    busybox-binsh=1.37.0-r32 \
+    ssl_client=1.37.0-r32 \
+    libcrypto3=3.5.10-r0 \
+    libssl3=3.5.10-r0
 ARG OCI_VERSION
 ARG OCI_REVISION
 ARG OCI_CREATED
