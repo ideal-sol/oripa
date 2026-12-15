@@ -8,6 +8,8 @@ Unpushed fixture commits rendered their marker in Storefront HTML in 619.7 secon
 
 A local unpublished public operation reached the compiled Site Testkit and the paired Storefront page returned 200. Two subsequent single-file CSS commits on the warm Next.js fixture produced verified stylesheet changes in 27.0 and 21.0 seconds. This exercise used local sockets and non-root application processes. Public DNS, origin adoption, PC/mobile browser checks and the public end-to-end timings await the host phase.
 
+Human accepted the measured cold start. Pre-merge review added a bidirectional public-contract source comparison for independently deployed API and Storefront generations, including rollback. Fifteen focused regressions passed. The ingress runbook now verifies the named TLS vhost and Basic challenge before publishing DNS. Formal squash merge awaits a further Human decision.
+
 ## OLDGLIBC-20261215 — OLD Test API glibc maintenance
 
 Strict Change / R3 / Application Runtime Activation deferred. Issue none.

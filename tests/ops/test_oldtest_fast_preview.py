@@ -111,6 +111,52 @@ class FastPreviewTest(unittest.TestCase):
         self.assertTrue(preview.same_inputs(str(repo / ".git"), published, css, ["contract"]))
         self.assertFalse(preview.same_inputs(str(repo / ".git"), published, unpublished, ["contract"]))
 
+    def test_pair_check_for_both_deploy_directions_and_rollback(self):
+        repo = self.state / "repo"
+        subprocess.run(["git", "init", "--quiet", repo], check=True)
+        git = ["git", "-C", str(repo), "-c", "user.name=Fixture", "-c", "user.email=test@example.invalid",
+               "-c", "commit.gpgsign=false"]
+        def commit(path, content):
+            file = repo / path
+            file.parent.mkdir(exist_ok=True, parents=True)
+            file.write_text(content)
+            subprocess.run([*git, "add", path], check=True)
+            subprocess.run([*git, "commit", "--quiet", "-m", "fixture"], check=True)
+            return preview.output([*git, "rev-parse", "HEAD"])
+        old = commit("openapi/public/openapi.yaml", "first")
+        css = commit("apps/admin/src/style.css", "body {}")
+        changed = commit("openapi/public/openapi.yaml", "second")
+        cfg = {"platform_git": str(repo / ".git")}
+        self.enter_patch(patch.object(preview, "config", return_value=cfg))
+        baseline = {name: {"id": str(i) * 20, "platform": old}
+                    for i, name in enumerate(("api", "storefront"), 1)}
+        for target in ("api", "storefront"):
+            with self.subTest(target=target):
+                preview.publish(baseline, {})
+                with patch.object(preview, "candidate") as build:
+                    with self.assertRaisesRegex(ValueError, "deploy api storefront together"):
+                        self.deploy("admin", target, "--platform", changed)
+                    build.assert_not_called()
+                    self.assertEqual(self.current(), baseline)
+                    build.return_value = {"id": "3" * 20, "platform": css}
+                    self.deploy(target, "--platform", css)
+                    self.assertEqual(self.current()[target]["platform"], css)
+        broken = dict(baseline, api=dict(baseline["api"], platform=changed))
+        preview.publish(baseline, broken)
+        with self.assertRaisesRegex(ValueError, "deploy api storefront together"):
+            self.deploy("rollback")
+        self.assertEqual(self.current(), baseline)
+        with patch.object(preview, "candidate", side_effect=lambda cfg, service, args, ident:
+                          {"id": ident, "platform": args.platform}), patch.object(preview.subprocess, "run") as git_run:
+            self.deploy("api", "storefront", "--platform", changed, "--storefront", css)
+            self.deploy("storefront", "--platform", changed, "--storefront", css)
+            git_run.assert_not_called()
+        self.assertEqual({item["platform"] for item in self.current().values()}, {changed})
+
+    def test_missing_peer_revision_requires_paired_update(self):
+        with self.assertRaisesRegex(ValueError, "deploy api storefront together"):
+            preview.check_contract_pair({}, {"storefront": None, "api": "a" * 40})
+
     def test_hot_css_uses_only_parked_service_and_recovers_interruption(self):
         repo = self.state / "repo"
         subprocess.run(["git", "init", "--quiet", repo], check=True)

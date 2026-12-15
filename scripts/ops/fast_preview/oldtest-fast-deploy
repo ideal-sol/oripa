@@ -25,6 +25,9 @@ SERVICES = ("api", "admin", "storefront")
 DEFAULT_PAGE = {"api": "/api/v2/gachas", "admin": "/login", "storefront": "/"}
 PLATFORM_FILES = ("apps/admin", "packages", "apps/agency/package.json", "openapi",
                   "package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml")
+# Public wire definitions, shared references, bundle configuration and thin client.
+PUBLIC_CONTRACT = ("openapi/public", "openapi/components", "openapi/redocly.yaml",
+                   "packages/storefront-client/src", "packages/storefront-client/package.json")
 PUBLIC = "https://fast-test.luxe-pack.biz"
 ADMIN = "https://fast-admin.luxe-pack.biz"
 
@@ -66,6 +69,21 @@ def config():
         if not re.fullmatch("sha256:[0-9a-f]{64}", cfg[key]):
             raise ValueError("pin a local image ID")
     return cfg
+
+
+def check_contract_pair(cfg, sources):
+    if "api" not in sources or "storefront" not in sources:
+        return
+    api, site = sources["api"], sources["storefront"]
+    if all(isinstance(sha, str) and re.fullmatch("[0-9a-f]{40}", sha) for sha in (api, site)):
+        if api == site:
+            return
+        git = ["git", "--no-replace-objects", "--git-dir", cfg["platform_git"]]
+        if subprocess.run([*git, "diff", "--quiet", "--no-ext-diff", api, site,
+                           "--", *PUBLIC_CONTRACT]).returncode == 0:
+            return
+    raise ValueError("cannot match the running public contract; deploy api storefront together "
+                     "with --platform <platform-sha> --storefront <site-sha>")
 
 
 def snapshot(repo, sha, paths, container, directory):
@@ -418,11 +436,16 @@ def main():
         if args.targets == ["rollback"]:
             if not previous:
                 raise ValueError("no previous preview")
+            check_contract_pair(cfg, {name: item.get("platform") for name, item in previous.items()})
             verified_switch(previous, current, previous)
             return
         targets = SERVICES if args.targets == ["all"] else args.targets
         if len(set(targets)) != len(targets) or not set(targets) <= set(SERVICES):
             raise ValueError("invalid target combination")
+        if {"api", "storefront"}.intersection(targets):
+            sources = {name: item.get("platform") for name, item in current.items()}
+            sources.update(dict.fromkeys(targets, args.platform))
+            check_contract_pair(cfg, sources)
         pending = current.copy()
         try:
             for service in targets:
