@@ -7,6 +7,10 @@ use App\Domain\Catalog\Services\V2CatalogReadService;
 use App\Domain\Catalog\Services\V2GachaCompositionService;
 use App\Domain\Catalog\Services\V2GachaCopyService;
 use App\Domain\Catalog\Services\V2GachaPurchaseCondition;
+use App\Domain\Catalog\Services\V2GachaPurchaseRight;
+use App\Domain\MemberRank\Services\V2MemberRankPaymentOriginPolicy;
+use App\Domain\Reporting\Services\V2GachaPurchaseRightReport;
+use App\Domain\Reporting\Services\V2ReportingService;
 use App\Domain\Draw\Exceptions\V2DrawException;
 use App\Domain\Payment\V2\Services\V2AdminPaymentAdjustmentService;
 use Carbon\Carbon;
@@ -210,8 +214,167 @@ final class GachaPurchaseConditionTest extends TestCase
         }
     }
 
-    public function test_purchase_right_window_counts_actual_payment_and_completed_draws(): void
+    public static function paymentScopes(): array
     {
+        return ['commercial' => [true], 'OLD Test' => [false]];
+    }
+
+    private function oldTestIdentity(): void
+    {
+        config(['app.env' => 'local', 'v2_identity.origins.user' => 'https://test.luxe-pack.biz',
+            'v2_identity.origins.admin' => 'https://admin-test.luxe-pack.biz']);
+    }
+
+    public function test_old_test_rights_use_only_saved_test_payments_and_keep_lifetime_conditions_commercial(): void
+    {
+        $gacha = $this->rankGacha(overrides: ['purchase_right_unit_amount' => 100, 'allowed_draw_counts' => [1, 5]]);
+        $user = $this->fundedRankUser(1);
+        $start = CarbonImmutable::parse($gacha->first_published_at);
+        $this->rankClock($start->addMinute()->toIso8601String());
+        $test = $this->settleRankPayment($user, 500, 250, $start->toIso8601String(), commercial: false);
+        self::assertDatabaseHas('payment_commercial_classifications', ['payment_id' => $test->id,
+            'classification' => 'test', 'reason' => 'provider_test_mode']);
+        $this->rankClock($start->addMinutes(2)->toIso8601String());
+        $right = fn () => app(V2CatalogReadService::class)->presentationState($gacha->public_id, $user)['purchase_right'];
+        $this->oldTestIdentity();
+        self::assertSame('500', $right()['counted_amount']);
+        self::assertSame('5', $right()['remaining_count']);
+        self::assertSame(['purchase_count' => 0, 'purchase_amount' => 0], V2GachaPurchaseCondition::aggregate($user->id));
+        $this->settleRankPayment($user, 200, providerAt: $start->toIso8601String());
+        $this->rankPayment($user, 900, commercial: false); // Not yet confirmed.
+        $this->settleRankPayment($user, 700, providerAt: $start->subSecond()->toIso8601String(), commercial: false);
+        $other = $this->rankUser();
+        $this->settleRankPayment($other, 100, providerAt: $start->toIso8601String());
+        $this->rankClock($start->addMinutes(3)->toIso8601String());
+        $context = $this->rankAdmin();
+        $report = app(V2GachaPurchaseRightReport::class);
+        $rows = fn () => $report->page($context, $gacha->public_id, [])['data'];
+        self::assertSame('500', $right()['counted_amount']);
+        self::assertSame([$user->public_id], array_column($rows(), 'user_id'));
+        self::assertSame('500', $rows()[0]->counted_amount);
+        self::assertSame(['purchase_count' => 1, 'purchase_amount' => 200], V2GachaPurchaseCondition::aggregate($user->id));
+        self::assertFalse(app(V2MemberRankPaymentOriginPolicy::class)->eligible($test->id));
+        $sales = fn () => app(V2ReportingService::class)->monthlySales($context, $start->setTimezone('Asia/Tokyo')->format('Y-m'))['gross_sales'];
+        self::assertSame(['count' => 2, 'amount' => 300], $sales());
+
+        // Even both OLD origins cannot override the production runtime.
+        config(['app.env' => 'production', 'v2_fincode.base_url' => 'https://api.test.fincode.jp']);
+        self::assertSame('200', $right()['counted_amount']);
+        self::assertSame('2', $right()['remaining_count']);
+        self::assertCount(2, $rows());
+        config(['v2_identity.origins.user' => 'https://shop.example.test', 'v2_identity.origins.admin' => 'https://admin.example.test']);
+        self::assertSame('200', $right()['counted_amount']);
+        self::assertSame(['count' => 2, 'amount' => 300], $sales());
+
+        foreach (['app.env' => 'unknown', 'v2_identity.origins.user' => null, 'v2_identity.origins.admin' => 'https://admin.example.test'] as $key => $value) {
+            $this->oldTestIdentity();
+            config([$key => $value]);
+            self::assertNull(V2GachaPurchaseRight::paymentClassification());
+            self::assertSame('0', $right()['counted_amount']);
+            self::assertSame([], $rows());
+        }
+    }
+
+    public function test_old_test_rejects_missing_inconsistent_legacy_and_excluded_classifications(): void
+    {
+        $this->oldTestIdentity();
+        $gacha = $this->rankGacha(overrides: ['purchase_right_unit_amount' => 100]);
+        $start = CarbonImmutable::parse($gacha->first_published_at);
+        $this->rankClock($start->addMinute()->toIso8601String());
+        $payment = $this->settleRankPayment($this->rankUser(), 500, providerAt: $start->toIso8601String(), commercial: false);
+        $rows = app(V2GachaPurchaseRightReport::class)->rows($gacha->public_id, []);
+        self::assertSame('500', $rows->sole()->counted_amount);
+        // Read-only projections exercise legacy states without mutating protected history.
+        foreach ([
+            ['test', 'provider_test_mode', false, false],
+            ['test', 'provider_live_mode', true, false],
+            ['commercial', 'provider_test_mode', true, false],
+            ['test', 'pay1_existing_fincode', true, false],
+            ['test', 'provider_test_mode', true, true],
+        ] as [$classification, $reason, $present, $excluded]) {
+            $sql = 'WITH payment_commercial_classifications AS (
+                SELECT ?::bigint AS payment_id, ?::text AS classification, ?::text AS reason WHERE ?::boolean
+            ), member_rank_prelaunch_excluded_origins AS (SELECT ?::bigint AS payment_id WHERE ?::boolean) ';
+            self::assertSame([], DB::select($sql.$rows->toSql(), [
+                $payment->id, $classification, $reason, $present, $payment->id, $excluded, ...$rows->getBindings(),
+            ]));
+        }
+    }
+
+    public function test_old_test_rights_follow_each_member_and_publication_and_stop_at_the_cap(): void
+    {
+        $this->oldTestIdentity();
+        $gacha = $this->rankGacha(overrides: ['purchase_right_unit_amount' => 100, 'purchase_right_max_count' => 5,
+            'price_points' => 10, 'allowed_draw_counts' => [1, 5]]);
+        $options = app(V2GachaCopyService::class)->projection($gacha->public_id, true);
+        $copy = $this->rankGacha(overrides: [...$options, 'publish_start_at' => '2026-07-01T00:00:00Z']);
+        $user = $this->fundedRankUser(1);
+        $start = CarbonImmutable::parse($copy->first_published_at);
+        $this->rankClock($start->addMinute()->toIso8601String());
+        $state = fn ($item, $member) => app(V2CatalogReadService::class)->presentationState($item->public_id, $member);
+        $this->settleRankPayment($user, 500, providerAt: $start->toIso8601String(), commercial: false);
+        foreach ([$gacha, $copy] as $item) {
+            self::assertSame('500', $state($item, $user)['purchase_right']['counted_amount']);
+            self::assertSame([1, 5], $state($item, $user)['allowed_draw_counts']);
+        }
+        $other = $this->fundedRankUser(1);
+        $this->settleRankPayment($other, 300, providerAt: $start->subSecond()->toIso8601String(), commercial: false);
+        self::assertSame('0', $state($copy, $other)['purchase_right']['counted_amount']);
+        self::assertSame('0', $state($gacha, $other)['purchase_right']['remaining_count']);
+        $this->settleRankPayment($other, 150, providerAt: $start->toIso8601String(), commercial: false);
+        self::assertSame('50', $state($copy, $other)['purchase_right']['amount_to_next']);
+
+        $wallet = fn () => DB::table('wallets')->where('user_id', $user->id)->sole();
+        $before = $wallet();
+        self::assertSame(500, (int) $before->paid_balance);
+        $this->rankDraw($user, $gacha, 'test-right-replay');
+        $this->rankDraw($user, $gacha, 'test-right-replay');
+        self::assertSame('4', $state($gacha, $user)['purchase_right']['remaining_count']);
+        self::assertSame([1], $state($gacha, $user)['allowed_draw_counts']);
+        self::assertSame(10, $before->free_balance - $wallet()->free_balance);
+        $this->rankDraw($user, $gacha);
+        $three = $wallet();
+        try {
+            app(\App\Domain\Draw\Services\V2DrawService::class)->create($user, $gacha->public_id, 5, 'test-five-rejected', (string) Str::uuid7());
+            self::fail('Five draws spent three rights.');
+        } catch (V2DrawException $e) {
+            self::assertSame(409, $e->status);
+            self::assertSame('GACHA_PURCHASE_RIGHT_INSUFFICIENT', $e->errorCode);
+        }
+        self::assertEquals($three, $wallet());
+        self::assertSame('3', $state($gacha, $user)['purchase_right']['remaining_count']);
+        for ($i = 0; $i < 3; $i++) {
+            $this->rankDraw($user, $gacha);
+        }
+        self::assertSame(50, $before->free_balance - $wallet()->free_balance);
+        self::assertSame('5', $state($copy, $user)['purchase_right']['remaining_count']);
+        $context = $this->rankAdmin();
+        $report = app(V2GachaPurchaseRightReport::class);
+        // Project the same five completed draws as QA without editing immutable draw history.
+        $rows = $report->rows($gacha->public_id, [])->where('user_id', $user->id);
+        $qa = DB::selectOne('WITH draw_requests AS (
+            SELECT gacha_draw_state_id, user_id, status, executed_count, true AS is_qa_draw FROM draw_requests
+        ) '.$rows->toSql(), $rows->getBindings());
+        self::assertSame('0', $qa->used_count);
+        self::assertSame('5', $qa->remaining_count);
+        self::assertSame([$other->public_id], array_column($report->page($context, $gacha->public_id, ['remaining_only' => 'true'])['data'], 'user_id'));
+        ob_start();
+        $report->export($context, $gacha->public_id, [])->sendContent();
+        self::assertStringContainsString($user->public_id.',500,5,5,0', ob_get_clean());
+        $this->settleRankPayment($user, 500, providerAt: $start->addSecond()->toIso8601String(), commercial: false);
+        $right = $state($gacha, $user)['purchase_right'];
+        self::assertSame('1000', $right['counted_amount']);
+        self::assertSame('5', $right['earned_count']);
+        self::assertSame('0', $right['remaining_count']);
+        self::assertNull($right['amount_to_next']);
+    }
+
+    #[DataProvider('paymentScopes')]
+    public function test_purchase_right_window_counts_actual_payment_and_completed_draws(bool $commercial): void
+    {
+        if (! $commercial) {
+            $this->oldTestIdentity();
+        }
         $user = $this->fundedRankUser(1);
         $gacha = $this->rankGacha(overrides: ['purchase_right_unit_amount' => 5000, 'allowed_draw_counts' => [1, 5]]);
         $other = $this->rankGacha(overrides: ['purchase_right_unit_amount' => 5000, 'purchase_right_max_count' => 1]);
@@ -219,13 +382,13 @@ final class GachaPurchaseConditionTest extends TestCase
         $this->rankClock($start->addSeconds(30)->toIso8601String());
         $catalog = app(V2CatalogReadService::class);
         $state = fn () => $catalog->presentationState($gacha->public_id, $user);
-        $this->settleRankPayment($user, 5000, providerAt: $start->subSecond()->toIso8601String());
+        $this->settleRankPayment($user, 5000, providerAt: $start->subSecond()->toIso8601String(), commercial: $commercial);
         self::assertSame('purchase_right_insufficient', $state()['ineligible_reason']);
-        $this->settleRankPayment($user, 7000, 5000, $start->addSecond()->toIso8601String());
+        $this->settleRankPayment($user, 7000, 5000, $start->addSecond()->toIso8601String(), commercial: $commercial);
         self::assertSame('7000', $state()['purchase_right']['counted_amount']);
         self::assertSame('3000', $state()['purchase_right']['amount_to_next']);
         self::assertSame([1], $state()['allowed_draw_counts']);
-        $this->settleRankPayment($user, 3000, providerAt: $start->addSeconds(2)->toIso8601String());
+        $this->settleRankPayment($user, 3000, providerAt: $start->addSeconds(2)->toIso8601String(), commercial: $commercial);
         self::assertSame('2', $state()['purchase_right']['earned_count']);
         self::assertNull($catalog->presentationState($other->public_id, $user)['purchase_right']['amount_to_next']);
         $guest = $catalog->getBySlug($gacha->slug)['presentation']['purchase_right'];
@@ -268,8 +431,12 @@ final class GachaPurchaseConditionTest extends TestCase
         }
     }
 
-    public function test_purchase_right_exports_switch_at_10001_rows_and_the_worker_preserves_all_rows(): void
+    #[DataProvider('paymentScopes')]
+    public function test_purchase_right_exports_switch_at_10001_rows_and_the_worker_preserves_all_rows(bool $commercial): void
     {
+        if (! $commercial) {
+            $this->oldTestIdentity();
+        }
         $gacha = $this->rankGacha(overrides: ['purchase_right_unit_amount' => 100]);
         $start = CarbonImmutable::parse($gacha->first_published_at);
         $this->rankClock($start->addMinute()->toIso8601String());
@@ -291,8 +458,9 @@ final class GachaPurchaseConditionTest extends TestCase
                 RETURNING id
             )
             INSERT INTO payment_commercial_classifications(payment_id, classification, reason)
-            SELECT id, 'commercial', 'provider_live_mode' FROM purchases
-            SQL, [$this->rankUser()->password_hash, $start, $start]);
+            SELECT id, ?, ? FROM purchases
+            SQL, [$this->rankUser()->password_hash, $start, $start,
+                $commercial ? 'commercial' : 'test', $commercial ? 'provider_live_mode' : 'provider_test_mode']);
         $report = app(\App\Domain\Reporting\Services\V2GachaPurchaseRightReport::class);
         $started = hrtime(true);
         $first = $report->page($context, $gacha->public_id, []);
@@ -346,8 +514,12 @@ final class GachaPurchaseConditionTest extends TestCase
         fwrite(STDOUT, sprintf("Purchase rights: 10001 buyers, page/stream/async/download %.3fs\n", (hrtime(true) - $started) / 1e9));
     }
 
-    public function test_queued_rights_csv_uses_one_event_cutoff_for_buyers_draws_and_adjustments(): void
+    #[DataProvider('paymentScopes')]
+    public function test_queued_rights_csv_uses_one_event_cutoff_for_buyers_draws_and_adjustments(bool $commercial): void
     {
+        if (! $commercial) {
+            $this->oldTestIdentity();
+        }
         \Illuminate\Support\Facades\Storage::fake('local');
         $end = CarbonImmutable::parse(DB::selectOne('select current_timestamp as at')->at)->addHour()->startOfSecond();
         $cutoff = $end->subMinute();
@@ -356,15 +528,15 @@ final class GachaPurchaseConditionTest extends TestCase
         $buyer = $this->fundedRankUser(1);
         $atCutoff = $this->rankUser();
         $afterCutoff = $this->rankUser();
-        $refundPayment = $this->settleRankPayment($buyer, 300);
-        $chargebackPayment = $this->settleRankPayment($buyer, 400);
+        $refundPayment = $this->settleRankPayment($buyer, 300, commercial: $commercial);
+        $chargebackPayment = $this->settleRankPayment($buyer, 400, commercial: $commercial);
         $context = $this->rankAdmin();
         $adjustments = app(V2AdminPaymentAdjustmentService::class);
         $refund = $adjustments->write($context, $refundPayment->public_id, 'refund', ['reason' => 'Synthetic cutoff refund'], (string) Str::uuid7());
 
         $this->rankClock($cutoff->toIso8601String());
-        $this->settleRankPayment($buyer, 200);
-        $this->settleRankPayment($atCutoff, 100);
+        $this->settleRankPayment($buyer, 200, commercial: $commercial);
+        $this->settleRankPayment($atCutoff, 100, commercial: $commercial);
         $this->rankDraw($buyer, $gacha);
         $filters = ['report_type' => 'gacha_purchase_rights', 'period_type' => 'gacha', 'gacha_id' => $gacha->public_id];
         $exports = app(\App\Domain\Reporting\Services\V2ExportService::class);
@@ -372,13 +544,13 @@ final class GachaPurchaseConditionTest extends TestCase
         self::assertTrue($cutoff->equalTo(CarbonImmutable::parse($first['data_cutoff_at'])));
 
         $this->rankClock($cutoff->addSecond()->toIso8601String());
-        $this->settleRankPayment($buyer, 500);
-        $this->settleRankPayment($afterCutoff, 100);
+        $this->settleRankPayment($buyer, 500, commercial: $commercial);
+        $this->settleRankPayment($afterCutoff, 100, commercial: $commercial);
         $this->rankDraw($buyer, $gacha);
 
         $this->rankClock($end->addSecond()->toIso8601String());
-        $this->settleRankPayment($buyer, 1000, providerAt: $end->subSecond()->toIso8601String());
-        $this->settleRankPayment($buyer, 600, providerAt: $end->toIso8601String());
+        $this->settleRankPayment($buyer, 1000, providerAt: $end->subSecond()->toIso8601String(), commercial: $commercial);
+        $this->settleRankPayment($buyer, 600, providerAt: $end->toIso8601String(), commercial: $commercial);
         $adjustments->write($context, $refundPayment->public_id, 'complete', ['reason' => 'Synthetic cutoff refund',
             'provider_refund_confirmed' => true], (string) Str::uuid7(), $refund['data']['id']);
         $adjustments->write($context, $chargebackPayment->public_id, 'chargeback', ['reason' => 'Synthetic cutoff chargeback'], (string) Str::uuid7());
@@ -403,15 +575,19 @@ final class GachaPurchaseConditionTest extends TestCase
         ], $readCsv($second));
     }
 
-    public function test_draw_request_rejects_five_with_insufficient_rights_or_coins_before_consuming_either(): void
+    #[DataProvider('paymentScopes')]
+    public function test_draw_request_rejects_five_with_insufficient_rights_or_coins_before_consuming_either(bool $commercial): void
     {
+        if (! $commercial) {
+            $this->oldTestIdentity();
+        }
         $user = $this->fundedRankUser(1);
         $gacha = $this->rankGacha(overrides: ['purchase_right_unit_amount' => 100, 'allowed_draw_counts' => [1, 5], 'price_points' => 1500]);
         $start = CarbonImmutable::parse($gacha->first_published_at);
         $this->rankClock($start->addSeconds(30)->toIso8601String());
         foreach (['GACHA_PURCHASE_RIGHT_INSUFFICIENT', 'INSUFFICIENT_POINTS'] as $code) {
             if ($code === 'INSUFFICIENT_POINTS') {
-                $this->settleRankPayment($user, 500, providerAt: $start->addSecond()->toIso8601String());
+                $this->settleRankPayment($user, 500, providerAt: $start->addSecond()->toIso8601String(), commercial: $commercial);
             }
             $before = DB::table('wallets')->where('user_id', $user->id)->sole();
             try {
@@ -526,15 +702,19 @@ final class GachaPurchaseConditionTest extends TestCase
         self::assertSame($ended->current_publish_end_at, DB::table('catalog_gachas')->where('id', $gacha->id)->value('purchase_right_closed_at'));
     }
 
-    public function test_deadline_without_saved_close_accepts_late_in_period_success_and_refund(): void
+    #[DataProvider('paymentScopes')]
+    public function test_deadline_without_saved_close_accepts_late_in_period_success_and_refund(bool $commercial): void
     {
+        if (! $commercial) {
+            $this->oldTestIdentity();
+        }
         $end = CarbonImmutable::parse(DB::selectOne('select current_timestamp as at')->at)->addHour()->startOfSecond();
         $gacha = $this->rankGacha(overrides: ['purchase_right_unit_amount' => 50, 'publish_end_at' => $end->toIso8601String()]);
         $start = CarbonImmutable::parse($gacha->first_published_at);
         $this->rankClock($end->addMinute()->toIso8601String());
         $user = $this->fundedRankUser(1);
-        $payment = $this->settleRankPayment($user, 100, providerAt: $start->toIso8601String());
-        $this->settleRankPayment($user, 150, providerAt: $end->toIso8601String());
+        $payment = $this->settleRankPayment($user, 100, providerAt: $start->toIso8601String(), commercial: $commercial);
+        $this->settleRankPayment($user, 150, providerAt: $end->toIso8601String(), commercial: $commercial);
         self::assertNull($gacha->purchase_right_closed_at);
         $state = app(V2CatalogReadService::class)->presentationState($gacha->public_id, $user);
         self::assertTrue($state['purchase_right']['closed']);
@@ -551,8 +731,12 @@ final class GachaPurchaseConditionTest extends TestCase
         self::assertSame([], $report->page($context, $gacha->public_id, ['remaining_only' => 'true'])['data']);
     }
 
-    public function test_paused_purchases_resume_and_refund_shortfall_is_precise(): void
+    #[DataProvider('paymentScopes')]
+    public function test_paused_purchases_resume_and_refund_shortfall_is_precise(bool $commercial): void
     {
+        if (! $commercial) {
+            $this->oldTestIdentity();
+        }
         $catalog = app(\App\Domain\Catalog\Services\V2CatalogMasterMutationService::class);
         $gacha = $this->rankGacha(overrides: ['purchase_right_unit_amount' => 100]);
         $start = CarbonImmutable::parse($gacha->first_published_at);
@@ -566,8 +750,8 @@ final class GachaPurchaseConditionTest extends TestCase
         ]);
         self::assertSame('sales_paused', $state()['ineligible_reason']);
         self::assertFalse($state()['purchase_right']['closed']);
-        $this->settleRankPayment($user, 100, providerAt: $start->addSecond()->toIso8601String());
-        $refundable = $this->settleRankPayment($user, 100, providerAt: $start->addSeconds(2)->toIso8601String());
+        $this->settleRankPayment($user, 100, providerAt: $start->addSecond()->toIso8601String(), commercial: $commercial);
+        $refundable = $this->settleRankPayment($user, 100, providerAt: $start->addSeconds(2)->toIso8601String(), commercial: $commercial);
         self::assertSame('2', $state()['purchase_right']['remaining_count']);
         $catalog->resumeGachaSales($context, $gacha->public_id, (string) Str::uuid7(), ['expected_gacha_revision' => (int) $master->value('revision')]);
         $this->rankDraw($user, $gacha);
@@ -584,12 +768,16 @@ final class GachaPurchaseConditionTest extends TestCase
         self::assertSame('27021597764222873', $exact->amount_to_next);
         $window->purchase_right_max_count = 2;
         self::assertNull(\App\Domain\Catalog\Services\V2GachaPurchaseRight::balances([$window], CarbonImmutable::now(), $user->id)->sole()->amount_to_next);
-        $this->settleRankPayment($user, 200, providerAt: $start->addSeconds(3)->toIso8601String());
+        $this->settleRankPayment($user, 200, providerAt: $start->addSeconds(3)->toIso8601String(), commercial: $commercial);
         self::assertSame('1', $state()['purchase_right']['remaining_count']);
     }
 
-    public function test_partial_draw_closes_at_sellout_and_refund_does_not_reverse_execution(): void
+    #[DataProvider('paymentScopes')]
+    public function test_partial_draw_closes_at_sellout_and_refund_does_not_reverse_execution(bool $commercial): void
     {
+        if (! $commercial) {
+            $this->oldTestIdentity();
+        }
         $prizes = $this->rankGachaInput()['prizes'];
         foreach ($prizes as &$prize) {
             $prize['initial_inventory'] = 1;
@@ -600,7 +788,7 @@ final class GachaPurchaseConditionTest extends TestCase
         $user = $this->fundedRankUser(1);
         $start = CarbonImmutable::parse($gacha->first_published_at);
         $this->rankClock($start->addMinute()->toIso8601String());
-        $payment = $this->settleRankPayment($user, 500, providerAt: $start->addSecond()->toIso8601String());
+        $payment = $this->settleRankPayment($user, 500, providerAt: $start->addSecond()->toIso8601String(), commercial: $commercial);
         app(\App\Domain\Draw\Services\V2DrawService::class)->create($user, $gacha->public_id, 5, 'rights-partial-request', (string) Str::uuid7());
         $draw = DB::table('draw_requests')->where('user_id', $user->id)->sole();
         self::assertSame(5, (int) $draw->requested_count);

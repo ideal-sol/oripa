@@ -34,11 +34,21 @@ final class ZLoginGachaConcurrencyTest extends TestCase
         self::assertSame(0, DB::table('catalog_gachas')->count());
         $this->configureRankFixture();
         $this->importRankGachas();
+        $this->assertSingleRightRace(true);
+        config(['app.env' => 'local', 'v2_identity.origins.user' => 'https://test.luxe-pack.biz',
+            'v2_identity.origins.admin' => 'https://admin-test.luxe-pack.biz']);
+        $this->assertSingleRightRace(false);
+        \Carbon\Carbon::setTestNow();
+        \Carbon\CarbonImmutable::setTestNow();
+    }
+
+    private function assertSingleRightRace(bool $commercial): void
+    {
         $gacha = $this->rankGacha(overrides: ['purchase_right_unit_amount' => 500]);
         $user = $this->fundedRankUser(1);
         $start = \Carbon\CarbonImmutable::parse($gacha->first_published_at);
         $this->rankClock($start->addMinute()->toIso8601String());
-        $this->settleRankPayment($user, 500, providerAt: $start->toIso8601String());
+        $this->settleRankPayment($user, 500, providerAt: $start->toIso8601String(), commercial: $commercial);
         $workers = [[$user->id, 'right-race-first'], [$user->id, 'right-race-second']];
         $results = array_column($this->race($gacha->public_id, $workers), 'status');
         sort($results);
@@ -46,8 +56,6 @@ final class ZLoginGachaConcurrencyTest extends TestCase
         $draw = DB::table('draw_requests')->where('user_id', $user->id)->sole();
         self::assertSame(1, (int) $draw->executed_count);
         self::assertSame('0', $draw->purchase_right_used_snapshot);
-        \Carbon\Carbon::setTestNow();
-        \Carbon\CarbonImmutable::setTestNow();
     }
 
     public function test_video_update_and_draw_serialize_on_real_connections(): void

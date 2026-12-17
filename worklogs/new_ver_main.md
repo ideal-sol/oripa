@@ -15445,3 +15445,27 @@ to the rejected plan with intact evidence and unchanged serving state.
 The isolated AMD64 candidate had zero fixable HIGH or CRITICAL findings.
 Official images, fresh receipts and the fenced release require post-merge
 verification. No migration, host adoption or runtime activation in this change.
+
+## CHARGE-TEST-20261217 | R3 | Strict Change | Application Runtime Activation: deferred
+
+Task CHARGETEST-20261217, Platform Codex, no Issue, dedicated feat/CHARGETEST-20261217 from
+91e336fba04867280d09675f3323ba489d37c349. Human v2.0 supersedes the
+member, campaign and time restrictions. No Fast Preview per Human decision.
+Stop at Draft PR. Record fixed HEAD, checks and Strict review on the PR.
+
+Reproduced a saved TEST payment of JPY 500 giving zero rights. Both buyer
+discovery and amount aggregation previously required commercial payments.
+Use test/provider_test_mode only with the verified OLD Test server environment
+and both configured origins. Production still uses V2PaymentCommercialQuery
+even with OLD origins. Lifetime conditions, rank, sales, payment classification,
+wallets and draw history retain their existing rules. No schema, dependency,
+contract, UI or provider changes.
+
+Isolated PostgreSQL checks covered JPY 500 vs 200, classification exclusions,
+historical windows, caps, concurrency, cache separation, adjustments, draw
+errors, login and signup, and 10000/10001 CSV rows with a fixed cutoff.
+Separated the pre-publication fixture from the wallet control. Corrected local
+test timezone alignment and public origin, then verified the affected cases.
+No shared changes or browser acceptance. See the [Formal handoff](../docs/operations/deployment/charge-gacha-old-test.md)
+for historical totals, runtime checks, the deferred CSV worker, recovery and
+Human acceptance after separately authorized merge and deployment.
