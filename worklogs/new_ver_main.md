@@ -15419,3 +15419,7 @@ PR #780 records remaining local results, final SHA, checks and Strict review.
 No publication, consumer changes, OLD Test or Production application,
 deployment or activation. Revert source before activation if needed. Use a
 forward correction for any environment that subsequently applies 000125.
+
+## REL-063 — Bundle alpha.63 publication ledger
+
+R3 / Strict Change / Runtime Activation none. Reconciled Artifact 17085837754 against its exact-ID readback, preserving all 42 predecessors and clearing the candidate. The source is PR #780 (ORIPA-20261211). The prior alpha.62 breaking release is unchanged. Verified all five files, the packed Client header, the Testkit dependency and the Site Schema reference. Storefront adoption is a separate change. Artifact Release Lock stays held through ledger merge and closeout. [Release record](../docs/operations/releases/storefront-contract-artifact.md#rel-063-charge-oripa-purchase-rights-contract-alpha63-reconciliation).
