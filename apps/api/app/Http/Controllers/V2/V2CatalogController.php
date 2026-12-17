@@ -121,11 +121,10 @@ final class V2CatalogController
     public function show(Request $request, string $gachaId): JsonResponse
     {
         try {
-            $data = $this->catalog->getByPublicId($gachaId);
             return $this->success(
-                ['data' => $data],
+                ['data' => $this->catalog->getByPublicId($gachaId)],
                 $request,
-                $this->gachaCacheControl([$data])
+                (string) config('v2_catalog.collection_cache_control')
             );
         } catch (V2CatalogException $exception) {
             return $this->problem($request, $exception);
@@ -135,11 +134,10 @@ final class V2CatalogController
     public function showBySlug(Request $request, string $slug): JsonResponse
     {
         try {
-            $data = $this->catalog->getBySlug($slug);
             return $this->success(
-                ['data' => $data],
+                ['data' => $this->catalog->getBySlug($slug)],
                 $request,
-                $this->gachaCacheControl([$data])
+                (string) config('v2_catalog.collection_cache_control')
             );
         } catch (V2CatalogException $exception) {
             return $this->problem($request, $exception);

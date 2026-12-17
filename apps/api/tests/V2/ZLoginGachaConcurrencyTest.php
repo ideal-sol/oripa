@@ -26,7 +26,7 @@ final class ZLoginGachaConcurrencyTest extends TestCase
 
     public function test_two_real_draw_connections_cannot_spend_the_same_purchase_right(): void
     {
-        if (DB::connection()->getDatabaseName() !== 'oripa_v2_mig122_rights') {
+        if (DB::connection()->getDatabaseName() !== 'oripa_v2_mig125_rights') {
             self::markTestSkipped('Requires the isolated purchase rights concurrency database.');
         }
         self::assertTrue(app()->environment('testing'));
