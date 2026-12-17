@@ -1,5 +1,5 @@
 // Generated from openapi/bundled/admin.openapi.json.
-// Contract SHA-256: 7a59af6f62545f80a952517dc393b590a63044d9d780217a98b883740a111f5a
+// Contract SHA-256: 2b2e0f1279fc6076b8d7aacbdf61568e4febdb7794a5f85277318b3f1f34d518
 // Do not edit manually.
 
 export const ADMIN_API_BASE_PATH = "/admin/api/v2" as const;
@@ -1953,6 +1953,8 @@ export interface AdminGachaComposition {
   purchase_count_value?: number | null;
   purchase_amount_mode?: "none" | "eq" | "gte" | "lt";
   purchase_amount_value?: number | null;
+  purchase_right_unit_amount?: number | null;
+  purchase_right_max_count?: number | null;
   first_time_eligible_days: number;
   allowed_draw_counts: AdminGachaAllowedDrawCount[];
   ranks: AdminCompositionRank[];
@@ -1994,6 +1996,8 @@ export interface AdminCatalogGachaCoreVersion {
   purchase_count_value?: number | null;
   purchase_amount_mode?: "none" | "eq" | "gte" | "lt";
   purchase_amount_value?: number | null;
+  purchase_right_unit_amount?: number | null;
+  purchase_right_max_count?: number | null;
   first_time_eligible_days?: number;
   allowed_draw_counts?: AdminGachaAllowedDrawCount[];
   presentation_asset: AdminCatalogAssetReference | null;
@@ -2055,6 +2059,16 @@ export interface AdminGachaUsageHistoryItem {
   executed_count: 1 | 5 | 10 | 100 | 1000;
   status_summary: AdminGachaUsageHistoryStatusCount[];
   used_at: string;
+}
+
+export interface AdminGachaPurchaseRights {
+  data: Array<{ user_id: string; counted_amount: string; earned_count: string; used_count: string; remaining_count: string }>;
+  has_more: boolean;
+}
+
+export interface AdminReportingExportJobStatus {
+  export_job_id: string;
+  status: "queued" | "processing" | "completed" | "failed" | "expired";
 }
 
 export interface AdminGachaUsageHistoryCollection {
@@ -2128,6 +2142,8 @@ export interface AdminCatalogGachaCoreCreate {
   purchase_count_value?: number | null;
   purchase_amount_mode?: "none" | "eq" | "gte" | "lt";
   purchase_amount_value?: number | null;
+  purchase_right_unit_amount?: number | null;
+  purchase_right_max_count?: number | null;
   first_time_eligible_days?: number;
   allowed_draw_counts?: AdminGachaAllowedDrawCount[];
   presentation_asset_id: string;
@@ -2154,6 +2170,8 @@ export interface AdminCatalogGachaUpdate {
   purchase_count_value?: number | null;
   purchase_amount_mode?: "none" | "eq" | "gte" | "lt";
   purchase_amount_value?: number | null;
+  purchase_right_unit_amount?: number | null;
+  purchase_right_max_count?: number | null;
   first_time_eligible_days?: number;
   allowed_draw_counts?: AdminGachaAllowedDrawCount[];
   management_status?: "draft" | "scheduled" | "published" | "sales_paused" | "unpublished";
@@ -2206,6 +2224,8 @@ export interface AdminCatalogGachaVersion {
   purchase_count_value?: number | null;
   purchase_amount_mode?: "none" | "eq" | "gte" | "lt";
   purchase_amount_value?: number | null;
+  purchase_right_unit_amount?: number | null;
+  purchase_right_max_count?: number | null;
   first_time_eligible_days?: number;
   allowed_draw_counts?: AdminGachaAllowedDrawCount[];
   presentation_asset: AdminCatalogAssetReference | null;
@@ -2242,6 +2262,8 @@ export interface AdminCatalogGachaVersionCreate {
   purchase_count_value?: number | null;
   purchase_amount_mode?: "none" | "eq" | "gte" | "lt";
   purchase_amount_value?: number | null;
+  purchase_right_unit_amount?: number | null;
+  purchase_right_max_count?: number | null;
   title: string;
   description: string | null;
   notices: string | null;

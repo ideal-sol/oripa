@@ -472,7 +472,17 @@ final class GachaPurchaseConditionTest extends TestCase
 
     public function test_unpublished_charge_copy_uses_last_published_settings(): void
     {
-        $gacha = $this->rankGacha(overrides: ['purchase_right_unit_amount' => 50, 'purchase_right_max_count' => 4]);
+        $gacha = $this->rankGacha(overrides: [
+            'purchase_right_unit_amount' => 50, 'purchase_right_max_count' => 4, 'effect_series' => 'pokezou',
+        ]);
+        self::assertSame('pokezou', $gacha->current_effect_series);
+        $master = DB::table('catalog_gachas')->where('id', $gacha->id);
+        foreach (['iseki', null] as $series) {
+            $master->update(['current_effect_series' => $series, 'revision' => DB::raw('revision + 1')]);
+            $gacha = (clone $master)->sole();
+            self::assertNull($gacha->purchase_right_closed_at);
+            self::assertSame($series, app(V2GachaCopyService::class)->projection($gacha->public_id, true)['effect_series']);
+        }
         $catalog = app(\App\Domain\Catalog\Services\V2CatalogMasterMutationService::class);
         $catalog->unpublishGacha($this->rankAdmin(), $gacha->public_id, (string) Str::uuid7(), ['expected_gacha_revision' => $gacha->revision]);
         $closed = DB::table('catalog_gachas')->where('id', $gacha->id)->sole();
@@ -480,6 +490,7 @@ final class GachaPurchaseConditionTest extends TestCase
         $source = app(V2GachaCopyService::class)->projection($gacha->public_id, true);
         self::assertSame(50, $source['purchase_right_unit_amount']);
         self::assertSame(4, $source['purchase_right_max_count']);
+        self::assertNull($source['effect_series']);
         self::assertArrayNotHasKey('purchase_right_closed_at', $source);
         $composition = app(V2GachaCompositionService::class);
         $source['publish_start_at'] = CarbonImmutable::parse($gacha->current_publish_start_at)->toIso8601String();
