@@ -106,7 +106,35 @@ class FencedReleaseTest(unittest.TestCase):
     def test_charge_transition_checks_both_revisions_and_requires_fenced_all(self):
         self.check_transition(release.CHARGE_TRANSITION)
 
-    def check_transition(self, transition):
+    def test_charge_successor_requires_registered_squash_and_exact_reviewed_diff(self):
+        source = "d" * 40
+        path = release.CHARGE_DOCKERFILE
+        raw = (Path(__file__).resolve().parents[2] / path).read_bytes()
+        paths = [path, "scripts/ops/old_test_fenced_release.py", "scripts/ops/old_test_contract_enrollment.py",
+                 "tests/ops/test_old_test_fenced_release.py", "tests/ops/test_old_test_contract_enrollment.py",
+                 "worklogs/new_ver_main.md"]
+        responses = [release.CHARGE_BASE.encode(), "\n".join(paths).encode(), b"100644 blob object", raw]
+        recipe = dict(source_sha=source, source_recipe_path=path, source_recipe_sha256=release.CHARGE_RECIPE)
+        site = dict(php_gate={"recipe": {"path": "fixture"}}, database={"source_repository": "fixture"})
+        pins = {release.PRE_CHARGE_API: release.CHARGE_TRANSITION[release.PRE_CHARGE_API],
+                source: release.CHARGE_TRANSITION[release.CHARGE_API]}
+        with patch("old_test_php_authority.checked", return_value=recipe):
+            for revision in pins:
+                with patch.object(release.host, "run", side_effect=responses):
+                    self.assertEqual(release.writer_blob("apps/api/composer.lock", pins, revision, site), pins[revision])
+            for index, replacement in enumerate((b"e" * 40, responses[1] + b"\napps/api/composer.lock",
+                                                 b"120000 blob object", raw + b"\n")):
+                changed = responses.copy()
+                changed[index] = replacement
+                with patch.object(release.host, "run", side_effect=changed), self.assertRaisesRegex(
+                        release.simple.Hold, "charge_security_source_changed"):
+                    release.charge_pins(site, source)
+            with self.assertRaisesRegex(release.simple.Hold, "charge_security_source_changed"):
+                release.charge_pins(site, "a" * 40)
+            with patch.object(release, "charge_pins", return_value=pins):
+                self.check_transition(pins, site["php_gate"])
+
+    def check_transition(self, transition, php_gate=None):
         path = "apps/api/composer.lock"
         old, new = transition
         pins = dict(transition)
@@ -114,6 +142,8 @@ class FencedReleaseTest(unittest.TestCase):
         spec = {"permit_directory": str(self.root), "unfenced_writer_inputs": inputs,
                 "switch_sources": [old, new]}
         site = {"database": {"source_repository": "fixture", "writer_fence": spec}}
+        if php_gate:
+            site["php_gate"] = php_gate
         labels = {}
         plan = dict(self.plan, targets=["api"], migration={"files": []})
         objects = {f"{sha}:{path}": oid for sha, oid in pins.items()}
@@ -130,7 +160,7 @@ class FencedReleaseTest(unittest.TestCase):
             for serving, target in ((old, new), (new, new), (new, old), (old, old)):
                 labels["org.opencontainers.image.revision"] = serving
                 plan["sources"] = {release.simple.PLATFORM: {"sha": target}}
-                if target == release.CHARGE_API:
+                if target == release.CHARGE_API or (php_gate and target == new):
                     with self.assertRaisesRegex(release.simple.Hold, "charge_requires_integrated"):
                         release.select(plan, {}, Mock(), Mock())
                     plan.update(targets=list(release.simple.SERVICES), contract="sha256:" + release.CHARGE_CONTRACT,

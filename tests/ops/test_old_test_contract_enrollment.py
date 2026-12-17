@@ -133,6 +133,33 @@ class DrawCompatibilityTest(unittest.TestCase):
 
 
 class DeniedAdd5Test(unittest.TestCase):
+    def test_charge_denial_is_bound_to_all_three_assets_and_pre_effect_journal(self):
+        plan = dict(environment="old-test", session=module.DENIED_CHARGE,
+                    targets=list(module.simple.SERVICES), recipes={"api": "recipe"},
+                    sources={module.simple.PLATFORM: {"sha": module.fence.CHARGE_API}})
+        api = dict(artifact_id=1, run_id=2, artifact_digest="verified")
+        journal = dict(plan=module.simple.digest(plan), sources={}, progress_at=1, holds=1,
+                       completed={"prepare-build/api+admin": "PASS", "prepare-build/storefront": "PASS"},
+                       assets={"api": api, "admin": api.copy(), "storefront": {}}, results={"api": "FAIL"},
+                       error=dict(target="api", step="prepare-evidence", reason="fixable_high_critical_findings"))
+        decision = dict(result="FAIL", exit_status=42, policy=["CRITICAL", "HIGH"],
+                        selection=dict(image="api", source=module.fence.CHARGE_API, recipe="recipe"))
+        records = {"plan.json": plan, "journal.json": journal, "api-scan-decision.json": decision}
+        with patch.object(module.host, "checked_file", side_effect=lambda p, private: json.dumps(records[p.name]).encode()), patch.object(
+                module.simple, "asset", side_effect=lambda plan, role, item: role), patch.object(
+                module, "DENIED_CHARGE_PLAN", journal["plan"]):
+            receipt = module.denied_evidence(module.DENIED_CHARGE)
+            self.assertEqual(receipt["session"], module.DENIED_CHARGE)
+            self.assertEqual(receipt["state"], "retired-security-fail")
+            for obj, change in ((plan, {"targets": ["api"]}), (journal, {"writer_fence": {}}),
+                                (journal, {"completed": {**journal["completed"], "switch/admin": "STARTED"}}),
+                                (journal["assets"]["admin"], {"run_id": 3}), (decision, {"exit_status": 0}),
+                                (decision["selection"], {"recipe": "different"})):
+                with patch.dict(obj, change), self.assertRaises(module.simple.Hold):
+                    module.denied_evidence(module.DENIED_CHARGE)
+            with self.assertRaises(module.simple.Hold):
+                module.denied_evidence("OTHER")
+
     def test_only_completed_builds_and_matching_failed_image_can_retire(self):
         plan = dict(environment="old-test", session=module.DENIED_ADD5, targets=["api", "storefront"],
                     contract="sha256:" + module.BUNDLE_62, sources={

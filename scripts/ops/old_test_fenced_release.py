@@ -1,4 +1,5 @@
 """OLD Test ingress admission controlled by two root-owned permits on the proxy host."""
+import hashlib
 import json
 import os
 import re
@@ -23,10 +24,36 @@ CHARGE_API = "7102daca526a3f2ce3bf23ccf16b90b0ddde0025"
 CHARGE_SITE = "3a4bf6f057c906a0097ccf2a42c2d21d41f7edfb"
 CHARGE_CONTRACT = "a9741dcd5e5eb0d36a038b0d7311efb6febb6f60f4145763acdf94996bd1cb4f"
 CHARGE_MIGRATION = "2026_12_15_000125_add_gacha_purchase_rights.php"
+CHARGE_BASE = "b6753e679a355bf51edece6e683a1c3be3c22618"
+CHARGE_RECIPE = "cdc8089cb58ee8e7933820468469c46755331ff755ba563866bb5f357ef0fba3"
+CHARGE_DOCKERFILE = "infra/docker/backend/Dockerfile"
 CHARGE_TRANSITION = {
     PRE_CHARGE_API: "e6b1746b8409f18e43a85e542c61c0517c53e528",
     CHARGE_API: "b573128c4244c8a3b5654db37d7064f67f01cdb7",
 }
+
+
+def charge_pins(site, source):
+    """Only the registered, squash-merged security successor can inherit the #780 writer proof."""
+    if source == CHARGE_API:
+        return CHARGE_TRANSITION
+    from old_test_php_authority import checked
+    reason = "charge_security_source_changed"
+    require(simple.SHA.fullmatch(source) and site.get("php_gate", {}).get("recipe"), reason)
+    recipe = checked(site["php_gate"]["recipe"])
+    require(recipe["source_sha"] == source and recipe["source_recipe_path"] == CHARGE_DOCKERFILE
+            and recipe["source_recipe_sha256"] == CHARGE_RECIPE, reason)
+    def git(*args):
+        return host.run(["/usr/bin/git", "--no-replace-objects", "-C",
+                         site["database"]["source_repository"], *args])
+    require(git("show", "-s", "--format=%P", source).decode().strip() == CHARGE_BASE, reason)
+    paths = set(git("diff", "--name-only", "--no-renames", CHARGE_BASE, source).decode().splitlines())
+    require(paths == {CHARGE_DOCKERFILE, "worklogs/new_ver_main.md",
+                      "scripts/ops/old_test_fenced_release.py", "scripts/ops/old_test_contract_enrollment.py",
+                      "tests/ops/test_old_test_fenced_release.py", "tests/ops/test_old_test_contract_enrollment.py"}
+            and git("ls-tree", source, "--", CHARGE_DOCKERFILE).startswith(b"100644 blob ")
+            and hashlib.sha256(git("show", source + ":" + CHARGE_DOCKERFILE)).hexdigest() == CHARGE_RECIPE, reason)
+    return {PRE_CHARGE_API: CHARGE_TRANSITION[PRE_CHARGE_API], source: CHARGE_TRANSITION[CHARGE_API]}
 
 
 def writer_blob(name, registration, revision, site=None):
@@ -37,6 +64,9 @@ def writer_blob(name, registration, revision, site=None):
             require(site and site.get("php_gate", {}).get("recipe"), "shared_writer_compatibility_unknown")
             recipe = checked(site["php_gate"]["recipe"])
             successor = recipe["source_sha"]
+            if recipe["source_recipe_sha256"] == CHARGE_RECIPE:
+                require(registration == charge_pins(site, successor), "shared_writer_compatibility_unknown")
+                return registration[revision]
             require(simple.SHA.fullmatch(successor) and successor not in COMPOSER_TRANSITION
                     and recipe["source_recipe_sha256"] == GLIBC_RECIPE
                     and registration == {PREVIOUS_API: COMPOSER_TRANSITION[PREVIOUS_API],
@@ -163,7 +193,11 @@ def select(plan, journal, save, guard):
     site = host.config(plan)
     spec = site["database"].get("writer_fence")
     source = plan["sources"].get(simple.PLATFORM, {}).get("sha")
-    charge = source == CHARGE_API and "api" in plan["targets"]
+    charge = (source == CHARGE_API and "api" in plan["targets"]) or CHARGE_MIGRATION in plan["migration"]["files"]
+    if source and not charge and site.get("php_gate", {}).get("recipe"):
+        from old_test_php_authority import checked
+        recipe = checked(site["php_gate"]["recipe"])
+        charge = recipe["source_sha"] == source and recipe["source_recipe_sha256"] == CHARGE_RECIPE
     if charge:
         # The old UI cannot label a new purchase-right denial. Keep both
         # public and Admin ingress closed until the new UI passes health.
@@ -171,7 +205,7 @@ def select(plan, journal, save, guard):
                 and plan["sources"].get(simple.SITE, {}).get("sha") == CHARGE_SITE
                 and plan["contract"] == "sha256:" + CHARGE_CONTRACT
                 and plan["migration"]["files"] == [CHARGE_MIGRATION]
-                and spec["unfenced_writer_inputs"].get("apps/api/composer.lock") == CHARGE_TRANSITION,
+                and spec["unfenced_writer_inputs"].get("apps/api/composer.lock") == charge_pins(site, source),
                 "charge_requires_integrated_fence")
     require(spec is not None or not plan["migration"]["files"], "writer_fence_scope_not_enrolled")
     if spec is None:
