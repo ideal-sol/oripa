@@ -120,7 +120,7 @@ final class V2DrawService
                         );
                     }
 
-                    return $response;
+                    return $this->withPrizeDisplay($request, $response);
                 }
                 $gacha = DB::table('catalog_gachas')
                     ->where('public_id', $gachaPublicId)
@@ -452,7 +452,7 @@ final class V2DrawService
                     'draw.completed:'.$drawRequest->public_id
                 );
 
-                return $response;
+                return $this->withPrizeDisplay($drawRequest, $response);
             });
         } catch (Throwable $exception) {
             $mapped = $this->mapException($exception);
@@ -518,9 +518,39 @@ final class V2DrawService
 
         $response = $this->canonicalResponse($request);
 
-        return array_key_exists('presentation', $response)
+        return $this->withPrizeDisplay($request, array_key_exists('presentation', $response)
             ? $response
-            : $this->readPresentation($request, $response);
+            : $this->readPresentation($request, $response));
+    }
+
+    private function withPrizeDisplay(DrawRequest $request, array $response): array
+    {
+        // A request uses one version and one metadata read; each prize has one recorded grade.
+        $wonPrizes = DB::table('draw_results')
+            ->where('draw_request_id', $request->id)
+            ->whereNotNull('gacha_version_prize_id')
+            ->distinct()
+            ->select(['gacha_version_prize_id', 'grade_label']);
+        $display = DB::query()->fromSub($wonPrizes, 'won')
+            ->join('catalog_gacha_version_prizes as relation', 'relation.id', '=', 'won.gacha_version_prize_id')
+            ->join('catalog_prizes as prize', 'prize.id', '=', 'relation.prize_id')
+            ->leftJoin('catalog_gacha_version_prize_display as correction', 'correction.gacha_version_prize_id', '=', 'relation.id')
+            ->get(['prize.public_id as prize_id', 'won.grade_label', 'correction.display_name'])
+            ->keyBy('prize_id');
+        foreach (['results', 'high_rank_results', 'prize_counts'] as $collection) {
+            foreach ($response[$collection] ?? [] as $index => $item) {
+                if (! is_array($item['prize'] ?? null)) {
+                    continue;
+                }
+                $row = $display->get($item['prize']['id']);
+                $response[$collection][$index]['prize']['grade_label'] = $row?->grade_label;
+                if ($row?->display_name !== null) {
+                    $response[$collection][$index]['prize']['name'] = $row->display_name;
+                }
+            }
+        }
+
+        return $response;
     }
 
     private function readPresentation(DrawRequest $request, array $response): array
@@ -910,6 +940,7 @@ final class V2DrawService
             ->first();
         $prizeRows = DB::table('catalog_gacha_version_prizes as relation')
             ->join('catalog_prizes as prize', 'prize.id', '=', 'relation.prize_id')
+            ->leftJoin('catalog_gacha_version_prize_display as correction', 'correction.gacha_version_prize_id', '=', 'relation.id')
             ->join(
                 'catalog_gacha_ranks as gacha_rank',
                 'gacha_rank.id',
@@ -962,6 +993,7 @@ final class V2DrawService
                 'prize.display_name as prize_name',
                 'relation.exchange_points as prize_exchange_points',
                 'relation.shipping_only', 'relation.exchange_only',
+                'correction.grade_label',
                 'rank_revision.id as rank_master_revision_id',
                 'video_revision.id as gacha_rank_video_revision_id',
                 'rank_master.public_id as rank_public_id',
@@ -1008,6 +1040,7 @@ final class V2DrawService
                 'exchange_points' => (int) $row->prize_exchange_points,
                 'shipping_only' => (bool) $row->shipping_only,
                 'exchange_only' => (bool) $row->exchange_only,
+                'grade_label' => $row->exchange_only ? null : $row->grade_label,
                 'rank_master_revision_id' => (int) $row->rank_master_revision_id,
                 'gacha_rank_video_revision_id' =>
                     (int) $row->gacha_rank_video_revision_id,
@@ -1553,6 +1586,7 @@ final class V2DrawService
                 'draw_sequence_number' => $row['draw_sequence_number'],
                 'result_type' => $row['result_type'],
                 'gacha_version_prize_id' => $row['gacha_version_prize_id'],
+                'grade_label' => $row['prize']['grade_label'] ?? null,
                 'rank_id' => $row['rank_id'],
                 'rank_master_revision_id' => $row['rank_master_revision_id'],
                 'gacha_rank_video_revision_id' => $row['gacha_rank_video_revision_id'],

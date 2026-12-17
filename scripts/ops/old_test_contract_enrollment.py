@@ -29,6 +29,13 @@ PUBLIC_53 = "99e9bea0900edd062cea1a1017274002357ca73dfddc104f419585bb49817cc6"
 PUBLIC_54 = "7bbc4a3a04f144bf00959709230151195230379e406e63e7a0c3bb76df7eb5bd"
 BUNDLE_59 = "be9e4becf58e858c3570fe1065d7a3f1cf93fed5e7c453a3d444da1f30fdda85"
 BUNDLE_60 = "3ed4d1a9479176fd326871ad9da14ccbd72d5373e4ff6e32f6c1ec6a993e7dea"
+BUNDLE_62 = "8f77ff7129b2768328ad00974a5445306817a3d0bd3c1e3eb712b978dfd61d5a"
+GRADE_PLATFORM = "9a45b122141d34c70b0347ec81ea639d2e3a0095"
+GRADE_STOREFRONT = "62d1ddf93ba8151a015ed8ab0748556164be7444"
+PRE_GRADE_STOREFRONT = "5a3222e7b3ab9d61c6af1e470d1d173934b15ae8"
+FAILED_SF296 = "OLDTEST-SF296-20261211"
+ACCEPTED_SF296 = "OLDTEST-SF296-R2-20261211"
+DENIED_ADD5 = "OLDTEST-ADD5-FULL-20261214"
 
 
 def sha(raw):
@@ -64,12 +71,17 @@ def publication(document, row, ledger_sha, repo):
     def record(name):
         return json.loads(host.checked_file(directory / name))
 
-    merge = record("merge.json")
+    def merge_receipt(number):
+        # REL-062 retained the publisher's squash receipt under this filename.
+        name = "ledger-merge.json" if number == 62 else "merge.json"
+        return json.loads(host.checked_file(EVIDENCE / f"REL-{number:03d}" / name))
+
+    merge = merge_receipt(sequence)
     merged(repo, merge["merge_sha"])
     require(merge["merged"] is True and merge["method"] == "squash", "unmerged_contract_ledger")
     git(repo, "merge-base", "--is-ancestor", merge["merge_sha"], ledger_sha)
     _, latest_number = artifact.alpha_identity(document["latest_immutable"]["bundle_version"])
-    ledger_receipt = json.loads(host.checked_file(EVIDENCE / f"REL-{latest_number:03d}" / "merge.json"))
+    ledger_receipt = merge if latest_number == sequence else merge_receipt(latest_number)
     require(ledger_receipt["merge_sha"] == ledger_sha and ledger_receipt["merged"] is True
             and ledger_receipt["method"] == "squash", "ledger_commit_not_reconciled")
     original = json.loads(blob(repo, merge["merge_sha"], LEDGER))
@@ -181,7 +193,26 @@ def verify_retry_page(settings, live):
             "retry_guidance_unavailable")
 
 
-def compatible(provider, consumer, repo, history, *, verify_intermediate=None):
+def verify_draw_projection(old, new):
+    # The caller binds both complete published documents. Project only the
+    # fields used by the reviewed release, then compare the entire document.
+    expected = copy.deepcopy(old)
+    expected["info"]["version"] = "2.0.0-alpha.56"
+    expected["x-oripa-draw-prize-display"] = {
+        "change_id": "GRADEATDRAW-20261214", "grade_label": "draw_time", "name": "currently_corrected",
+    }
+    for schema, prop in (("GachaLineupPrize", "grade_label"), ("GachaDetail", "effect_series"),
+                         ("DrawPrizeReference", "grade_label")):
+        properties = expected["components"]["schemas"][schema]["properties"]
+        require(prop not in properties, "grade_property_already_present")
+        properties[prop] = new["components"]["schemas"][schema]["properties"][prop]
+    for schema, prop in (("DrawPrizeReference", "name"), ("DrawResponse", "results")):
+        expected["components"]["schemas"][schema]["properties"][prop]["description"] = (
+            new["components"]["schemas"][schema]["properties"][prop]["description"])
+    require(expected == new, "unreviewed_draw_contract_difference")
+
+
+def compatible(provider, consumer, repo, history, *, verify_intermediate=None, draw_consumer=None):
     provider_sha = sha(provider)
     digest = consumer["public_openapi"]["sha256"]
     if provider_sha == digest:
@@ -192,6 +223,13 @@ def compatible(provider, consumer, repo, history, *, verify_intermediate=None):
     previous = blob(repo, consumer["source_commit"], artifact.PUBLIC_OPENAPI_PATH)
     require(sha(previous) == digest, "consumer_public_proof_missing")
     old, new = json.loads(previous), json.loads(provider)
+    if draw_consumer == PRE_GRADE_STOREFRONT and (digest, provider_sha) == (
+            PUBLIC_54, artifact.DRAW_GRADE_PUBLIC_SHA256):
+        require(consumer == released(history, BUNDLE_60)
+                and released(history, BUNDLE_62)["public_openapi"]["sha256"] == provider_sha,
+                "draw_publication_mismatch")
+        verify_draw_projection(old, new)
+        return
     if verify_intermediate and (digest, provider_sha) == (PUBLIC_53, PUBLIC_54):
         require(consumer == released(history, BUNDLE_59)
                 and released(history, BUNDLE_60)["public_openapi"]["sha256"] == provider_sha,
@@ -259,7 +297,11 @@ def verify_selection(settings, selection, document, row):
         proof = None
         if row["manifest_sha256"] == BUNDLE_60 and site and target_sf == row:
             proof = lambda: verify_retry_page(settings, live)
-        compatible(target_api, active, repo, history, verify_intermediate=proof)
+        draw_consumer = None
+        if (row["manifest_sha256"] == BUNDLE_62 and target_sf == row and
+                platform == ledger_sha == GRADE_PLATFORM and site == GRADE_STOREFRONT):
+            draw_consumer = live["source_sha"]
+        compatible(target_api, active, repo, history, verify_intermediate=proof, draw_consumer=draw_consumer)
     compatible(target_api, target_sf, repo, history)
     return publication(document, row, ledger_sha, repo)
 
@@ -341,6 +383,155 @@ def recover(paths, intent, selection):
     sync_directory(intent.parent)
 
 
+def retirement_evidence():
+    """Reconcile only the failed, build-only predecessor of the accepted PR 296."""
+    first, second = (simple.SESSIONS / name for name in (FAILED_SF296, ACCEPTED_SF296))
+    def read(path):
+        return json.loads(host.checked_file(path, True))
+    plan, successor = (read(folder / "plan.json") for folder in (first, second))
+    failed, passed = (read(folder / "journal.json") for folder in (first, second))
+    progress = read(first / "storefront-build-progress.json")
+    evidence = EVIDENCE / FAILED_SF296
+    status = json.loads(host.checked_file(evidence / "resume-final-status.json"))
+    log = host.checked_file(evidence / "build-unit-result.txt").decode()
+    match = re.search(r"^(run-u[0-9]+\.service): Failed with result 'timeout'\.$", log, re.M)
+    require(match and f"{match[1]}: Service reached runtime time limit. Stopping." in log,
+            "failed_build_unit_unconfirmed")
+    source = {storefront.SITE: {"pr": 296, "sha": PRE_GRADE_STOREFRONT}}
+    original, accepted = simple.digest(plan), simple.digest(successor)
+    require(plan["environment"] == "old-test" and plan["session"] == FAILED_SF296
+            and successor == dict(plan, session=ACCEPTED_SF296) and plan["sources"] == source
+            and plan["targets"] == ["storefront"] and plan["workers"] == {}
+            and plan["migration"] == {"files": [], "writers": [], "backup": False}
+            and plan["contract"] == "sha256:" + BUNDLE_60, "retirement_plans_changed")
+    require(set(failed) == {"plan", "sources", "progress_at", "results", "completed", "assets", "holds", "error"}
+            and failed["plan"] == original and failed["results"] == {"storefront": "FAIL"}
+            and failed["completed"] == {"prepare-build/storefront": "STARTED"} and failed["assets"] == {}
+            and failed["error"]["reason"] == "systemd_run_exit_1" and failed["error"]["step"] == "prepare-build"
+            and failed["error"]["target"] == "storefront"
+            and progress == {"plan": original, "source": PRE_GRADE_STOREFRONT, "dependencies": True, "building": True},
+            "retirement_effect_unknown")
+    require(status["result"] == "HOLD" and status["session"] == FAILED_SF296 and status["original_plan"] == original
+            and status["journal"] == failed and status["progress"] == progress
+            and status["built"] is False and status["release_registered"] is False
+            and status["switches"] == status["runtime_activation"] == 0
+            and plan["previous"]["storefront"] == "sha256:" + status["current"]["manifest"]
+            and status["unit_state"].splitlines() == ["MainPID=0", "ActiveState=inactive", "SubState=dead"],
+            "failed_build_effect_unconfirmed")
+    asset = passed["assets"]["storefront"]
+    health = read(second / "storefront-health.json")
+    require(passed["terminal"] == "Technical PASS" and passed["plan"] == accepted
+            and passed["completed"] == {"prepare-build/storefront": "PASS", "switch/storefront": "PASS"}
+            and passed["results"] == {"storefront": "PASS"} and passed["sources"] == failed["sources"]
+            and passed["sources"][storefront.SITE]["source_sha"] == PRE_GRADE_STOREFRONT
+            and simple.SHA.fullmatch(passed["sources"][storefront.SITE]["source_tree"])
+            and asset["source"] == PRE_GRADE_STOREFRONT and asset["contract"] == plan["contract"]
+            and health["result"] == "PASS" and health["binding"]["plan"] == accepted
+            and health["binding"]["identity"] == asset["identity"], "retirement_successor_unconfirmed")
+    return dict(state="retired-failed-build", session=FAILED_SF296, successor=ACCEPTED_SF296,
+                plan=original, successor_plan=accepted, journal=simple.digest(failed), successor_journal=simple.digest(passed),
+                failure=simple.digest(status), unit_log=sha(log.encode()), unit=match[1], manifest=asset["identity"])
+
+
+def retire_failed_build():
+    first = simple.SESSIONS / FAILED_SF296
+    second = simple.SESSIONS / ACCEPTED_SF296
+    with (simple.runtime_lock(first, session_directory=True), simple.runtime_lock(second, session_directory=True),
+          simple.runtime_lock(simple.SESSIONS, session_directory=True), simple.runtime_lock() as guard):
+        simple.canonical_idle("contract-enrollment")
+        receipt = retirement_evidence()
+        path = first / "retired-build.json"
+        if os.path.lexists(path):
+            require(json.loads(host.checked_file(path, True)) == receipt, "retirement_record_changed")
+            return "already retired"
+        plan = json.loads(host.checked_file(first / "plan.json", True))
+        settings = host.config(plan)
+        _, release, _ = storefront.live(settings["storefront"])
+        raw = host.checked_file(release / "artifact-manifest.json")
+        manifest = json.loads(raw)
+        require("sha256:" + sha(raw) == receipt["manifest"] and manifest["source_sha"] == PRE_GRADE_STOREFRONT
+                and manifest["contract"] == plan["contract"]
+                and manifest["git_tree"] == git(Path(settings["storefront"]["repository"]), "rev-parse",
+                                                PRE_GRADE_STOREFRONT + "^{tree}").decode().strip()
+                == json.loads(host.checked_file(second / "journal.json", True))["sources"][storefront.SITE]["source_tree"],
+                "retirement_successor_not_serving")
+        unit = receipt["unit"]
+        fields = host.run(["/usr/bin/systemctl", "show", unit, "-p", "MainPID", "-p", "ControlGroup",
+                           "-p", "ActiveState", "-p", "SubState", "-p", "KillMode"]).decode().splitlines()
+        require(set(fields) == {"MainPID=0", "ControlGroup=", "ActiveState=inactive", "SubState=dead",
+                                "KillMode=control-group"}
+                and not os.path.lexists(Path("/sys/fs/cgroup/system.slice") / unit),
+                "failed_build_processes_not_drained")
+        guard()
+        simple.persist(path, receipt)
+        require(json.loads(host.checked_file(path, True)) == receipt, "retirement_readback_failed")
+        return "retired failed build"
+
+
+def denied_add5_evidence():
+    folder = simple.SESSIONS / DENIED_ADD5
+    def read(name):
+        return json.loads(host.checked_file(folder / name, True))
+    plan, journal, decision = (read(n) for n in ("plan.json", "journal.json", "api-scan-decision.json"))
+    require(plan["environment"] == "old-test" and plan["session"] == DENIED_ADD5
+            and plan["targets"] == ["api", "storefront"] and plan["contract"] == "sha256:" + BUNDLE_62
+            and plan["sources"] == {simple.PLATFORM: {"pr": 786, "sha": GRADE_PLATFORM},
+                                    storefront.SITE: {"pr": 308, "sha": GRADE_STOREFRONT}},
+            "retirement_plans_changed")
+    require(set(journal) == {"plan", "sources", "progress_at", "results", "completed", "assets", "holds", "error"}
+            and journal["plan"] == simple.digest(plan) and journal["results"] == {"api": "FAIL"}
+            and journal["completed"] == {"prepare-build/api": "PASS", "prepare-build/storefront": "PASS"}
+            and set(journal["assets"]) == {"api", "storefront"}
+            and journal["error"]["target"] == "api" and journal["error"]["step"] == "prepare-evidence"
+            and journal["error"]["reason"] == "fixable_high_critical_findings", "retirement_effect_unknown")
+    image = simple.asset(plan, "api", journal["assets"]["api"])
+    manifest = simple.asset(plan, "storefront", journal["assets"]["storefront"])
+    require(decision["result"] == "FAIL" and decision["exit_status"] == 42
+            and decision["selection"]["image"] == image and decision["selection"]["source"] == GRADE_PLATFORM
+            and decision["policy"] == ["CRITICAL", "HIGH"], "retirement_scan_changed")
+    return dict(state="retired-security-fail", session=DENIED_ADD5, plan=journal["plan"],
+                journal=simple.digest(journal), decision=simple.digest(decision), image=image, manifest=manifest)
+
+
+def retire_denied_add5():
+    import old_test_bindings as bindings
+    import old_test_image_reports as reports
+    import old_test_migration_host as db
+    folder = simple.SESSIONS / DENIED_ADD5
+    with (simple.runtime_lock(folder, session_directory=True), simple.runtime_lock(simple.SESSIONS, session_directory=True),
+          simple.runtime_lock() as guard):
+        simple.canonical_idle("contract-enrollment")
+        receipt = denied_add5_evidence()
+        marker = folder / "retired-build.json"
+        if os.path.lexists(marker):
+            require(json.loads(host.checked_file(marker, True)) == receipt, "retirement_record_changed")
+            return "already retired"
+        plan = json.loads(host.checked_file(folder / "plan.json", True))
+        settings = host.config(plan)
+        decision = json.loads(host.checked_file(folder / "api-scan-decision.json", True))
+        report = decision["scan"]
+        path = Path(report["path"])
+        require(path.parent.parent == simple.SESSIONS / "security" and path.name == "report.json",
+                "retirement_scan_changed")
+        raw = host.checked_file(path, True)
+        api = json.loads(host.checked_file(folder / "journal.json", True))["assets"]["api"]
+        require(sha(raw) == report["sha256"] and set(reports.valid_scan(json.loads(raw), api))
+                & set(decision["policy"]), "retirement_scan_changed")
+        workers, previous, configuration = bindings.snapshot(plan)
+        inventory = db.files(settings, GRADE_PLATFORM)
+        require(workers == plan["workers"] and previous == plan["previous"] and configuration == plan["configuration"]
+                and list(inventory)[-2:] == plan["migration"]["files"]
+                and db.ledger(plan, settings) == list(inventory)[:-2], "retirement_host_changed")
+        permits = Path(settings["database"]["writer_fence"]["permit_directory"])
+        require(all((permits / name).is_file() for name in ("human-open", "deploy-open"))
+                and not any(permits.glob("held-*")), "retirement_fence_changed")
+        require(storefront.local_asset(plan)["identity"] == receipt["manifest"], "retirement_release_changed")
+        guard()
+        simple.persist(marker, receipt)
+        require(json.loads(host.checked_file(marker, True)) == receipt, "retirement_readback_failed")
+        return "retired security-denied session"
+
+
 def idle(registry_sha):
     simple.canonical_idle("contract-enrollment")  # cannot own an uppercase release session's fence
     require(not simple.BINDINGS.with_name("registry-continuation.json").exists(), "registry_continuation_active")
@@ -360,6 +551,13 @@ def idle(registry_sha):
         journal_path = path.with_name("journal.json")
         journal = json.loads(host.checked_file(journal_path, True)) if journal_path.exists() else {}
         if registry_sha in (plan.get("site_policy"), journal.get("accepted_registry")):
+            marker = path.with_name("retired-build.json")
+            if path.parent.name == DENIED_ADD5 and os.path.lexists(marker):
+                require(json.loads(host.checked_file(marker, True)) == denied_add5_evidence(), "retirement_record_changed")
+                continue
+            if path.parent.name == FAILED_SF296 and os.path.lexists(marker):
+                require(json.loads(host.checked_file(marker, True)) == retirement_evidence(), "retirement_record_changed")
+                continue
             require(journal.get("plan") == simple.digest(plan)
                     and journal.get("terminal") in ("PASS", "Technical PASS"), "finish_or_reconcile_existing_plan")
 
@@ -431,7 +629,8 @@ def main():
     parser.add_argument("--ledger-source", required=True)
     parser.add_argument("--contract", required=True)
     parser.add_argument("--order", choices=("platform-first", "storefront-first"), required=True)
-    args = parser.parse_args()
+    retire = sys.argv[1:] in (["--retire-failed-sf296"], ["--retire-denied-add5"])
+    args = None if retire else parser.parse_args()
     require(os.geteuid() == 0 and sys.flags.isolated and sys.flags.no_site and sys.flags.dont_write_bytecode
             and ROOT == Path("/usr/local/lib/oripa-old-test-simple")
             and os.environ.get("DOCKER_HOST") == "unix:///var/run/docker.sock" and not os.environ.get("DOCKER_CONTEXT"),
@@ -439,6 +638,9 @@ def main():
     for path in (ROOT, simple.BINDINGS.parent, simple.SESSIONS):
         for parent in (path, *path.parents):
             simple.trusted(parent, directory=True)
+    if retire:
+        print(retire_denied_add5() if sys.argv[1] == "--retire-denied-add5" else retire_failed_build())
+        return
     print(enroll((args.platform_source, args.storefront_source, args.ledger_source, args.contract, args.order)))
 
 

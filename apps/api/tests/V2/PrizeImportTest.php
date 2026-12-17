@@ -89,6 +89,39 @@ final class PrizeImportTest extends TestCase
         self::assertSame(1, $this->preview($this->input())['summary']['unchanged']);
     }
 
+    public function test_exchange_only_rejects_grades_in_both_csv_formats_and_individual_updates(): void
+    {
+        app(V2ContentContactAdminService::class)->updateManagedBanner($this->context, $this->banner['id'],
+            [...$this->bannerInput, 'exchange_only' => true], (string) Str::uuid7());
+        $this->assertError('CSV_VALIDATION_FAILED', fn () => $this->preview($this->input('CARD-001,CSV賞,2,3,4,PSA10', ',グレード')), 'GRADE_LABEL_INVALID');
+        $this->import();
+        $prize = DB::table('catalog_prizes')->where('external_id', 'CARD-001')->firstOrFail();
+        $ctx = [$this->context, $this->gacha['id'], $this->versionId];
+        $this->assertError('CATALOG_MUTATION_INVALID', fn () => $this->service->updatePrizeDisplay(...[...$ctx, $prize->public_id,
+            (string) Str::uuid7(), ['expected_revision' => 0, 'grade_label' => 'PSA10']]));
+        $csv = ['file_name' => 'display.csv', 'content_base64' => base64_encode("管理ID,グレード\nCARD-001,PSA9")];
+        $this->assertError('CSV_VALIDATION_FAILED', fn () => $this->service->previewPrizeDisplay(...[...$ctx, $csv]));
+        self::assertSame(0, DB::table('catalog_prize_display_history')->count());
+    }
+
+    public function test_initial_import_omitted_grade_preserves_and_empty_cell_clears_only_display(): void
+    {
+        $withGrade = $this->input('CARD-001,CSV賞,2,3,4,PSA10', ',グレード');
+        $this->apply([...$withGrade, 'plan_checksum' => $this->preview($withGrade)['plan_checksum']]);
+        $prize = DB::table('catalog_prizes')->where('external_id', 'CARD-001')->firstOrFail();
+        $relation = DB::table('catalog_gacha_version_prizes')->where('prize_id', $prize->id)->firstOrFail();
+        $grade = fn () => DB::table('catalog_gacha_version_prize_display')->where('gacha_version_prize_id', $relation->id)->value('grade_label');
+        $this->import();
+        self::assertSame('PSA10', $grade());
+        $clear = $this->input('CARD-001,CSV賞,2,3,4,', ',グレード');
+        $plan = $this->preview($clear);
+        self::assertSame(1, $plan['summary']['update']);
+        $this->apply([...$clear, 'plan_checksum' => $plan['plan_checksum']]);
+        self::assertNull($grade());
+        self::assertEquals($relation, DB::table('catalog_gacha_version_prizes')->where('id', $relation->id)->first());
+        self::assertEquals($prize, DB::table('catalog_prizes')->where('id', $prize->id)->first());
+    }
+
     public function test_preview_is_read_only_create_replay_and_history_are_canonical(): void
     {
         $before = $this->snapshot();
@@ -401,6 +434,52 @@ final class PrizeImportTest extends TestCase
         $before = $this->snapshot();
         $this->assertError('CSV_VALIDATION_FAILED', fn () => $this->preview($this->input('CARD-001,CSV賞,0,3,4')), 'VALUE_INVALID');
         self::assertSame($before, $this->snapshot());
+    }
+
+    public function test_display_corrections_compare_revisions_replay_and_keep_complete_history(): void
+    {
+        $input = $this->input('CARD-001,CSV賞,2,3,4, ＰＳＡ１０ ', ',グレード');
+        $this->apply([...$input, 'plan_checksum' => $this->preview($input)['plan_checksum']]);
+        $context = [$this->context, $this->gacha['id'], $this->versionId];
+        $row = \App\Domain\Catalog\Services\V2PrizeDisplay::rows($this->version()->id)->firstOrFail();
+        self::assertSame('PSA10', $row->grade_label);
+        $original = DB::table('catalog_gacha_version_prizes')->where('id', $row->id)->first();
+        $list = app(\App\Domain\Catalog\Services\V2AdminCatalogReadService::class)->gachaVersionPrizes(...$context)['items'][0];
+        self::assertSame($row->registered_name, $list['registered_name']);
+        self::assertSame(1, $list['display_revision']);
+        $write = fn (array $patch): array => $this->service->updatePrizeDisplay(...[...$context, $row->public_id, (string) Str::uuid7(), $patch]);
+        $before = str_repeat('前', 191);
+        $after = str_repeat('後', 191);
+        $write(['expected_revision' => 1, 'display_name' => $before]);
+        $this->assertError('CATALOG_REVISION_CONFLICT', fn () => $write(['expected_revision' => 1, 'display_name' => null]));
+        foreach ([['display_name' => str_repeat('長', 192)], ['grade_label' => str_repeat('鑑', 17)], ['exchange_points' => 1]] as $invalid) {
+            $this->assertError('CATALOG_MUTATION_INVALID', fn () => $write(['expected_revision' => 2, ...$invalid]));
+        }
+        $csv = ['file_name' => 'display.csv', 'content_base64' => base64_encode("管理ID,カード名\nCARD-001,".$after)];
+        $preview = fn (array $file): array => $this->service->previewPrizeDisplay(...[...$context, $file]);
+        $confirm = fn (array $file, string $key): array => $this->service->applyPrizeDisplay(...[...$context, $key, $file]);
+        $plan = $preview($csv);
+        self::assertSame($before, $plan['rows'][0]['before']['display_name']);
+        self::assertSame('PSA10', $plan['rows'][0]['after']['grade_label']);
+        $this->assertError('CATALOG_PRIZE_IMPORT_PLAN_STALE', fn () => $confirm([...$csv, 'plan_checksum' => str_repeat('0', 64)], (string) Str::uuid7()));
+        $apply = [...$csv, 'plan_checksum' => $plan['plan_checksum']];
+        $key = (string) Str::uuid7();
+        self::assertSame(1, $confirm($apply, $key)['data']['changed_count']);
+        self::assertTrue($confirm($apply, $key)['idempotent_replay']);
+        $history = DB::table('catalog_prize_display_history')->where('prize_public_id', $row->public_id)->orderByDesc('id')->firstOrFail();
+        self::assertSame($before, json_decode($history->before_values, true)['display_name']);
+        self::assertSame($after, json_decode($history->after_values, true)['display_name']);
+        self::assertEquals($this->context->adminId, $history->admin_id);
+        $errorCsv = ['file_name' => 'bad.csv', 'content_base64' => base64_encode("管理ID,グレード\nCARD-001,BGS10\n不明,PSA10")];
+        try {
+            $preview($errorCsv);
+            self::fail('Unknown external ID accepted');
+        } catch (V2CatalogException $e) {
+            self::assertSame(422, $e->status);
+            self::assertStringContainsString('この版に管理IDがありません。', base64_decode($e->details['error_csv_base64']));
+        }
+        self::assertNull($write(['expected_revision' => 3, 'display_name' => '　 '])['data']['display_name']);
+        self::assertEquals($original, DB::table('catalog_gacha_version_prizes')->where('id', $row->id)->first());
     }
 
     public function test_http_contract_permission_csrf_and_idempotency_boundaries(): void

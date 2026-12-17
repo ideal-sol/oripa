@@ -80,6 +80,10 @@ jobs:
           import json, os, subprocess, sys
           from pathlib import Path
           change = json.loads((Path(os.environ["RUNNER_TEMP"]) / "canonical-change.json").read_text())
+          if any(path.startswith(("scripts/ops/fast_preview/", "tests/ops/test_oldtest_fast_"))
+                 for path in change["changed_paths"]):
+              subprocess.run([sys.executable, "-m", "unittest", "discover", "-s", "tests/ops",
+                              "-p", "test_oldtest_fast_*.py"], check=True)
           if {"scripts/ops/old_test_deploy.py", "tests/ops/test_old_test_deploy.py"} & set(change["changed_paths"]):
               subprocess.run([sys.executable, "-m", "unittest", "tests.ops.test_old_test_deploy"], check=True)
           simple = {"scripts/ops/oldtest-deploy", "scripts/ops/old_test_simple.py", "scripts/ops/old_test_simple_source.py",

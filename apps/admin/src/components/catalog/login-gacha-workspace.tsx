@@ -1,5 +1,6 @@
 "use client";
 
+import { EffectSeriesField } from "./catalog-gacha-forms";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -301,6 +302,7 @@ export function LoginGachaWorkspace({ type = "login_daily", sourceId, copy = fal
           <label>注意事項<textarea value={draft.notices ?? ""} maxLength={10000} onChange={(event) => setDraft({ ...draft, notices: event.target.value || null })} /></label>
         </fieldset>
         <fieldset disabled={locked || busy}><legend>景品と演出</legend>
+          <EffectSeriesField value={draft.effect_series} onChange={(effect_series) => setDraft({ ...draft, effect_series })} />
           {draft.prizes.map((prize, index) => <section className="catalog-prize-fieldset" key={prizeKeys[index]}>
             <h3>景品 {index + 1}</h3>{prize.exchange_only ? <p>コイン交換限定（発送不可）</p> : null}
             <ExternalIdField value={prize.external_id ?? ""} onChange={(value) => { externalIdTouched.current.add(prizeKeys[index]); updatePrize(index, { external_id: value }); }} />

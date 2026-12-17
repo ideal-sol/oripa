@@ -5,6 +5,7 @@ import io
 import json
 from pathlib import Path
 import shutil
+import subprocess
 import tarfile
 import tempfile
 import unittest
@@ -927,6 +928,54 @@ class StorefrontContractArtifactTest(unittest.TestCase):
         result = artifact.validate_governance(value)
 
         self.assertTrue(result["candidate"]["breaking_change"])
+
+    def test_draw_grade_candidate_requires_exact_alpha_transition(self):
+        ledger = artifact.governance(ROOT)
+        # Once published, replay the pending-candidate gate on its immutable Source.
+        for row in ledger["immutable_history"]:
+            if row["bundle_version"] == artifact.DRAW_GRADE_BUNDLE:
+                ledger = json.loads(artifact.run(
+                    ["git", "show", f'{row["source_commit"]}:{artifact.GOVERNANCE_PATH}'], cwd=ROOT, capture=True))
+                break
+        approved = artifact.validate_governance(ledger)["candidate"]
+        self.assertTrue(approved["breaking_change"])
+        self.assertEqual(approved["release_mode"], "contract-breaking")
+        for field, replacement in [
+            ("source_task_id", "ANOTHER-TASK"), ("predecessor_bundle_version", "2.0.0-alpha.60"),
+            ("bundle_version", "2.0.0-alpha.63"), ("public_openapi_sha256", "0" * 64),
+            ("public_api_operation_count", 102),
+        ]:
+            with self.subTest(field=field), self.assertRaises(artifact.ArtifactError):
+                changed = copy.deepcopy(ledger)
+                changed["candidate"][field] = replacement
+                artifact.validate_governance(changed)
+        for surface, version in [("public", "2.0.0-alpha.57"), ("admin", "2.0.0-alpha.51"),
+                                 ("webhook", "2.0.0-alpha.49")]:
+            with self.subTest(surface=surface), self.assertRaises(artifact.ArtifactError):
+                changed = copy.deepcopy(ledger)
+                changed["candidate"]["contract_versions"][surface] = version
+                artifact.validate_governance(changed)
+        changed = copy.deepcopy(ledger)
+        changed["candidate"].update(release_mode="contract-additive", breaking_change=False)
+        with self.assertRaises(artifact.ArtifactError):
+            artifact.validate_governance(changed)
+
+    def test_draw_grade_preserves_admin_and_webhook_files_byte_for_byte(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            for relative in artifact.DRAW_GRADE_UNCHANGED_CONTRACTS:
+                path = root / relative
+                path.parent.mkdir(parents=True, exist_ok=True)
+                data = subprocess.check_output(["git", "show", f"19e5f282521944cd7d2ca6ad2bc02db4b286b65c:{relative}"], cwd=ROOT)
+                path.write_bytes(data)
+            artifact.validate_draw_grade_unchanged_contracts(root)
+            for relative in artifact.DRAW_GRADE_UNCHANGED_CONTRACTS:
+                path = root / relative
+                content = path.read_bytes()
+                path.write_bytes(content + b" ")
+                with self.subTest(relative=relative), self.assertRaises(artifact.ArtifactError):
+                    artifact.validate_draw_grade_unchanged_contracts(root)
+                path.write_bytes(content)
 
     def test_contract_breaking_candidate_requires_explicit_truthful_marker(self):
         value = self.schema_candidate_governance()

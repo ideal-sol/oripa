@@ -21,6 +21,7 @@ use Illuminate\Support\Str;
 
 final class V2CatalogMasterMutationService
 {
+    use V2PrizeDisplayMutations;
     use V2PrizeImportMutations;
 
     private const CANONICAL_PROBABILITY_STAGE_CODE = '__canonical_inventory_v1';
@@ -667,6 +668,7 @@ final class V2CatalogMasterMutationService
                     'notices' => $payload['notices'],
                     'price_points' => $payload['price_points'],
                     'total_count' => $payload['total_count'],
+                    ...(array_key_exists('effect_series', $payload) ? ['effect_series' => $payload['effect_series']] : []),
                     'daily_draw_limit' => $payload['daily_draw_limit'],
                     'audience_code' => $payload['audience_code'],
                     'member_rank_mode' => $payload['member_rank_mode'] ?? 'none',
@@ -900,6 +902,7 @@ final class V2CatalogMasterMutationService
                     'notices' => $payload['notices'],
                     'price_points' => $payload['price_points'],
                     'total_count' => $payload['total_count'],
+                    ...(array_key_exists('effect_series', $payload) ? ['effect_series' => $payload['effect_series']] : []),
                     'daily_draw_limit' => $payload['daily_draw_limit'],
                     'audience_code' => $payload['audience_code'],
                     'member_rank_mode' => $payload['member_rank_mode'] ?? 'none',
@@ -1518,6 +1521,10 @@ final class V2CatalogMasterMutationService
                     $gacha,
                     [
                         ...$this->validateGachaVersion($payload, false),
+                        'effect_series' => $gacha->gacha_type === 'standard'
+                            && (int) $gacha->published_version_id === (int) $source->id
+                            ? $gacha->current_effect_series
+                            : $source->effect_series,
                         'daily_draw_limit' => (int) ($source->daily_draw_limit ?? 0),
                         'audience_code' => $source->audience_code ?? 'all_users',
                         'member_rank_mode' => $source->member_rank_mode ?? 'none',
@@ -4900,6 +4907,9 @@ final class V2CatalogMasterMutationService
         DB::table('catalog_gachas')->where('id', $gacha->id)->update([
             'category_id' => $category->id,
             'current_title' => $payload['title'],
+            ...(array_key_exists('effect_series', $payload)
+                ? ['current_effect_series' => $payload['effect_series']]
+                : []),
             'current_description' => $payload['description'],
             'current_notices' => $payload['notices'],
             'current_presentation_asset_id' => $asset->id,
@@ -4999,7 +5009,7 @@ final class V2CatalogMasterMutationService
             'tag_ids',
             'price_points',
             'total_count',
-            'daily_draw_limit',
+            'daily_draw_limit', 'effect_series',
             'audience_code', 'member_rank_mode', 'member_rank_level', ...V2GachaPurchaseCondition::FIELDS,
             'first_time_eligible_days',
             'allowed_draw_counts',
@@ -5014,7 +5024,7 @@ final class V2CatalogMasterMutationService
             $fields,
             array_values(array_diff(
                 $fields,
-                ['first_time_eligible_days', 'allowed_draw_counts', 'member_rank_mode', 'member_rank_level', ...V2GachaPurchaseCondition::FIELDS]
+                ['effect_series', 'first_time_eligible_days', 'allowed_draw_counts', 'member_rank_mode', 'member_rank_level', ...V2GachaPurchaseCondition::FIELDS]
             ))
         );
         $startsAt = $this->timestamp($input['publish_start_at']);
@@ -5039,6 +5049,9 @@ final class V2CatalogMasterMutationService
         ) {
             throw $this->validationException();
         }
+        if (isset($input['effect_series']) && ! in_array($input['effect_series'], ['pokezou', 'iseki', 'battle', 'orika'], true)) {
+            throw $this->validationException();
+        }
         $firstTimeEligibleDays = $input['first_time_eligible_days'] ?? 7;
         if (! is_int($firstTimeEligibleDays) || $firstTimeEligibleDays < 1) {
             throw $this->validationException();
@@ -5053,6 +5066,7 @@ final class V2CatalogMasterMutationService
             'tag_ids' => $this->uuidList($input['tag_ids'], true),
             'price_points' => $this->positiveInteger($input['price_points']),
             'total_count' => $this->positiveInteger($input['total_count']),
+            ...(array_key_exists('effect_series', $input) ? ['effect_series' => $input['effect_series']] : []),
             'daily_draw_limit' => $this->nonNegativeInteger(
                 $input['daily_draw_limit']
             ),
@@ -5077,7 +5091,7 @@ final class V2CatalogMasterMutationService
         $baseFields = ['expected_revision', 'category_id', 'tag_ids'];
         $draftFields = [
             'expected_version_revision', 'title', 'price_points', 'total_count',
-            'daily_draw_limit', 'audience_code', 'member_rank_mode', 'member_rank_level', ...V2GachaPurchaseCondition::FIELDS, 'first_time_eligible_days',
+            'effect_series', 'daily_draw_limit', 'audience_code', 'member_rank_mode', 'member_rank_level', ...V2GachaPurchaseCondition::FIELDS, 'first_time_eligible_days',
             'allowed_draw_counts', 'presentation_asset_id',
             'publish_start_at', 'publish_end_at', 'description', 'notices',
         ];
@@ -5100,7 +5114,7 @@ final class V2CatalogMasterMutationService
         }
         foreach (array_diff(
             $draftFields,
-            ['first_time_eligible_days', 'allowed_draw_counts', 'member_rank_mode', 'member_rank_level', ...V2GachaPurchaseCondition::FIELDS]
+            ['effect_series', 'first_time_eligible_days', 'allowed_draw_counts', 'member_rank_mode', 'member_rank_level', ...V2GachaPurchaseCondition::FIELDS]
         ) as $field) {
             if (! array_key_exists($field, $input)) {
                 throw $this->validationException();
@@ -6524,10 +6538,11 @@ final class V2CatalogMasterMutationService
     /**
      * @param list<array<string, int|string|bool|null>> $prizes
      */
-    private function replaceGachaVersionPrizes(int $versionId, array $prizes): void
+    private function replaceGachaVersionPrizes(int $versionId, array $prizes, ?int $sourceVersionId = null): void
     {
         app(V2PrizeExternalIdService::class)->assertDistinct(DB::table('catalog_prizes')
             ->whereIn('id', array_column($prizes, 'prize_id'))->pluck('external_id')->all());
+        $display = V2PrizeDisplay::rows($sourceVersionId ?? $versionId)->whereNotNull('d.revision')->get()->keyBy('public_id');
         DB::table('catalog_gacha_version_prizes')
             ->where('gacha_version_id', $versionId)
             ->delete();
@@ -6541,6 +6556,13 @@ final class V2CatalogMasterMutationService
             ],
             $prizes
         ));
+        if ($display->isNotEmpty()) {
+            foreach (V2PrizeDisplay::rows($versionId)->get() as $row) {
+                if ($source = $display->get($row->public_id)) {
+                    V2PrizeDisplay::inherit($source, $row->id, (bool) $row->exchange_only, $sourceVersionId === null);
+                }
+            }
+        }
     }
 
     /** @return array{0: object, 1: object} */
@@ -6716,6 +6738,7 @@ final class V2CatalogMasterMutationService
             'notices' => $payload['notices'],
             'price_points' => $payload['price_points'],
             'total_count' => $payload['total_count'],
+            'effect_series' => $payload['effect_series'] ?? null,
             'daily_draw_limit' => $payload['daily_draw_limit'] ?? 0,
             'audience_code' => $payload['audience_code'] ?? 'all_users',
             'member_rank_mode' => $payload['member_rank_mode'] ?? 'none',
@@ -6737,7 +6760,7 @@ final class V2CatalogMasterMutationService
             'created_at' => V2DatabaseTimestamp::format($now),
             'updated_at' => V2DatabaseTimestamp::format($now),
         ]);
-        $this->replaceGachaVersionPrizes((int) $versionId, $prizes);
+        $this->replaceGachaVersionPrizes((int) $versionId, $prizes, $clonedFromVersionId);
         $this->replaceGachaVersionTags((int) $versionId, $tags);
 
         return $this->find('catalog_gacha_versions', $publicId, false);
@@ -6796,6 +6819,9 @@ final class V2CatalogMasterMutationService
                 : $source->notices,
             'price_points' => (int) $source->price_points,
             'total_count' => (int) $source->total_count,
+            'effect_series' => $useCurrentPresentation && $gacha->gacha_type === 'standard'
+                ? $gacha->current_effect_series
+                : $source->effect_series,
             'daily_draw_limit' => (int) ($source->daily_draw_limit ?? 0),
             'audience_code' => $source->audience_code ?? 'all_users',
             'member_rank_mode' => $source->member_rank_mode ?? 'none',
@@ -9370,6 +9396,9 @@ final class V2CatalogMasterMutationService
             'price_points' => (int) $row->price_points,
             'total_count' => $row->total_count === null ? null : (int) $row->total_count,
             'minimum_exchange_points' => $row->minimum_exchange_points === null ? null : (int) $row->minimum_exchange_points,
+            'effect_series' => $presentation?->gacha_type === 'standard'
+                ? $presentation->current_effect_series
+                : $row->effect_series,
             'daily_draw_limit' => (int) ($row->daily_draw_limit ?? 0),
             'audience_code' => $row->audience_code ?? 'all_users',
             'member_rank_mode' => $row->member_rank_mode ?? 'none',
@@ -9476,6 +9505,7 @@ final class V2CatalogMasterMutationService
             'price_points' => (int) $row->price_points,
             'total_count' => $row->total_count === null ? null : (int) $row->total_count,
             'minimum_exchange_points' => $row->minimum_exchange_points === null ? null : (int) $row->minimum_exchange_points,
+            'effect_series' => $row->effect_series,
             'daily_draw_limit' => (int) ($row->daily_draw_limit ?? 0),
             'audience_code' => $row->audience_code ?? 'all_users',
             'member_rank_mode' => $row->member_rank_mode ?? 'none',

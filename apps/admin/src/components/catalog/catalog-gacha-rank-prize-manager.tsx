@@ -7,6 +7,7 @@ import { FormEvent, useEffect, useId, useMemo, useRef, useState } from "react";
 import { catalogProblemMessage } from "@/components/catalog/catalog-api-error-boundary";
 import { RankVideoEditor } from "@/components/catalog/rank-video-editor";
 import { ExternalIdField } from "@/components/catalog/external-id-field";
+import { PrizeDisplayCsv, PrizeDisplayForm } from "./prize-display-editor";
 import { CatalogPrizeImport } from "@/components/catalog/catalog-prize-import";
 import { CatalogBannerAssetPicker } from "@/components/catalog/catalog-prize-asset-mutation-form";
 import { assetContentPath, PublicAssetPreview } from "@/components/catalog/public-asset-preview";
@@ -299,7 +300,9 @@ export function CatalogGachaRankPrizeManager({
             <tbody>{prizes.map((prize) => (
               <tr key={prize.id}>
                 <td>{prize.rank.name}</td>
-                <td>{prize.name}</td><td>{prize.external_id ?? "—"}</td>
+                <td>{prize.name}
+                  {canManage ? <PrizeDisplayForm key={`${prize.id}:${prize.display_revision ?? 0}`} client={client} gachaId={gachaId} versionId={versionId} prize={prize} reload={load} /> : null}
+                </td><td>{prize.external_id ?? "—"}</td>
                 <td><PublicAssetPreview allowAuthenticatedContent asset={prize.presentation_asset} /></td>
                 <td>{prize.exchange_points.toLocaleString()}</td>
                 <td>{prize.is_visible ? "有効" : "無効"}</td>
@@ -340,6 +343,7 @@ export function CatalogGachaRankPrizeManager({
           />
         </Dialog>
       ) : null}
+      {canManage ? <PrizeDisplayCsv key={versionId} client={client} gachaId={gachaId} versionId={versionId} reload={load} /> : null}
       <CatalogPrizeImport key={`${gachaId}:${versionId}`} gachaId={gachaId} versionId={versionId} revision={versionRevision} canManage={canManage} enabled={canManage && canImport && !presentationOnly && version.status === "draft"} onApplied={() => load()} />
     </section>
   );

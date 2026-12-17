@@ -86,6 +86,126 @@ class CallbackCompatibilityTest(unittest.TestCase):
                 module.verify_retry_page({"routes": {}}, live)
 
 
+class DrawCompatibilityTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        repo = module.ROOT
+        cls.history = json.loads((repo / module.LEDGER).read_bytes())["immutable_history"]
+        cls.old = module.released(cls.history, module.BUNDLE_60)
+        cls.new = module.released(cls.history, module.BUNDLE_62)
+        cls.provider = module.blob(repo, cls.new["source_commit"], module.artifact.PUBLIC_OPENAPI_PATH)
+
+    def test_published_pair_and_reviewed_consumer(self):
+        for source in (None, module.RETRY_STOREFRONT, module.GRADE_STOREFRONT):
+            with self.subTest(source=source), self.assertRaisesRegex(ValueError, "incompatible_public_contract"):
+                module.compatible(self.provider, self.old, module.ROOT, self.history, draw_consumer=source)
+        module.compatible(self.provider, self.old, module.ROOT, self.history, draw_consumer=module.PRE_GRADE_STOREFRONT)
+        module.compatible(self.provider, self.new, module.ROOT, self.history)
+        with self.assertRaisesRegex(ValueError, "draw_publication_mismatch"):
+            module.compatible(self.provider, dict(self.old, manifest_sha256="0" * 64), module.ROOT,
+                              self.history, draw_consumer=module.PRE_GRADE_STOREFRONT)
+
+    def test_projection_rejects_changes_to_wire_and_schema(self):
+        original = json.loads(module.blob(module.ROOT, self.old["source_commit"], module.artifact.PUBLIC_OPENAPI_PATH))
+        for kind in ("endpoint", "security", "required", "type", "constraint", "extension"):
+            changed = json.loads(self.provider)
+            prize = changed["components"]["schemas"]["DrawPrizeReference"]
+            if kind == "endpoint":
+                changed["paths"].pop(next(iter(changed["paths"])))
+            elif kind == "security":
+                changed["security"] = [{"unapproved": []}]
+            elif kind == "required":
+                prize["required"].append("grade_label")
+            elif kind == "type":
+                prize["properties"]["name"]["type"] = "integer"
+            elif kind == "constraint":
+                prize["properties"]["name"]["minLength"] = 999
+            else:
+                changed["x-oripa-draw-prize-display"]["grade_label"] = "current"
+            with self.subTest(kind=kind), self.assertRaisesRegex(ValueError, "unreviewed_draw"):
+                module.verify_draw_projection(original, changed)
+        changed = json.loads(self.provider)
+        changed["components"]["schemas"]["DrawPrizeReference"]["properties"]["grade_label"]["maxLength"] = 99
+        raw = json.dumps(changed).encode()
+        history = [*self.history, {"handoff_status": "released", "public_openapi": {"sha256": module.sha(raw)}}]
+        with self.assertRaisesRegex(ValueError, "incompatible_public_contract"):
+            module.compatible(raw, self.old, module.ROOT, history, draw_consumer=module.PRE_GRADE_STOREFRONT)
+
+
+class DeniedAdd5Test(unittest.TestCase):
+    def test_only_completed_builds_and_matching_failed_image_can_retire(self):
+        plan = dict(environment="old-test", session=module.DENIED_ADD5, targets=["api", "storefront"],
+                    contract="sha256:" + module.BUNDLE_62, sources={
+                        module.simple.PLATFORM: dict(pr=786, sha=module.GRADE_PLATFORM),
+                        module.storefront.SITE: dict(pr=308, sha=module.GRADE_STOREFRONT)})
+        journal = dict(plan=module.simple.digest(plan), sources={}, progress_at=1, holds=1,
+                       completed={"prepare-build/api": "PASS", "prepare-build/storefront": "PASS"},
+                       assets={"api": {}, "storefront": {}}, results={"api": "FAIL"},
+                       error=dict(target="api", step="prepare-evidence", reason="fixable_high_critical_findings"))
+        decision = dict(result="FAIL", exit_status=42, policy=["CRITICAL", "HIGH"],
+                        selection=dict(image="api", source=module.GRADE_PLATFORM))
+        records = {"plan.json": plan, "journal.json": journal, "api-scan-decision.json": decision}
+        with patch.object(module.host, "checked_file", side_effect=lambda p, private: json.dumps(records[p.name]).encode()), patch.object(
+                module.simple, "asset", side_effect=lambda plan, role, item: role):
+            self.assertEqual(module.denied_add5_evidence()["state"], "retired-security-fail")
+            for change in ({"writer_fence": {}}, {"terminal": "PASS"},
+                           {"completed": {**journal["completed"], "migrate/example": "STARTED"}}):
+                with patch.dict(journal, change), self.assertRaisesRegex(ValueError, "retirement_effect_unknown"):
+                    module.denied_add5_evidence()
+            with patch.dict(decision["selection"], image="other"), self.assertRaisesRegex(ValueError, "retirement_scan_changed"):
+                module.denied_add5_evidence()
+
+
+class RetirementEvidenceTest(unittest.TestCase):
+    def setUp(self):
+        key = module.storefront.SITE
+        source = module.PRE_GRADE_STOREFRONT
+        self.plan = {"session": module.FAILED_SF296, "targets": ["storefront"], "environment": "old-test",
+                     "sources": {key: {"pr": 296, "sha": source}}, "workers": {},
+                     "migration": {"files": [], "writers": [], "backup": False},
+                     "contract": "sha256:" + module.BUNDLE_60, "previous": {"storefront": "sha256:before"}}
+        self.next_plan = dict(self.plan, session=module.ACCEPTED_SF296)
+        old, new = map(module.simple.digest, (self.plan, self.next_plan))
+        self.failed = {"plan": old, "sources": {key: {"source_sha": source, "source_tree": "a"*40}},
+                       "results": {"storefront": "FAIL"}, "completed": {"prepare-build/storefront": "STARTED"},
+                       "assets": {}, "holds": 1, "progress_at": 10,
+                       "error": {"reason": "systemd_run_exit_1", "step": "prepare-build", "target": "storefront"}}
+        progress = {"plan": old, "source": source, "dependencies": True, "building": True}
+        self.passed = {"plan": new, "terminal": "Technical PASS", "sources": copy.deepcopy(self.failed["sources"]),
+                       "completed": {"prepare-build/storefront": "PASS", "switch/storefront": "PASS"},
+                       "results": {"storefront": "PASS"}, "assets": {"storefront": {
+                           "identity": "successor", "source": source, "contract": self.plan["contract"]}}}
+        status = {"result": "HOLD", "session": module.FAILED_SF296, "original_plan": old,
+                  "journal": copy.deepcopy(self.failed), "progress": progress, "built": False,
+                  "release_registered": False, "switches": 0, "runtime_activation": 0,
+                  "current": {"manifest": "before"}, "unit_state": "MainPID=0\nActiveState=inactive\nSubState=dead\n"}
+        first = module.simple.SESSIONS / module.FAILED_SF296
+        second = module.simple.SESSIONS / module.ACCEPTED_SF296
+        rows = {first/"plan.json": self.plan, first/"journal.json": self.failed,
+                first/"storefront-build-progress.json": progress, second/"plan.json": self.next_plan,
+                second/"journal.json": self.passed, second/"storefront-health.json": {
+                    "result": "PASS", "binding": {"plan": new, "identity": "successor"}},
+                module.EVIDENCE/module.FAILED_SF296/"resume-final-status.json": status}
+        def checked(path, private=False):
+            if path.name == "build-unit-result.txt":
+                return b"run-u1.service: Service reached runtime time limit. Stopping.\nrun-u1.service: Failed with result 'timeout'.\n"
+            return json.dumps(rows[path]).encode()
+        self.enter = patch.object(module.host, "checked_file", side_effect=checked)
+        self.enter.start()
+        self.addCleanup(self.enter.stop)
+
+    def test_matching_history(self):
+        self.assertEqual(module.retirement_evidence()["state"], "retired-failed-build")
+
+    def test_effects_changed_scope_or_unconfirmed_successor(self):
+        for state, key, value in ((self.failed, "writer_fence", {}), (self.failed, "assets", {"storefront": {}}),
+                                  (self.failed, "completed", {"switch/storefront": "STARTED"}),
+                                  (self.next_plan, "contract", "other"), (self.passed, "terminal", "HOLD"),
+                                  (self.passed, "sources", {})):
+            with self.subTest(key=key), patch.dict(state, {key: value}), self.assertRaises(ValueError):
+                module.retirement_evidence()
+
+
 class EnrollmentTest(unittest.TestCase):
     def setUp(self):
         self.stack = contextlib.ExitStack()
@@ -196,6 +316,34 @@ class EnrollmentTest(unittest.TestCase):
             finally:
                 os.close(fd)
         self.assertEqual("registered", module.enroll(self.selection))
+
+    def test_retirement_marker_does_not_exempt_other_plans_or_changed_receipts(self):
+        folder = self.sessions / module.FAILED_SF296
+        folder.mkdir()
+        plan = {"site_policy": "sha256:" + module.sha(self.bindings.read_bytes())}
+        self.write(folder / "plan.json", plan)
+        self.write(folder / "journal.json", {"plan": module.simple.digest(plan), "results": {"storefront": "FAIL"}})
+        proof = {"state": "retired-failed-build", "journal": "original"}
+        with patch.object(module, "retirement_evidence", return_value=proof):
+            with self.assertRaisesRegex(ValueError, "existing_plan"):
+                module.idle(plan["site_policy"])
+            self.write(folder / "retired-build.json", dict(proof, journal="modified"))
+            with self.assertRaisesRegex(ValueError, "retirement_record_changed"):
+                module.idle(plan["site_policy"])
+            self.write(folder / "retired-build.json", proof)
+            module.idle(plan["site_policy"])
+            folder.rename(self.sessions / "OTHER-FAILED")
+            with self.assertRaisesRegex(ValueError, "existing_plan"):
+                module.idle(plan["site_policy"])
+
+    def test_retired_session_denies_prepare_and_execution(self):
+        folder = self.sessions / module.FAILED_SF296
+        folder.mkdir()
+        self.write(folder / "retired-build.json", {"state": "retired-failed-build"})
+        with patch.object(module.simple, "installed_entry"), patch.object(module.simple, "trusted"):
+            for flags in ([], ["--prepare"]):
+                with self.subTest(flags=flags), self.assertRaisesRegex(ValueError, "session_retired"):
+                    module.simple.main(["storefront", "--session", folder.name, *flags])
 
     def test_interruption_at_each_publication_boundary(self):
         replace = module.replace

@@ -13,7 +13,7 @@ LEDGER = (
     "BEGIN READ ONLY; SET LOCAL statement_timeout='5s'; "
     "SELECT json_build_object('database',current_database(),'ledger',coalesce("
     '(SELECT json_agg(migration ORDER BY migration COLLATE "C") FROM public.migrations),'
-    "'[]'::json)); ROLLBACK;"
+    "'[]'::json), 'preview', to_regnamespace('oldfast') IS NOT NULL); ROLLBACK;"
 )
 
 
@@ -69,10 +69,14 @@ def classification(settings, sha, name, blob):
     return {"kind": "additive", "file": name, "writers": []}
 
 
-def prepare(plan, settings, states, migration):
+def deployed_files(settings):
     current = host.container(settings, "api")
     image = json.loads(host.run(["/usr/bin/docker", "image", "inspect", current["Image"]]))[0]
-    previous = files(settings, image["Config"]["Labels"]["org.opencontainers.image.revision"])
+    return files(settings, image["Config"]["Labels"]["org.opencontainers.image.revision"])
+
+
+def prepare(plan, settings, states, migration):
+    previous = deployed_files(settings)
     requested = files(settings, plan["sources"][PLATFORM]["sha"])
     require(previous.items() <= requested.items(), "previous_migrations_changed")
     additions = sorted(requested.keys() - previous.keys())
@@ -135,7 +139,23 @@ def read_database(settings, query):
 
 
 def ledger(plan, settings):
-    return [name + ".php" for name in read_database(settings, LEDGER)["ledger"]]
+    result = read_database(settings, LEDGER)
+    return [name + ".php" for name in result["ledger"]]
+
+
+def verify_preview(settings, entries, current):
+    receipt = read_database(settings, (
+        "BEGIN READ ONLY; SET LOCAL statement_timeout='5s'; "
+        "SELECT json_build_object('database',current_database(),'applied',"
+        "coalesce(json_object_agg(migration,blob),'{}'::json)) FROM oldfast.applied; ROLLBACK;"
+    ))
+    verified = []
+    for stem, blob in receipt["applied"].items():
+        name = stem + ".php"
+        require(name in current and simple.MIGRATION.fullmatch(name) and simple.SHA.fullmatch(blob)
+                and (name not in entries or entries[name] == blob), "preview_migration_changed")
+        verified.append(name)
+    return sorted(verified)
 
 
 def inventory(plan, target, data, guard):
@@ -148,10 +168,18 @@ def inventory(plan, target, data, guard):
     entries = files(settings, source)
     for name in plan["migration"]["files"]:
         classification(settings, source, name, entries[name])
-    current = ledger(plan, settings)
-    simple.migration_suffix(sorted(entries), current, plan["migration"]["files"])
+    reading = read_database(settings, LEDGER)
+    current = [name + ".php" for name in reading["ledger"]]
+    preview = None
+    if reading["preview"]:
+        verified = verify_preview(settings, entries, current)
+        if verified:
+            previous = deployed_files(settings)
+            require(previous.items() <= entries.items(), "previous_migrations_changed")
+            preview = dict(prior=sorted(previous), verified=verified)
+    simple.migration_suffix(sorted(entries), current, plan["migration"]["files"], preview)
     return dict(
-        inventory=sorted(entries), ledger=current, source=source, destructive=False, side_effects_known=True
+        inventory=sorted(entries), ledger=current, preview=preview, source=source, destructive=False, side_effects_known=True
     )
 
 
@@ -161,7 +189,7 @@ def observe(plan, op, target, guard):
     if target in state["ledger"]:
         return "done"
     require(
-        simple.migration_suffix(state["inventory"], state["ledger"], plan["migration"]["files"])[0] == target,
+        simple.migration_suffix(state["inventory"], state["ledger"], plan["migration"]["files"], state.get("preview"))[0] == target,
         "unexpected_next_migration",
     )
     return "ready"
@@ -174,7 +202,7 @@ def database_binding(plan, target, data, guard):
     )
     settings = host.config(plan)
     state = inventory(plan, "api", None, guard)
-    next_file = simple.migration_suffix(state["inventory"], state["ledger"], plan["migration"]["files"])[0]
+    next_file = simple.migration_suffix(state["inventory"], state["ledger"], plan["migration"]["files"], state.get("preview"))[0]
     scope = host.pinned(settings["warm"])["active_info"](plan["migration"]["writers"])
     api = host.container(settings, "api")
     require(

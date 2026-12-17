@@ -645,6 +645,7 @@ final class V2AdminCatalogReadService
         $useCurrentPresentation = (int) ($gacha->published_version_id ?? 0)
             === (int) $version->id;
         $rows = DB::table('catalog_gacha_version_prizes as relation')
+            ->leftJoin('catalog_gacha_version_prize_display as correction', 'correction.gacha_version_prize_id', '=', 'relation.id')
             ->join('catalog_prizes as prize', 'prize.id', '=', 'relation.prize_id')
             ->leftJoin('catalog_ranks as rank', 'rank.id', '=', 'relation.rank_id')
             ->leftJoin(
@@ -690,7 +691,8 @@ final class V2AdminCatalogReadService
                 'prize.public_id',
                 'prize.code',
                 'prize.external_id',
-                'relation.display_name',
+                'relation.display_name', 'relation.display_name as registered_name', 'relation.exchange_only as version_exchange_only', 'correction.grade_label',
+                'correction.display_name as corrected_name', 'correction.revision as display_revision',
                 'prize.display_name as current_display_name',
                 'relation.description',
                 'relation.display_price',
@@ -755,6 +757,11 @@ final class V2AdminCatalogReadService
 
                 return [
                     ...$this->mapPrize($row),
+                    'registered_name' => $row->registered_name,
+                    'display_name' => $row->corrected_name,
+                    'grade_label' => $row->version_exchange_only ? null : $row->grade_label,
+                    'exchange_only' => (bool) $row->version_exchange_only,
+                    'display_revision' => (int) ($row->display_revision ?? 0),
                     'cost_price' => (int) $row->cost_price,
                     'total_inventory' => $total,
                     'available_inventory' => $available,
@@ -2061,6 +2068,9 @@ final class V2AdminCatalogReadService
             'price_points' => (int) $row->price_points,
             'total_count' => $row->total_count === null ? null : (int) $row->total_count,
             'minimum_exchange_points' => $row->minimum_exchange_points === null ? null : (int) $row->minimum_exchange_points,
+            'effect_series' => $presentation?->gacha_type === 'standard'
+                ? $presentation->current_effect_series
+                : $row->effect_series,
             'daily_draw_limit' => (int) ($row->daily_draw_limit ?? 0),
             'audience_code' => $row->audience_code ?? 'all_users',
             'member_rank_mode' => $row->member_rank_mode ?? 'none',
@@ -2165,6 +2175,7 @@ final class V2AdminCatalogReadService
             'price_points' => (int) $row->price_points,
             'total_count' => $row->total_count === null ? null : (int) $row->total_count,
             'minimum_exchange_points' => $row->minimum_exchange_points === null ? null : (int) $row->minimum_exchange_points,
+            'effect_series' => $row->effect_series,
             'daily_draw_limit' => (int) ($row->daily_draw_limit ?? 0),
             'audience_code' => $row->audience_code ?? 'all_users',
             'member_rank_mode' => $row->member_rank_mode ?? 'none',

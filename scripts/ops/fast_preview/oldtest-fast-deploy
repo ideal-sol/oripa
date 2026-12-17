@@ -1,0 +1,557 @@
+#!/usr/bin/python3 -I
+"""OLD Test only. Operate an offline rootless container set and private Unix sockets."""
+import argparse
+import fcntl
+import hashlib
+from html.parser import HTMLParser
+import json
+import os
+from pathlib import Path
+from types import SimpleNamespace
+import pwd
+import re
+import secrets
+import shutil
+import stat
+import subprocess
+import tempfile
+import time
+from urllib.parse import urlsplit
+
+CONFIG = Path("/etc/oldtest-fast-preview.json")
+STATE = Path("/var/lib/oldtest-fast-preview")
+SERVICES = ("api", "admin", "storefront")
+DEFAULT_PAGE = {"api": "/api/v2/gachas", "admin": "/login", "storefront": "/"}
+PLATFORM_FILES = ("apps/admin", "packages", "apps/agency/package.json", "openapi",
+                  "package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml")
+# Public wire definitions, shared references, bundle configuration and thin client.
+PUBLIC_CONTRACT = ("openapi/public", "openapi/components", "openapi/redocly.yaml",
+                   "packages/storefront-client/src", "packages/storefront-client/package.json")
+PUBLIC = "https://test.luxe-pack.biz"
+ADMIN = "https://admin-test.luxe-pack.biz"
+
+
+def run(args, **kw):
+    return subprocess.run(args, check=True, **kw)
+
+
+def output(args):
+    return run(args, stdout=subprocess.PIPE, text=True).stdout.strip()
+
+
+def engine(*args):
+    return ["/usr/bin/podman", "--remote=false", *args]
+
+
+def same_inputs(repo, baseline, candidate_sha, paths):
+    if not all(re.fullmatch("[0-9a-f]{40}", value or "") for value in (baseline, candidate_sha)):
+        return False
+    git = ["git", "--no-replace-objects", "--git-dir", repo]
+    if output([*git, "cat-file", "-t", candidate_sha]) != "commit":
+        raise ValueError("expected commit")
+    command = [*git, "diff", "--quiet", "--no-ext-diff", baseline, candidate_sha, "--", *paths]
+    return subprocess.run(command).returncode == 0
+
+
+def config(require_engine=True):
+    st = CONFIG.lstat()
+    if not stat.S_ISREG(st.st_mode) or st.st_uid or st.st_mode & 0o022:
+        raise ValueError("unsafe host binding")
+    cfg = json.loads(CONFIG.read_text())
+    if (pwd.getpwuid(os.getuid()).pw_name != "oldtest-fast" or os.getuid() == 0 or
+            cfg["environment"] != "OLD Test Fast Preview" or
+            cfg["machine_id"] != Path("/etc/machine-id").read_text().strip()):
+        raise ValueError("wrong host or account")
+    if not require_engine:
+        return cfg
+    if output(engine("info", "--format", "{{.Host.Security.Rootless}}")) != "true":
+        raise ValueError("rootless engine required")
+    for key in ("node", "php", "relay"):
+        if not re.fullmatch("sha256:[0-9a-f]{64}", cfg[key]):
+            raise ValueError("pin a local image ID")
+    return cfg
+
+
+def check_contract_pair(cfg, sources):
+    if "api" not in sources or "storefront" not in sources:
+        return
+    api, site = sources["api"], sources["storefront"]
+    if all(isinstance(sha, str) and re.fullmatch("[0-9a-f]{40}", sha) for sha in (api, site)):
+        if api == site:
+            return
+        git = ["git", "--no-replace-objects", "--git-dir", cfg["platform_git"]]
+        if subprocess.run([*git, "diff", "--quiet", "--no-ext-diff", api, site,
+                           "--", *PUBLIC_CONTRACT]).returncode == 0:
+            return
+    raise ValueError("cannot match the running public contract; deploy api storefront together "
+                     "with --platform <platform-sha> --storefront <site-sha>")
+
+
+def snapshot(repo, sha, paths, container, directory):
+    if not re.fullmatch("[0-9a-f]{40}", sha or ""):
+        raise ValueError("supply a full committed SHA")
+    git = ["git", "--no-replace-objects", "--git-dir", repo]
+    if output([*git, "rev-parse", "--verify", sha + "^{commit}"]) != sha:
+        raise ValueError("expected commit")
+    # Never unpack a candidate in the host/controller filesystem.
+    with subprocess.Popen([*git, "archive", "--format=tar", sha, *paths],
+                          stdout=subprocess.PIPE) as source:
+        try:
+            run(engine("exec", "-i", container, "tar", "-x", "--no-same-owner",
+                       "-C", directory), stdin=source.stdout)
+        finally:
+            source.stdout.close()
+        if source.wait():
+            raise ValueError("failed to transfer snapshot")
+
+
+class Stylesheets(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.urls = set()
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        if tag == "link" and "stylesheet" in (attrs.get("rel") or "").split():
+            url = attrs.get("href") or ""
+            parsed = urlsplit(url)
+            if (not parsed.netloc and not parsed.scheme and parsed.path.startswith("/_next/static/")
+                    and parsed.path.endswith(".css") and ".." not in parsed.path):
+                self.urls.add(url)
+
+
+def stylesheet_digest(service, item):
+    origin = ADMIN if service == "admin" else PUBLIC
+    cmd = ["curl", "-qfsS", "--noproxy", "*", "--max-time", "15", "--max-filesize", "8388608",
+           "--unix-socket", str(STATE / item["id"] / "http"), "-H", "Host: " + origin[8:]]
+    def fetch(path, mime):
+        response = run([*cmd, "-w", "\n%{http_code} %{content_type}", "http://localhost" + path],
+                       stdout=subprocess.PIPE).stdout
+        body, status = response.rsplit(b"\n", 1)
+        if status.split(b";")[0].lower() != b"200 " + mime:
+            raise ValueError("unexpected stylesheet response")
+        return body
+    links = Stylesheets()
+    links.feed(fetch(item["page"], b"text/html").decode("utf-8"))
+    if not 0 < len(links.urls) <= 32:
+        raise ValueError("no bounded stylesheet inventory")
+    digests = sorted(hashlib.sha256(fetch(url, b"text/css")).digest() for url in links.urls)
+    return hashlib.sha256(b"".join(digests)).hexdigest()
+
+
+def replace_style(repo, sha, service, ident, path):
+    name = "oldfast-" + ident
+    root = "/tmp/preview/" + ("platform/" if service == "admin" else "site/")
+    blob = run(["git", "--no-replace-objects", "--git-dir", repo, "cat-file", "blob", sha + ":" + path],
+               stdout=subprocess.PIPE).stdout
+    # Atomic replacement only in the parked, unprivileged application container.
+    run(engine("exec", "-i", name, "sh", "-ec",
+               'temp=$(mktemp "$1.XXXXXX"); cat >"$temp"; echo "$2  $temp" | sha256sum -c - >/dev/null; chmod 644 "$temp"; mv -f "$temp" "$1"',
+               "css", root + path, hashlib.sha256(blob).hexdigest()), input=blob)
+
+
+def recover_style(cfg):
+    journal = STATE / "pending-style.json"
+    if not journal.exists():
+        return
+    change = json.loads(journal.read_text())
+    service = change["service"]
+    state = json.loads((STATE / "active/state.json").read_text())
+    active = state["current"].get(service, {})
+    if active.get("id") != change["id"] or active.get(change["source"]) != change["new"]:
+        restored = False
+        try:
+            replace_style(cfg[change["source"] + "_git"], change["old"], service, change["id"], change["path"])
+            deadline = time.monotonic() + 90
+            while time.monotonic() < deadline:
+                try:
+                    if stylesheet_digest(service, change) == change["before"]:
+                        restored = True
+                        break
+                except (ValueError, subprocess.CalledProcessError):
+                    pass
+                time.sleep(.5)
+        except subprocess.CalledProcessError:
+            pass
+        if not restored:
+            old = state["previous"][service]
+            args = SimpleNamespace(platform=old["platform"], storefront=old.get("storefront"), mode=old["mode"])
+            setattr(args, service + "_page", old["page"])
+            state["previous"][service] = candidate(cfg, service, args, secrets.token_hex(10))
+            publish(state["current"], state["previous"])
+    journal.unlink()
+
+
+def warm_style(cfg, service, args, current, previous):
+    if service == "api" or args.mode != "dev":
+        return None
+    parked = previous.get(service, {})
+    if (parked.get("mode") != "dev" or parked["id"] == current.get(service, {}).get("id")
+            or (service == "storefront" and parked["platform"] != args.platform)):
+        return None
+    source = "platform" if service == "admin" else "storefront"
+    old, new = parked[source], getattr(args, source)
+    if not re.fullmatch("[0-9a-f]{40}", new or ""):
+        raise ValueError("expected a full source commit")
+    repo = cfg[source + "_git"]
+    git = ["git", "--no-replace-objects", "--git-dir", repo]
+    if output([*git, "cat-file", "-t", new]) != "commit":
+        raise ValueError("expected commit")
+    # Raw NUL-delimited inventory also checks regular-file modes and rejects renames/additions.
+    diff = run([*git, "diff", "--no-renames", "--raw", "-z", old, new], stdout=subprocess.PIPE).stdout
+    prefix = b"apps/admin/src/" if service == "admin" else b"src/"
+    match = re.fullmatch(rb":100644 100644 [0-9a-f]+ [0-9a-f]+ M\x00(" + prefix +
+                         rb"(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_.-]+\.css)\x00", diff)
+    if not match:
+        return None
+    path = match.group(1).decode("ascii")
+    if max(int(output([*git, "cat-file", "-s", sha + ":" + path])) for sha in (old, new)) > 1048576:
+        return None
+    item = dict(parked, page=getattr(args, service + "_page"), update="hot-css")
+    try:
+        before = stylesheet_digest(service, item)
+    except (ValueError, subprocess.CalledProcessError):
+        return None
+    change = {"service": service, "id": parked["id"], "source": source, "old": old, "new": new,
+              "path": path, "before": before, "page": item["page"]}
+    journal = STATE / "pending-style.json"
+    with tempfile.NamedTemporaryFile(dir=STATE, mode="w", delete=False) as temp:
+        json.dump(change, temp)
+    os.replace(temp.name, journal)
+    replace_style(repo, new, service, parked["id"], path)
+    deadline = time.monotonic() + 120
+    while time.monotonic() < deadline:
+        try:
+            digest = stylesheet_digest(service, item)
+            if digest != before:
+                item["css_digest"] = digest
+                item[source] = new
+                return item
+        except (ValueError, subprocess.CalledProcessError):
+            pass
+        time.sleep(.5)
+    recover_style(cfg)
+    return None
+
+
+def create(name, ident, image, network, user, args, options=()):
+    run(engine("run", "-d", "--pull=never", "--name", name, "--label", "oldtest-fast=" + ident,
+               "--network", network, "--user", user, "--cap-drop=all",
+               "--security-opt=no-new-privileges", "--http-proxy=false", "--pids-limit=320",
+               "--image-volume=ignore", "--no-healthcheck",
+               "--cpus=1.5", "--memory=2304m", "--log-driver=none", *options,
+               "--entrypoint", args[0], image, *args[1:]), stdout=subprocess.DEVNULL)
+
+
+def discard(ident):
+    if not re.fullmatch("[0-9a-f]{20}", ident):
+        raise ValueError("unexpected component ID")
+    # Joiners must be removed before their network namespace owner.
+    for suffix in ("-relay", "-pg-link", ""):
+        run(engine("rm", "--ignore", "--force", "--volumes", "oldfast-" + ident + suffix),
+            stdout=subprocess.DEVNULL)
+    shutil.rmtree(STATE / ident)
+
+
+def database_env():
+    path = Path("/etc/oldtest-fast-preview/api.env")
+    info = path.lstat()
+    if not stat.S_ISREG(info.st_mode) or info.st_uid or info.st_mode & 0o027:
+        raise ValueError("unsafe preview keyring")
+    allowed = {"APP_KEY", "APP_PREVIOUS_KEYS", "V2_AUDIT_HMAC_KEY", "V2_CONTACT_HMAC_KEY",
+               "V2_PII_CORRELATION_KEY", "V2_PII_CORRELATION_PREVIOUS_KEYS", "DB_DATABASE", "DB_PASSWORD"}
+    values = {}
+    for line in path.read_text().splitlines():
+        key, sep, value = line.partition("=")
+        if not sep or not value or key in values or key not in allowed:
+            raise ValueError("invalid preview keyring")
+        values[key] = value
+    if allowed - {"V2_PII_CORRELATION_PREVIOUS_KEYS", "APP_PREVIOUS_KEYS"} - values.keys():
+        raise ValueError("missing OLD Test data binding")
+    return str(path)
+
+
+def candidate(cfg, service, args, ident):
+    directory = STATE / ident
+    directory.mkdir(mode=0o750)
+    name = "oldfast-" + ident
+    api = service == "api"
+    vendored = (service == "storefront"
+                and same_inputs(cfg["platform_git"], cfg.get("vendored_platform_source"), args.platform,
+                                ("openapi", "packages", "package.json", "pnpm-workspace.yaml", "pnpm-lock.yaml"))
+                and same_inputs(cfg["storefront_git"], cfg.get("vendored_site_source"), args.storefront,
+                                ("vendor", "package.json", "pnpm-workspace.yaml", "pnpm-lock.yaml", ".npmrc")))
+    origin = ADMIN if service == "admin" else PUBLIC
+    env = ["-e", "NEXT_TELEMETRY_DISABLED=1", "-e", "NEXT_PUBLIC_PLATFORM_API_BASE_URL=/api/v2",
+           "-e", "NEXT_PUBLIC_SITE_URL=" + PUBLIC, "-e", "ADMIN_ALLOWED_HOSTS=" + ADMIN[8:],
+           "-e", "V2_PUBLIC_ORIGIN=" + PUBLIC, "-e", "V2_ADMIN_ORIGIN=" + ADMIN]
+    if api:
+        env += ["--env-file", database_env(), "-e", "APP_ENV=testing", "-e", "APP_DEBUG=false",
+                "-e", "DB_CONNECTION=pgsql", "-e", "DB_HOST=127.0.0.1", "-e", "DB_USERNAME=oldfast_app",
+                "-e", "V2_WEBAUTHN_RP_ID=" + ADMIN[8:], "-e", "V2_WEBAUTHN_ORIGIN=" + ADMIN,
+                "-e", "V2_AUTH_TRANSACTION_STORE=file", "-e", "QUEUE_CONNECTION=disabled",
+                "-e", "MAIL_MAILER=array", "-e", "CACHE_STORE=file", "-e", "V2_TRUSTED_PROXY_IPS=127.0.0.1"]
+    if vendored:
+        env += ["-e", "OLDFAST_VENDORED_CONTRACT=1"]
+    create(name, ident, cfg["php" if api else "node"], "none", "1000:1000",
+           ["sleep", "infinity"], env)
+    root = "/tmp/preview"
+    run(engine("exec", name, "mkdir", "-p", root + "/platform", root + "/site"))
+    if not vendored:
+        snapshot(cfg["platform_git"], args.platform, ("apps/api",) if api else PLATFORM_FILES,
+                 name, root + "/platform")
+    if service == "storefront":
+        snapshot(cfg["storefront_git"], args.storefront, (), name, root + "/site")
+    if api:
+        # Only the trusted transport sees the fixed, DB-only Unix socket.
+        create(name + "-pg-link", ident, cfg["relay"], "container:" + name, "0:0",
+               ["socat", "TCP4-LISTEN:5432,bind=127.0.0.1,reuseaddr,fork", "UNIX-CONNECT:/db/pg"],
+               ["--mount", "type=bind,src=/run/oldtest-fast-db,target=/db,ro"])
+    with Path(__file__).with_name("start.sh").open("rb") as script:
+        run(engine("exec", "-i", name, "sh", "-c", "cat >/tmp/start.sh"), stdin=script)
+    run(engine("exec", "-d", name, "sh", "-c",
+               'sh /tmp/start.sh "$@" || touch /tmp/preview-start-failed',
+               "preview", service, args.mode))
+    # Only the trusted transport container can write this host directory.
+    create(name + "-relay", ident, cfg["relay"], "container:" + name, "0:0",
+           ["socat", "UNIX-LISTEN:/out/http,fork,mode=0666", "TCP4:127.0.0.1:8000"],
+           ["--mount", "type=bind,src=" + str(directory) + ",target=/out"])
+    route = getattr(args, service + "_page", DEFAULT_PAGE[service])
+    deadline = time.monotonic() + 1200
+    while time.monotonic() < deadline:
+        if subprocess.run(engine("exec", name, "test", "-f", "/tmp/preview-start-failed")).returncode == 0:
+            raise ValueError(service + " build or startup failed")
+        res = subprocess.run(["curl", "-qsS", "--noproxy", "*", "--max-time", "5",
+                              "--unix-socket", str(directory / "http"), "-o", "/dev/null",
+                              "-w", "%{http_code}", "-H", "Host: " + origin[8:],
+                              "http://localhost" + route], capture_output=True)
+        if res.returncode == 0 and res.stdout == b"200":
+            return {"id": ident, "platform": args.platform, "mode": args.mode, "page": route,
+                    "storefront": args.storefront if service == "storefront" else None}
+        time.sleep(1)
+    raise ValueError(service + " readiness timed out")
+
+
+def publish(current, previous):
+    dest = STATE / ("routes-" + secrets.token_hex(10))
+    dest.mkdir(mode=0o750)
+    for service, item in current.items():
+        (dest / service).symlink_to(STATE / item["id"] / "http")
+    (dest / "state.json").write_text(json.dumps({"current": current, "previous": previous}))
+    (dest / "revision.json").write_text(json.dumps(current))
+    link = STATE / ("next-" + secrets.token_hex(10))
+    link.symlink_to(dest)
+    os.replace(link, STATE / "active")
+
+
+def collect():
+    """Under the deployment lock, recover interrupted and superseded candidates."""
+    active = STATE / "active"
+    retained = set()
+    if active.is_symlink():
+        state = json.loads((active / "state.json").read_text())
+        retained = {item["id"] for group in state.values() for item in group.values()}
+    for entry in STATE.iterdir():
+        if re.fullmatch("[0-9a-f]{20}", entry.name) and entry.name not in retained:
+            discard(entry.name)
+        elif re.fullmatch("routes-[0-9a-f]{20}", entry.name) and entry != active.resolve():
+            shutil.rmtree(entry)
+        elif re.fullmatch("next-[0-9a-f]{20}", entry.name) and entry.is_symlink():
+            entry.unlink()
+
+
+def browser_probe(targets):
+    expected = json.loads((STATE / "active/revision.json").read_text())
+    probe = ["-H", "X-Oldfast-Probe: 1", "--netrc-file", "/etc/oldtest-fast-preview/probe.netrc"]
+    for service in targets:
+        origin = ADMIN if service == "admin" else PUBLIC
+        url = origin + expected[service].get("page", DEFAULT_PAGE[service]) + "?oldfast=" + secrets.token_hex(8)
+        cmd = ["curl", "-qsS", "--noproxy", "*", "--max-time", "10", "-H", "X-Oldfast-Page: fast", "--proto", "=https",
+               "--output", "/dev/null"]
+        anonymous = [*cmd, "-w", "%{http_code}|%header{x-oldtest-mode}|%header{www-authenticate}", url]
+        if service == "admin":
+            if output(anonymous) != "200|fast|":
+                raise ValueError("admin requires Fast HTTPS without Basic")
+        else:
+            challenge = '401|fast|Basic realm="Restricted"'
+            if output(anonymous) != challenge:
+                raise ValueError(service + " did not challenge anonymous HTTPS")
+            if output([*cmd, "-w", "%{http_code} %header{x-oldtest-mode}", *probe, url]) != "200 fast":
+                raise ValueError(service + " authenticated HTTPS failed")
+            if output(anonymous) != challenge:
+                raise ValueError(service + " authenticated page was exposed by ingress cache")
+        revision = output(["curl", "-qfsS", "--noproxy", "*", "--max-time", "15", "--max-filesize", "16384",
+                           *probe, PUBLIC + "/_oldfast/revision?check=" + secrets.token_hex(8)])
+        if json.loads(revision) != expected:
+            raise ValueError(service + " public preview revision mismatch")
+
+
+def verified_switch(current, previous, targets):
+    active = STATE / "active"
+    if not active.is_symlink():
+        publish({}, {})
+    journal = STATE / "before-probe"
+    journal.symlink_to(active.resolve())
+    try:
+        publish(current, previous)
+        browser_probe(targets)
+    except BaseException:
+        os.replace(journal, active)
+        raise
+    journal.unlink()
+
+
+MODE = "fast.enabled"
+FORMAL_LOCK = Path("/run/lock/oripa-v2-preview-deployment.lock")
+
+
+def mode():
+    return "fast" if (STATE / MODE).is_file() else "formal"
+
+
+def check_formal_apps(api_timeout):
+    # Match old_test_simple.http_health. Nginx can challenge even when Next is down.
+    curl = ["curl", "-qsS", "--noproxy", "*", "-o", "/dev/null", "-w", "%{http_code}"]
+    if output([*curl, "--max-time", api_timeout, "http://127.0.0.1:8621/api/health"]) != "200":
+        raise ValueError("formal API unavailable")
+    if output([*curl, "--connect-timeout", "2", "--max-time", "10", "--max-filesize", "4194304",
+               "http://127.0.0.1:3241/"]) != "200":
+        raise ValueError("formal Storefront unavailable")
+
+
+def verify_formal():
+    curl = ["curl", "-qsS", "--noproxy", "*", "--max-time", "8", "-o", "/dev/null"]
+    for service in SERVICES:
+        origin = ADMIN if service == "admin" else PUBLIC
+        url = origin + DEFAULT_PAGE[service] + "?check=" + secrets.token_hex(8)
+        status = output([*curl, "-w", "%{http_code}|%header{x-oldtest-mode}|%header{www-authenticate}", url])
+        if (service == "admin" and status == "200|formal|") or (service != "admin" and status == '401|formal|Basic realm="Restricted"'):
+            continue
+        raise ValueError("unexpected formal ingress on " + service)
+    check_formal_apps(api_timeout="8")
+
+
+def check_local(target, current):
+    if target == "formal":
+        check_formal_apps(api_timeout="5")
+        return
+    for service, item in current.items():
+        origin = ADMIN if service == "admin" else PUBLIC
+        if output(["curl", "-qsS", "--noproxy", "*", "--max-time", "5", "-o", "/dev/null",
+                   "-w", "%{http_code}", "--unix-socket", str(STATE / item["id"] / "http"),
+                   "-H", "Host: " + origin[8:], "http://localhost" + item["page"]]) != "200":
+            raise ValueError(target + " failed readiness")
+
+
+def set_mode(target):
+    marker = STATE / MODE
+    if target == "fast":
+        marker.touch()
+    else:
+        marker.unlink(missing_ok=True)
+
+
+def recover_mode():
+    journal = STATE / "before-mode"
+    if journal.exists():
+        set_mode(journal.read_text())
+        journal.unlink()
+
+
+def select_mode(target, current):
+    if target == "fast" and set(current) != set(SERVICES):
+        raise ValueError("prepare all services first")
+    check_local(target, current)
+    journal = STATE / "before-mode"
+    with tempfile.NamedTemporaryFile(dir=STATE, mode="w", delete=False) as temp:
+        temp.write(mode())
+    os.replace(temp.name, journal)
+    try:
+        set_mode(target)
+        if target == "fast":
+            browser_probe(SERVICES)
+        else:
+            verify_formal()
+    except BaseException:
+        recover_mode()
+        raise
+    journal.unlink()
+
+
+def main():
+    started = time.monotonic()
+    os.umask(0o027)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("targets", nargs="+", choices=(*SERVICES, "all", "rollback", "status", "fast", "formal"))
+    parser.add_argument("--platform")
+    parser.add_argument("--storefront")
+    parser.add_argument("--mode", choices=("dev", "build"), default="dev")
+    parser.add_argument("--storefront-page", default=DEFAULT_PAGE["storefront"])
+    parser.add_argument("--admin-page", default=DEFAULT_PAGE["admin"])
+    args = parser.parse_args()
+    for page in (args.storefront_page, args.admin_page):
+        if not re.fullmatch(r"/(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_-]*", page):
+            parser.error("supply an application page path without query parameters")
+    cfg = config(require_engine=args.targets not in (["formal"], ["status"]))
+    with (STATE / "lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        recover_mode()
+        journal = STATE / "before-probe"
+        if journal.is_symlink():
+            os.replace(journal, STATE / "active")
+        if args.targets not in (["formal"], ["status"]):
+            recover_style(cfg)
+        active = STATE / "active/state.json"
+        state = json.loads(active.read_text()) if active.exists() else {}
+        current, previous = state.get("current", {}), state.get("previous", {})
+        if args.targets == ["status"]:
+            print(json.dumps(dict(state, mode=mode())))
+            return
+        if args.targets in (["fast"], ["formal"]):
+            with FORMAL_LOCK.open("r") as formal:
+                fcntl.flock(formal, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                select_mode(args.targets[0], current)
+            print(json.dumps({"mode": mode(), "elapsed_seconds": round(time.monotonic() - started, 2)}))
+            return
+        staging = mode() == "formal"
+        if staging and args.targets != ["all"]:
+            raise ValueError("formal mode active; stage all or select fast first")
+        collect()
+        if args.targets == ["rollback"]:
+            if not previous:
+                raise ValueError("no previous preview")
+            check_contract_pair(cfg, {name: item.get("platform") for name, item in previous.items()})
+            verified_switch(previous, current, previous)
+            return
+        targets = SERVICES if args.targets == ["all"] else args.targets
+        if len(set(targets)) != len(targets) or not set(targets) <= set(SERVICES):
+            raise ValueError("invalid target combination")
+        if {"api", "storefront"}.intersection(targets):
+            sources = {name: item.get("platform") for name, item in current.items()}
+            sources.update(dict.fromkeys(targets, args.platform))
+            check_contract_pair(cfg, sources)
+        pending = current.copy()
+        try:
+            for service in targets:
+                preparing = time.monotonic()
+                warm = warm_style(cfg, service, args, current, previous) if len(targets) == 1 else None
+                pending[service] = warm or candidate(cfg, service, args, secrets.token_hex(10))
+                pending[service]["preparation_seconds"] = round(time.monotonic() - preparing, 2)
+            if staging:
+                publish(pending, current)
+            else:
+                verified_switch(pending, current, targets)
+        finally:
+            recover_style(cfg)
+            collect()
+        receipt = json.dumps({"status": "staged" if staging else "preview-ready", "components": pending,
+                              "elapsed_seconds": round(time.monotonic() - started, 2),
+                              "completed_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                              "storefront_url": PUBLIC, "admin_url": ADMIN})
+        with (STATE / "history.jsonl").open("a") as history:
+            history.write(receipt + "\n")
+        print(receipt)
+
+
+if __name__ == "__main__":
+    main()

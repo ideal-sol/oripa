@@ -2,7 +2,7 @@ openapi: 3.1.1
 jsonSchemaDialect: https://json-schema.org/draft/2020-12/schema
 info:
   title: Oripa Admin API
-  version: 2.0.0-alpha.49
+  version: 2.0.0-alpha.50
   license:
     name: UNLICENSED
     identifier: LicenseRef-Proprietary
@@ -2839,6 +2839,98 @@ paths:
       responses:
         '200': {description: Gacha Rank動画解除結果。, content: {application/json: {schema: {$ref: '#/components/schemas/AdminGachaRankMutationResult'}}}}
         default: {$ref: '#/components/responses/Problem'}
+  /catalog/gachas/{gacha_id}/versions/{gacha_version_id}/prizes/{prize_id}/display:
+    patch:
+      operationId: updateAdminPrizeDisplay
+      summary: 景品のグレードと表示名を訂正する
+      x-idempotency: required
+      x-rate-limit: none
+      x-cache-policy: no-store
+      x-stability: alpha
+      security:
+      - adminSession: []
+      parameters:
+      - $ref: '#/components/parameters/GachaId'
+      - $ref: '#/components/parameters/GachaVersionId'
+      - name: prize_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminPrizeDisplayPatch'
+      responses:
+        '200':
+          description: 景品のグレードと表示名を訂正する
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminPrizeDisplayResult'
+        default:
+          $ref: '#/components/responses/Problem'
+  /catalog/gachas/{gacha_id}/versions/{gacha_version_id}/display-corrections/preview:
+    post:
+      operationId: previewAdminPrizeDisplay
+      summary: 景品表示訂正CSVの差分を確認する
+      x-idempotency: safe
+      x-rate-limit: none
+      x-cache-policy: no-store
+      x-stability: alpha
+      security:
+      - adminSession: []
+      parameters:
+      - $ref: '#/components/parameters/GachaId'
+      - $ref: '#/components/parameters/GachaVersionId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminPrizeDisplayCsv'
+      responses:
+        '200':
+          description: 景品表示訂正CSVの差分を確認する
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminPrizeDisplayPlan'
+        default:
+          $ref: '#/components/responses/Problem'
+  /catalog/gachas/{gacha_id}/versions/{gacha_version_id}/display-corrections/apply:
+    post:
+      operationId: applyAdminPrizeDisplay
+      summary: 景品表示訂正CSVを確定する
+      x-idempotency: required
+      x-rate-limit: none
+      x-cache-policy: no-store
+      x-stability: alpha
+      security:
+      - adminSession: []
+      parameters:
+      - $ref: '#/components/parameters/GachaId'
+      - $ref: '#/components/parameters/GachaVersionId'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminPrizeDisplayApply'
+      responses:
+        '200':
+          description: 景品表示訂正CSVを確定する
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminPrizeDisplayApplied'
+        default:
+          $ref: '#/components/responses/Problem'
   /catalog/gachas/{gacha_id}/versions/{gacha_version_id}/prize-imports/preview:
     post:
       operationId: previewAdminGachaPrizeImport
@@ -7685,6 +7777,7 @@ components:
       additionalProperties: false
       required: [name, presentation_asset_id, rank_id, exchange_points, cost_price, initial_inventory, shipping_only, percentage]
       properties:
+        source_version_id: {type: string, format: uuid, description: コピー元の版。景品IDと組み合わせて現在の表示訂正を引き継ぐ。}
         source_prize_id: {type: string, format: uuid, description: コピー元景品。サーバーが画像と管理IDを検証して分類を継承。}
         banner_id: {type: string, format: uuid, description: 選択バナー。画像Assetと管理IDとの一致をサーバーで検証。}
         external_id: {$ref: '#/components/schemas/AdminExternalId'}
@@ -7757,6 +7850,7 @@ components:
         category_id: {type: [string, 'null'], format: uuid}
         tag_ids: {type: array, uniqueItems: true, items: {type: string, format: uuid}}
         total_count: {type: [integer, 'null'], minimum: 1}
+        effect_series: {type: [string, 'null'], enum: [pokezou, iseki, battle, orika, null]}
         daily_draw_limit: {type: integer, minimum: 0}
         audience_code: {type: string, enum: [all_users, first_time_users, line_users]}
         member_rank_mode: {type: string, enum: [none, at_least, only, at_most], default: none}
@@ -9653,11 +9747,186 @@ components:
       properties:
         data: {$ref: '#/components/schemas/AdminGachaRank'}
         idempotent_replay: {type: boolean}
+    AdminPrizeDisplayPatch:
+      type: object
+      additionalProperties: false
+      required:
+      - expected_revision
+      properties:
+        grade_label:
+          type:
+          - string
+          - 'null'
+          maxLength: 16
+        display_name:
+          type:
+          - string
+          - 'null'
+          maxLength: 191
+        expected_revision:
+          type: integer
+          minimum: 0
+    AdminPrizeDisplayResult:
+      type: object
+      additionalProperties: false
+      required:
+      - data
+      - idempotent_replay
+      properties:
+        data:
+          type: object
+          additionalProperties: false
+          required:
+          - id
+          - grade_label
+          - display_name
+          - revision
+          properties:
+            id:
+              type: string
+              format: uuid
+            grade_label:
+              type:
+              - string
+              - 'null'
+              maxLength: 16
+            display_name:
+              type:
+              - string
+              - 'null'
+              maxLength: 191
+            revision:
+              type: integer
+              minimum: 0
+        idempotent_replay:
+          type: boolean
+    AdminPrizeDisplayCsv:
+      type: object
+      additionalProperties: false
+      required:
+      - file_name
+      - content_base64
+      properties:
+        file_name:
+          type: string
+          maxLength: 191
+        content_base64:
+          type: string
+          maxLength: 1398104
+    AdminPrizeDisplayApply:
+      type: object
+      additionalProperties: false
+      required:
+      - file_name
+      - content_base64
+      - plan_checksum
+      properties:
+        file_name:
+          type: string
+          maxLength: 191
+        content_base64:
+          type: string
+          maxLength: 1398104
+        plan_checksum:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+    AdminPrizeDisplayValues:
+      type: object
+      additionalProperties: false
+      required:
+      - grade_label
+      - display_name
+      properties:
+        grade_label:
+          type:
+          - string
+          - 'null'
+          maxLength: 16
+        display_name:
+          type:
+          - string
+          - 'null'
+          maxLength: 191
+    AdminPrizeDisplayPlan:
+      type: object
+      additionalProperties: false
+      required:
+      - rows
+      - plan_checksum
+      properties:
+        rows:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required:
+            - id
+            - external_id
+            - registered_name
+            - revision
+            - before
+            - after
+            properties:
+              id:
+                type: string
+                format: uuid
+              external_id:
+                type: string
+              registered_name:
+                type: string
+              revision:
+                type: integer
+                minimum: 0
+              before:
+                $ref: '#/components/schemas/AdminPrizeDisplayValues'
+              after:
+                $ref: '#/components/schemas/AdminPrizeDisplayValues'
+        plan_checksum:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+    AdminPrizeDisplayApplied:
+      type: object
+      additionalProperties: false
+      required:
+      - data
+      - idempotent_replay
+      properties:
+        data:
+          type: object
+          additionalProperties: false
+          required:
+          - id
+          - changed_count
+          properties:
+            id:
+              type: string
+              format: uuid
+            changed_count:
+              type: integer
+              minimum: 0
+        idempotent_replay:
+          type: boolean
     AdminGachaVersionPrize:
       type: object
       additionalProperties: false
       required: [id, code, name, exchange_points, cost_price, is_visible, rank, presentation_asset, total_inventory, available_inventory, version_sort_order, revision, created_at, updated_at]
       properties:
+        grade_label:
+          type:
+          - string
+          - 'null'
+          maxLength: 16
+        display_name:
+          type:
+          - string
+          - 'null'
+          maxLength: 191
+        registered_name:
+          type: string
+          maxLength: 191
+        display_revision:
+          type: integer
+          minimum: 0
         external_id: {$ref: '#/components/schemas/AdminExternalId'}
         exchange_only: {type: boolean, description: 交換限定景品。発送不可。}
         shipping_only: {type: boolean}
@@ -9815,6 +10084,7 @@ components:
         price_points: {type: integer, minimum: 1}
         total_count: {type: integer, minimum: 1}
         minimum_exchange_points: {type: [integer, 'null'], minimum: 0}
+        effect_series: {type: [string, 'null'], enum: [pokezou, iseki, battle, orika, null]}
         daily_draw_limit: {type: integer, minimum: 0}
         audience_code: {type: string, enum: [all_users, first_time_users, line_users]}
         member_rank_mode: {type: string, enum: [none, at_least, only, at_most], default: none}
@@ -9848,6 +10118,7 @@ components:
         price_points: {type: integer, minimum: 0}
         total_count: {type: 'null', description: Login Gachas have no standard capacity.}
         minimum_exchange_points: {type: [integer, 'null'], minimum: 0}
+        effect_series: {type: [string, 'null'], enum: [pokezou, iseki, battle, orika, null]}
         daily_draw_limit: {type: integer, minimum: 0}
         audience_code: {type: string, enum: [all_users, first_time_users, line_users]}
         member_rank_mode: {type: string, enum: [none, at_least, only, at_most], default: none}
@@ -9951,6 +10222,7 @@ components:
           items: {$ref: '#/components/schemas/OpaqueId'}
         price_points: {type: integer, minimum: 1}
         total_count: {type: integer, minimum: 1}
+        effect_series: {type: [string, 'null'], enum: [pokezou, iseki, battle, orika, null]}
         daily_draw_limit: {type: integer, minimum: 0}
         audience_code: {type: string, enum: [all_users, first_time_users, line_users]}
         member_rank_mode: {type: string, enum: [none, at_least, only, at_most], default: none}
@@ -9984,6 +10256,7 @@ components:
           items: {$ref: '#/components/schemas/OpaqueId'}
         price_points: {type: integer, minimum: 1}
         total_count: {type: integer, minimum: 1}
+        effect_series: {type: [string, 'null'], enum: [pokezou, iseki, battle, orika, null]}
         daily_draw_limit: {type: integer, minimum: 0}
         audience_code: {type: string, enum: [all_users, first_time_users, line_users]}
         member_rank_mode: {type: string, enum: [none, at_least, only, at_most], default: none}
@@ -10180,6 +10453,7 @@ components:
         price_points: {type: integer, minimum: 1}
         total_count: {type: integer, minimum: 1}
         minimum_exchange_points: {type: [integer, 'null'], minimum: 0}
+        effect_series: {type: [string, 'null'], enum: [pokezou, iseki, battle, orika, null]}
         daily_draw_limit: {type: integer, minimum: 0}
         audience_code: {type: string, enum: [all_users, first_time_users, line_users]}
         member_rank_mode: {type: string, enum: [none, at_least, only, at_most], default: none}
@@ -10231,6 +10505,7 @@ components:
         price_points: {type: integer, minimum: 0}
         total_count: {type: 'null', description: Login Gachas have no standard capacity.}
         minimum_exchange_points: {type: [integer, 'null'], minimum: 0}
+        effect_series: {type: [string, 'null'], enum: [pokezou, iseki, battle, orika, null]}
         daily_draw_limit: {type: integer, minimum: 0}
         audience_code: {type: string, enum: [all_users, first_time_users, line_users]}
         member_rank_mode: {type: string, enum: [none, at_least, only, at_most], default: none}

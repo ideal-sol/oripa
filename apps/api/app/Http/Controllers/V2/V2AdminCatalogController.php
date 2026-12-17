@@ -106,6 +106,24 @@ final class V2AdminCatalogController
         );
     }
 
+    public function updatePrizeDisplay(Request $request, string $gachaId, string $versionId, string $prizeId): JsonResponse
+    {
+        return $this->mutation($request, fn (V2AdminAuthorizationContext $context): array =>
+            $this->mutations->updatePrizeDisplay($context, $gachaId, $versionId, $prizeId, (string) $request->header('Idempotency-Key', ''), $request->json()->all()));
+    }
+
+    public function previewPrizeDisplay(Request $request, string $gachaId, string $versionId): JsonResponse
+    {
+        return $this->handle($request, fn (V2AdminAuthorizationContext $context): array =>
+            $this->mutations->previewPrizeDisplay($context, $gachaId, $versionId, $request->json()->all()));
+    }
+
+    public function applyPrizeDisplay(Request $request, string $gachaId, string $versionId): JsonResponse
+    {
+        return $this->mutation($request, fn (V2AdminAuthorizationContext $context): array =>
+            $this->mutations->applyPrizeDisplay($context, $gachaId, $versionId, (string) $request->header('Idempotency-Key', ''), $request->json()->all()));
+    }
+
     public function previewPrizeImport(Request $request, string $gachaId, string $versionId): JsonResponse
     {
         return $this->handle($request, fn (V2AdminAuthorizationContext $context): array =>
@@ -1298,6 +1316,7 @@ final class V2AdminCatalogController
                 'code' => $exception->errorCode,
                 'request_id' => $requestId,
                 'retryable' => false,
+                ...array_intersect_key($exception->details, ['error_csv_base64' => true, 'error_count' => true]),
             ], $exception->status, [
                 'Content-Type' => 'application/problem+json',
                 'Cache-Control' => 'private, no-store',

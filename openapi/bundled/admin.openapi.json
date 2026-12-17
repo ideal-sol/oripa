@@ -2,7 +2,7 @@
   "openapi": "3.1.1",
   "info": {
     "title": "Oripa Admin API",
-    "version": "2.0.0-alpha.49",
+    "version": "2.0.0-alpha.50",
     "license": {
       "name": "UNLICENSED",
       "identifier": "LicenseRef-Proprietary"
@@ -7391,6 +7391,165 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/AdminGachaRankMutationResult"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
+    },
+    "/catalog/gachas/{gacha_id}/versions/{gacha_version_id}/prizes/{prize_id}/display": {
+      "patch": {
+        "operationId": "updateAdminPrizeDisplay",
+        "summary": "景品のグレードと表示名を訂正する",
+        "x-idempotency": "required",
+        "x-rate-limit": "none",
+        "x-cache-policy": "no-store",
+        "x-stability": "alpha",
+        "security": [
+          {
+            "adminSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/GachaId"
+          },
+          {
+            "$ref": "#/components/parameters/GachaVersionId"
+          },
+          {
+            "name": "prize_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminPrizeDisplayPatch"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "景品のグレードと表示名を訂正する",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminPrizeDisplayResult"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
+    },
+    "/catalog/gachas/{gacha_id}/versions/{gacha_version_id}/display-corrections/preview": {
+      "post": {
+        "operationId": "previewAdminPrizeDisplay",
+        "summary": "景品表示訂正CSVの差分を確認する",
+        "x-idempotency": "safe",
+        "x-rate-limit": "none",
+        "x-cache-policy": "no-store",
+        "x-stability": "alpha",
+        "security": [
+          {
+            "adminSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/GachaId"
+          },
+          {
+            "$ref": "#/components/parameters/GachaVersionId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminPrizeDisplayCsv"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "景品表示訂正CSVの差分を確認する",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminPrizeDisplayPlan"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
+    },
+    "/catalog/gachas/{gacha_id}/versions/{gacha_version_id}/display-corrections/apply": {
+      "post": {
+        "operationId": "applyAdminPrizeDisplay",
+        "summary": "景品表示訂正CSVを確定する",
+        "x-idempotency": "required",
+        "x-rate-limit": "none",
+        "x-cache-policy": "no-store",
+        "x-stability": "alpha",
+        "security": [
+          {
+            "adminSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/GachaId"
+          },
+          {
+            "$ref": "#/components/parameters/GachaVersionId"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminPrizeDisplayApply"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "景品表示訂正CSVを確定する",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminPrizeDisplayApplied"
                 }
               }
             }
@@ -18268,6 +18427,11 @@
           "percentage"
         ],
         "properties": {
+          "source_version_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "コピー元の版。景品IDと組み合わせて現在の表示訂正を引き継ぐ。"
+          },
           "source_prize_id": {
             "type": "string",
             "format": "uuid",
@@ -18679,6 +18843,19 @@
               "null"
             ],
             "minimum": 1
+          },
+          "effect_series": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "pokezou",
+              "iseki",
+              "battle",
+              "orika",
+              null
+            ]
           },
           "daily_draw_limit": {
             "type": "integer",
@@ -24671,6 +24848,227 @@
           }
         }
       },
+      "AdminPrizeDisplayPatch": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "expected_revision"
+        ],
+        "properties": {
+          "grade_label": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 16
+          },
+          "display_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 191
+          },
+          "expected_revision": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "AdminPrizeDisplayResult": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "data",
+          "idempotent_replay"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "grade_label",
+              "display_name",
+              "revision"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "grade_label": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "maxLength": 16
+              },
+              "display_name": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "maxLength": 191
+              },
+              "revision": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          },
+          "idempotent_replay": {
+            "type": "boolean"
+          }
+        }
+      },
+      "AdminPrizeDisplayCsv": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "file_name",
+          "content_base64"
+        ],
+        "properties": {
+          "file_name": {
+            "type": "string",
+            "maxLength": 191
+          },
+          "content_base64": {
+            "type": "string",
+            "maxLength": 1398104
+          }
+        }
+      },
+      "AdminPrizeDisplayApply": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "file_name",
+          "content_base64",
+          "plan_checksum"
+        ],
+        "properties": {
+          "file_name": {
+            "type": "string",
+            "maxLength": 191
+          },
+          "content_base64": {
+            "type": "string",
+            "maxLength": 1398104
+          },
+          "plan_checksum": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          }
+        }
+      },
+      "AdminPrizeDisplayValues": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "grade_label",
+          "display_name"
+        ],
+        "properties": {
+          "grade_label": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 16
+          },
+          "display_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 191
+          }
+        }
+      },
+      "AdminPrizeDisplayPlan": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "rows",
+          "plan_checksum"
+        ],
+        "properties": {
+          "rows": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "id",
+                "external_id",
+                "registered_name",
+                "revision",
+                "before",
+                "after"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "external_id": {
+                  "type": "string"
+                },
+                "registered_name": {
+                  "type": "string"
+                },
+                "revision": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "before": {
+                  "$ref": "#/components/schemas/AdminPrizeDisplayValues"
+                },
+                "after": {
+                  "$ref": "#/components/schemas/AdminPrizeDisplayValues"
+                }
+              }
+            }
+          },
+          "plan_checksum": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          }
+        }
+      },
+      "AdminPrizeDisplayApplied": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "data",
+          "idempotent_replay"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "changed_count"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "changed_count": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          },
+          "idempotent_replay": {
+            "type": "boolean"
+          }
+        }
+      },
       "AdminGachaVersionPrize": {
         "type": "object",
         "additionalProperties": false,
@@ -24691,6 +25089,28 @@
           "updated_at"
         ],
         "properties": {
+          "grade_label": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 16
+          },
+          "display_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 191
+          },
+          "registered_name": {
+            "type": "string",
+            "maxLength": 191
+          },
+          "display_revision": {
+            "type": "integer",
+            "minimum": 0
+          },
           "external_id": {
             "$ref": "#/components/schemas/AdminExternalId"
           },
@@ -25217,6 +25637,19 @@
             ],
             "minimum": 0
           },
+          "effect_series": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "pokezou",
+              "iseki",
+              "battle",
+              "orika",
+              null
+            ]
+          },
           "daily_draw_limit": {
             "type": "integer",
             "minimum": 0
@@ -25397,6 +25830,19 @@
               "null"
             ],
             "minimum": 0
+          },
+          "effect_series": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "pokezou",
+              "iseki",
+              "battle",
+              "orika",
+              null
+            ]
           },
           "daily_draw_limit": {
             "type": "integer",
@@ -25771,6 +26217,19 @@
             "type": "integer",
             "minimum": 1
           },
+          "effect_series": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "pokezou",
+              "iseki",
+              "battle",
+              "orika",
+              null
+            ]
+          },
           "daily_draw_limit": {
             "type": "integer",
             "minimum": 0
@@ -25928,6 +26387,19 @@
           "total_count": {
             "type": "integer",
             "minimum": 1
+          },
+          "effect_series": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "pokezou",
+              "iseki",
+              "battle",
+              "orika",
+              null
+            ]
           },
           "daily_draw_limit": {
             "type": "integer",
@@ -26619,6 +27091,19 @@
             ],
             "minimum": 0
           },
+          "effect_series": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "pokezou",
+              "iseki",
+              "battle",
+              "orika",
+              null
+            ]
+          },
           "daily_draw_limit": {
             "type": "integer",
             "minimum": 0
@@ -26853,6 +27338,19 @@
               "null"
             ],
             "minimum": 0
+          },
+          "effect_series": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "pokezou",
+              "iseki",
+              "battle",
+              "orika",
+              null
+            ]
           },
           "daily_draw_limit": {
             "type": "integer",

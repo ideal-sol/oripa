@@ -63,6 +63,7 @@ EXPECTED_V2_SCHEMA_INVENTORY = [
     "public.catalog_gacha_rank_video_revisions",
     "public.catalog_gacha_ranks",
     "public.catalog_gacha_tags",
+    "public.catalog_gacha_version_prize_display",
     "public.catalog_gacha_version_prizes",
     "public.catalog_gacha_version_ranks",
     "public.catalog_gacha_version_tags",
@@ -71,6 +72,7 @@ EXPECTED_V2_SCHEMA_INVENTORY = [
     "public.catalog_import_runs",
     "public.catalog_minimum_guarantees",
     "public.catalog_presentation_assets",
+    "public.catalog_prize_display_history",
     "public.catalog_prizes",
     "public.catalog_probability_entries",
     "public.catalog_probability_stages",
@@ -608,6 +610,9 @@ def rollback_and_reapply_latest(
     prefix = ["run", "--rm", "--no-deps"] if one_shot else ["exec", "-T"]
     latest = sorted((repository / MIGRATION_PATH).glob("*.php"))[-1].name
     forward_only_messages = {
+        "2026_12_14_000123_add_grade_label_to_draw_results.php": "Retain recorded draw grades and use a forward correction.",
+        "2026_12_15_000124_add_current_gacha_effect_series.php": "Retain the current Gacha effect series and use a forward correction.",
+        "2026_12_14_000122_add_version_prize_display_and_effect_series.php": "Retain version prize display history and use a forward correction.",
         "2026_11_24_000119_create_v2_user_conversion_events.php": "Retain conversion evidence and use a forward correction.",
         "2026_11_27_000120_add_v2_stripe_checkout.php": "Retain Stripe checkout and progress history and use a forward correction.",
         "2026_12_02_000121_add_stripe_attempt_link_display.php": "Retain the Stripe attempt request snapshot and use a forward correction.",

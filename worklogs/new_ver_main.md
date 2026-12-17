@@ -1,3 +1,180 @@
+## FASTAUTH-20261215 — Align Fast browser authentication with OLD Test
+
+R3 / Strict Change / Application Runtime Activation immediate. Issue none.
+Human requests the existing OLD Test Storefront credentials and no HTTP Basic
+on Admin. Keep the application login and MFA, the separate machine probe and
+the protected revision check. Update Fast ingress, HTTPS checks, tests and
+runbook only. All 19 local preview and TLS ingress tests passed. Verify both
+public hosts after deployment. Keep application generations and data intact.
+
+## FASTBURST-20261215 — Bound OLD Test Fast Preview relay reads
+
+R3 / Strict Change / Application Runtime Activation immediate. Issue none.
+OLDFAST-IMAGE-HMR-FIX-20261215 follow-up to #795. A browser burst exhausted
+the Unix listener backlog. Recovered Formal and reproduced the 502 locally.
+Queue reads per socket without retrying mutations. Handle the development
+overlay font only on an exact same-origin GET. Retain the reviewed application
+generations, Basic challenge, page checks and storage isolation. Verify
+parallel reads, both public browser surfaces and Formal recovery readiness.
+
+## FASTHMR-20261215 — OLD Test Fast Preview public images and HMR
+
+R3 / Strict Change / Application Runtime Activation immediate. Issue none.
+Human task OLDFAST-IMAGE-HMR-FIX-20261215 authorizes OLD Test only.
+Route exact public raster reads through existing publication checks and pin
+same-origin HMR upgrades to the selected dev sockets. Keep Basic authentication,
+realm isolation, ordinary API markers and private no-store responses.
+Disposable TLS ingress tests cover allowed and denied reads and upgrades.
+The PR records fixed-head checks and review. Verify both browser surfaces
+after adoption and select Formal for recovery. No migration or application edits.
+
+## PRODAUTH-20261216 — Production source authority for #796
+
+R3 / Strict Change / Application Runtime Activation deferred. Issue none.
+Human selected the #796 squash dea0b3c6ba70f0b2d449f3ab9824aa0c27394fb1 for NEWPROD-20261216.
+Use Change ID SEC-20261216 from the reviewed task and PR title.
+Reviewed HEAD 37ff990a9e0d79992ac3868504ad34cef3db4870 and squash share tree
+72cafffc852efcc175b7cf9b3a4b7943eb3d1481. PR checks passed on 49557432452.
+Require main run 49567743094 and the authority PR checks and fresh review
+before the conditionally approved authority merge. The build workflow uses
+protected main as its authority and the #796 squash as its runtime source.
+
+Keep #791 behavior and the 13 production OS package fixes. Preserve REL-062
+from #785 / #786, artifact 16752385417, and the 124 V2 migration files.
+Only 000122 prize display and effects, 000123 grade label and 000124 current
+effect series extend ledger 121. Exclude #780, purchase rights and alpha.63.
+Plan API, Admin and API-dependent workers and timers. Package Agency only.
+Keep Agency #566 and bind Storefront #312 separately. activation_authorized=false.
+No issuance, waiver, migration, runtime change or Production GO. Retain the
+existing deployment and use reviewed metadata changes for any reversal.
+
+## SEC-20261216 — Production image security maintenance
+
+R3 / Strict Change / Application Runtime Activation deferred. Issue none.
+For NEWPROD-20261216, pin installed Apache and glibc packages in the API
+production stage. Match the Admin BusyBox and OpenSSL pins in the bundled
+Agency production image. The release runbook requires security checks for
+new images. Agency activation remains out of scope.
+Debian resolved eight ARM64 upgrades with no additions or removals.
+The isolated amd64 PHP 8.4.28 and Apache loopback check passed.
+Verified Alpine aarch64 availability for all five existing packages.
+PR #796 initially failed policy on missing headings. Corrected the PR
+metadata and validated the declared paths against the diff.
+Keep #791 application behavior, REL-062, migrations through 124, preview and
+base images unchanged. Record checks and review on the draft PR.
+A later authority change and formal image scans require separate approval.
+No merge, issuance, waiver, migration or rollout. activation_authorized=false.
+
+## NEWPROD-20261216 — Prepare production source authority for PR #791
+
+R3 / Strict Change / Application Runtime Activation deferred. Issue none.
+Human selected Platform #791 and Storefront #312 for authority preparation only.
+The workflow uses protected main after authority merge. Keep the runtime fixed at
+e701bd6ac46d213f598672e626dc6c297caea09b, reviewed HEAD 536db46ec1f93a7d76ae53cc268c15da413e0b0a,
+common tree c78229a9a4fc7a8083f5d72b8d83cc312ed83c84. Both CI runs 49505539424
+and 49509420576 passed all five checks. The Draft PR records its own checks and review.
+
+REL-062 uses contract source #785 (1f4672a833a59f9aac58a15ccd8ded942d557046),
+ledger #786 and artifact 16752385417 from run 49288629407. Reuse Client/Testkit
+alpha.62, Public alpha.56, Admin alpha.50, Webhook alpha.48 and Site Schema alpha.23.
+Storefront #312 (a64cacbafec52790f322c557d8f21acc9090be14) needs its own authority
+bound to the eventual Platform authority squash. Preserve existing brand keys and
+verify delivery of the five additional effect images before rollout.
+
+Plan API, Admin and API-dependent workers and timers. The ARM64 agency build
+packages all three images. Keep the running Agency unchanged. The only planned
+ledger transition is 121 → 122 → 123 → 124, in this order under
+`apps/api/database/migrations-v2/` (SHA-256):
+
+- `2026_12_14_000122_add_version_prize_display_and_effect_series.php` — `b14b0477f4535ce53e65cbfe0dd7c72fcac580ff30636fb2232b1f4e64b5539f`
+- `2026_12_14_000123_add_grade_label_to_draw_results.php` — `48d8822bb5fdb11e664f2ca92225645f8b3c948b760d82fc714a7e573b75dcb0`
+- `2026_12_15_000124_add_current_gacha_effect_series.php` — `ccc7eb21d7b2f3e188c27996f49bdf94838fdca3fa5bb190097b2bd628207615`
+
+Exclude #780, purchase rights, 000125, alpha.63 and OLD Test tooling from rollout.
+Keep provider and feature settings unchanged. No formal build, issuance, migration,
+deployment, activation or Production GO is authorized here. Retain the #767 executor
+and forward-only recovery. This metadata change can be reverted by protected PR.
+
+## FASTDB-20261215 — verify the exact OLD Test migration server address
+
+Strict Change / R3 / Application Runtime Activation deferred. Base e701bd6ac46d213f598672e626dc6c297caea09b. Dedicated worktree and task policy FASTDB-20261215. No Issue or source lock. No migration creation, allocation or application. The Human authorized a Draft PR and verification only.
+
+PostgreSQL 17 casts an IPv4 inet to text with a /32 suffix. Use host(inet_server_addr()) to match the exact registered address. Keep every existing endpoint, role, cluster and Formal image check. Both regressions caught the previous behavior. Nine database tests passed with the isolated TCP fixture. Additional isolated checks rejected a different IPv4 address, NULL from a Unix socket, an incorrect cluster, another role, excess privileges and mismatched DSN fields. Host adoption, application release, public switching and Production remain out of scope. The PR records exact-head CI and Strict review.
+
+## EFFECT-SERIES-EDIT-20261215 — Edit the current series of a published standard Gacha
+
+Strict Change / R3 / Application Runtime Activation deferred. Issue none.
+The GitHub transport and CI identifier EDIT-20261215 maps to this task.
+Dedicated branch feat/EFFECT-SERIES-EDIT-20261215 started on protected main
+f9e575ba71054f614437f1d2f305369795f82a6c. Integrated main 5ef35e0bd97bd74c587664306cd5981ea89e5d7c.
+Human approved migration 000124
+under the allocation lock and deferred #780 to 000125. No peer source changes.
+
+Use the existing presentation update and save action. Preserve explicit clears
+and copy the current setting on draft restoration. Both detail URLs require
+revalidation. A forward-only migration seeds the current series from published
+snapshots and tracks publication by either runtime during rollout.
+Verified the protected 123 to 124 upgrade in isolated PostgreSQL, legacy writes,
+Admin form behavior and lifecycle tests. The PR records exact results and CI.
+No contract or dependency changes, shared migration or runtime activation.
+Keep the column on rollback and use a forward correction for presentation data.
+
+The first DB smoke run retained the trigger function across table recreation.
+Use the existing replaceable function convention for repeated clean installs.
+Admin CI passed all 586 tests including the two local timeout cases.
+
+## OLDFAST-MIG-20261215 — pre-merge OLD Test migrations (Task ID MIG-20261215)
+
+Draft PR #792 initially failed policy validation because the change name was used as the Task ID. Use the migration subtask ID in policy, PR and review. No policy exceptions or workflow changes. Verified rollback when a backfill exceeds the reviewed row budget.
+
+Strict Change / R3 / Application Runtime Activation deferred. Base 5ef35e0bd97bd74c587664306cd5981ea89e5d7c. The Human authorized a Draft PR and isolated verification. No business migration created, reserved or applied to the shared database. The extension stays off the host pending separate adoption. The previous controller stays in Formal mode.
+
+Use offline Laravel rendering, reviewed SQL and a bounded transactional OLD Test operator. Preserve allocations across postponement. Reconcile prior Formal files and exact receipts separately from ordinary pending changes. Leave Production policy and application code unchanged. PostgreSQL 17 rehearsal used the actual effect-series migration from reviewed source 3d6371dad02aff4255d005c54279f80fd32efd2a with representative isolated rows. Checked the historical fallback, old publication writes, clear, CHECK failure, idempotent reuse, Schema Builder grants, concurrent exclusion and failure recovery. The PR records final checks and review. Roll back applications independently and repair shared data forward.
+
+## OLDFAST-20261215 — pre-PR OLD Test browser review
+
+Strict Change / R3 / Application Runtime Activation deferred. The revised Human decision supersedes the disposable candidate database and separate host proposal. Both modes use the existing OLD Test URLs and one test database. Preview sessions and outbox have separate tables. Formal retains provider traffic. The controller selects one browser mode for all three surfaces and restores the prior selection on failure. Deployment and mode selection use distinct recovery journals. Pre-applied additive migration receipts bind Git blobs to the formal ledger. No live switch, database change or host adoption during source review.
+
+The first disposable API test exposed an incorrect default migration path. The corrected run applied 123 V2 migrations to an empty private database, seeded a catalog fixture and returned HTTP 200 from Laravel health and the public catalog. The local test including cleanup took 304.8 seconds. The host-socket absence and kernel egress denial checks passed in an offline non-root validation container. No canonical database, migration allocation or published contract changed. The focused suite covers interruption recovery, stale ingress generation and rejection of a preview receipt by the formal ARM64 artifact verifier.
+
+Unpushed fixture commits rendered their marker in Storefront HTML in 619.7 seconds and Admin HTML in 375.2 seconds. The Storefront fixture also served its modified CSS. These measurements cover cold offline Next.js candidates on an already seeded engine. To accelerate successive stylesheet edits, the controller can update a parked dev process after comparing immutable source trees, then verify the emitted CSS before publishing.
+
+A local unpublished public operation reached the compiled Site Testkit and the paired Storefront page returned 200. Two subsequent single-file CSS commits on the warm Next.js fixture produced verified stylesheet changes in 27.0 and 21.0 seconds. This exercise used local sockets and non-root application processes. Public DNS, origin adoption, PC/mobile browser checks and the public end-to-end timings await the host phase.
+
+Human accepted the measured cold start. Pre-merge review added a bidirectional public-contract source comparison for independently deployed API and Storefront generations, including rollback. Fifteen focused regressions passed. The ingress runbook now verifies the named TLS vhost and Basic challenge before publishing DNS. Formal squash merge awaits a further Human decision.
+
+The shared-mode fixture exercised desktop and mobile Chromium contexts, including stale writes after switching both ways. An isolated PostgreSQL fixture exercised the Laravel ledger and repeated application of a test-only additive change. The first revised CI event carried the previous changed-path list. The PR now declares the complete scope.
+
+The adopted Formal Storefront baseline is #312 at a64cacbafec52790f322c557d8f21acc9090be14. The controller now requires its internal HTTP 200 before and after selecting Formal, alongside the API probe and public Basic and Admin checks. The regression covers connection refusal before switching and a failed upstream after a successful Basic challenge.
+
+## OLDGLIBC-20261215 — OLD Test API glibc maintenance
+
+Strict Change / R3 / Application Runtime Activation deferred. Issue none.
+Pin the four affected Bookworm glibc packages in the OLD Test image stage.
+The administrator can retire the rejected integrated plan after confirming
+its failed scan, build-only effects, unchanged serving identities, open
+admission and original ledger. The writer fence binds the replacement source
+to its enrolled PHP recipe and the two reviewed Composer blobs.
+
+## OLDFENCE-20261214 — Verify shared writer dependencies across the OLD Test API switch
+
+Strict Change / R3 / Application Runtime Activation deferred. Issue none.
+The site administrator can enroll the reviewed source and Composer lock blob
+for each side of this transition. The fence verifies every enrolled shared
+writer input against both serving and selected source trees, including resume
+and recovery. Host registration retains the prior binding for recovery.
+
+## OLDGRADE-20261214 — OLD Test direct draw contract enrollment
+
+Strict Change / R3 / Application Runtime Activation deferred. Issue none.
+Bind the reviewed draw display changes to their issued contract bytes and the
+serving Storefront consumer. Verify the publisher's ledger receipt. Reconcile
+the failed build-only predecessor against its failure evidence and accepted
+successor under the deployment locks. Preserve both journals, persist the
+retirement separately and block further execution of the retired selection.
+The PR records the fixed-head review and checks. Host adoption and application
+activation are separate operations.
+
 ## ADMINNODE-20261211 — OLD Test Admin Node verification
 
 Strict Change / R3 / Application Runtime Activation deferred. Issue none.
@@ -15140,9 +15317,47 @@ Canonical build for reuse and read-only route verification. The PR records the
 fixed-head checks. Host adoption is recorded separately under the existing lock.
 The next requested feature deployment measures ordinary end-to-end acceptance.
 
+## EFFECTGRADE-20261214 — 演出シリーズと版ごとの景品表示訂正
+
+Strict Change / R3 / Application Runtime Activation deferred. Issue #781, Draft PR #782. Base 3f821cb38b13dafce3d39a27aa74aa42daba32ce.
+
+v1.9に基づき、公開版に演出シリーズを保持し、版ごとの景品に表示名とグレードの訂正を保持する。管理一覧・個別更新とCSVの確認・確定をManageCatalogの対象とした。訂正は版や当選のスナップショットから分離し、景品ラインナップ、初回抽選、結果再取得、冪等再送の応答時に読み取る。購入・抽選・在庫処理、景品マスタとバナーCSV、Notion連携には変更を加えない。
+
+Humanの発行順決定をMigration Allocation Lock下で共有台帳へ記録。#782が2026_12_14_000122を先に使用し、#780担当に同日付の000123を割り当てた。双方の旧Migrationは未Mergeで、共有環境への適用記録はない。旧定義の本番データの巻き戻しや登録時データの補完は行っていない。
+
+Release候補はPublic alpha.55、Admin alpha.50、Client/Testkit alpha.61。Site Schema alpha.23を参照する。チャージオリパの後続候補はPublic alpha.56、Admin alpha.51、Client/Testkit alpha.62。#780は今回のOLD Test対象外。両PRの正式Merge、正式Artifact発行、共有環境へのMigration適用、CDNアップロード、Runtime反映には別途Human承認が必要。
+
+公開詳細のID・slugは既存の公開キャッシュ設定を維持。抽選結果はno-store。公開詳細をキャッシュ経由で読む場合の反映時間は保証しない。先方確認中の運用事項と未提供の演出素材は別途引継ぐ。検証結果と最終HEADはDraft PRに記録する。
+
+DB shard 2の1,000回抽選はp95が2,276.691msで基準の2,000msを超過した。隔離PostgreSQLで同じ抽選結果を用いて比較すると、従来の表示訂正クエリは同一景品の当選1,000件を返した。訂正の存在する版別景品だけを取得するよう修正し、返却行数は訂正なしで0行、訂正1件で1行になった。各条件20組の交互計測で応答内容は一致し、表示処理の中央値はそれぞれ7.24msから4.86ms、92.57msから37.27msに短縮した。CIの失敗標本にはSQLの個別時間がなく、超過の全量は帰属できない。Predis単独更新のPR #783を取り込んだHEADで、既存の全shardの基準を再検証する。
+
+Predis v3.8.1の正式Squashを統合。統合直後のPRイベントは旧Base SHAを捕捉しPolicy Gateで停止した（Run 49246345540）。PR本文を保護mainおよび実差分48パスと照合し、修正済みメタデータを伴う新しいPRイベントで正式検証する。
+
 ## DEPSEC-20261211 — Composer security prerequisite for #775
 
 Strict Change / R3 / Application Runtime Activation deferred. Issue none.
 The Node 22.24.0 merge preflight classified the three engine manifests as a dependency change. Fresh locked audits returned 21 unapproved Composer findings across four packages and zero pnpm findings. Every remaining unapproved finding blocks this PR class.
 The minimum patched versions are Predis 3.7.1, Laravel 13.46.0, Guzzle 7.17.4 and CommonMark 2.10.9. Guzzle requires promises ^2.6.2 and psr7 ^2.13.7, locked at their minimums. The solver updated six runtime records with zero additions or removals. All other records, development dependencies, composer.json and lock metadata are identical. Composer validate and the fresh locked audit passed.
 The PR records fixed-head checks and review. OLD Test image acceptance and activation require separate authorization.
+
+## PREDIS-20261214 — Predis security maintenance
+
+Strict Change / R3, Application Runtime Activation deferred. The locked Predis runtime package moves from v3.7.1 to v3.8.1 for GHSA-wv76-v8xg-gx83. The existing Composer constraint admits the patched version. The solver updated one package, with zero additions or removals. No shared environment operation. Final-HEAD checks and review are recorded on the Draft PR.
+
+## REL-061 — Bundle alpha.61 publication ledger
+
+R3 / Strict Change / Runtime Activation none. Reconciled Artifact 16734958906 against its exact-ID readback, preserving all 40 predecessors and clearing the candidate. Storefront adoption is a separate change. Artifact Release Lock stays held through ledger merge and closeout. [Release record](../docs/operations/releases/storefront-contract-artifact.md#rel-061-effect-series-and-version-prize-display-corrections-contract-alpha61-reconciliation).
+
+## GRADEATDRAW-20261214 — Record the grade at draw time
+
+Strict Change / R3. Application Runtime Activation deferred. The draw transaction reads grade labels in its existing prize metadata query. One request uses one version and the unique version/prize relation, so repeated wins of the same prize share a grade even when an administrator edits the lineup concurrently. This read acquires no additional row locks. Bulk result insertion stores the grade alongside the win. Results from before this change, exchange-only prizes and point returns have no recorded grade.
+
+The initial response, result retrieval and idempotent replay use the recorded grade and the current corrected name. The existing response body and prize ownership history remain intact. The Draft PR records final-head validation and the 1,000-draw performance gate. Shared migration application, artifact publication and runtime activation require separate approval.
+
+Migration 000123 is reserved for this change under the allocation lock. The subsequent charge feature retains migration 000124, Public alpha.57, Admin alpha.51 and Client/Testkit alpha.63. Human approved an Alpha-only breaking transition for the recorded-grade semantics: Public alpha.56 and Client/Testkit alpha.62 with the predecessor Admin alpha.50, Webhook alpha.48 and Site Schema alpha.23. The planned direct OLD Test adoption of alpha.62 requires its published release and separate authorization.
+
+## REL-062 — Bundle alpha.62 publication ledger
+
+R3 / Strict Change / Runtime Activation none. Reconciled Artifact 16752385417 against its exact-ID readback, preserving all 41 predecessors and clearing the candidate. Storefront adoption is a separate change. Artifact Release Lock stays held through ledger merge and closeout. [Release record](../docs/operations/releases/storefront-contract-artifact.md#rel-062-draw-time-grade-snapshots-contract-alpha62-reconciliation).
+
+The first ledger CI exposed an account-closure test that applied the historical alpha.52 non-breaking classification to the latest release. The test verifies the original alpha.51 and alpha.52 classifications and the approved alpha.62 breaking classification separately.

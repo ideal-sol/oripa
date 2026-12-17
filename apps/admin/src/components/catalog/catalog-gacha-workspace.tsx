@@ -190,6 +190,7 @@ export function CatalogGachaWorkspace({
         purchase_right_unit_amount: draft.purchase_right_unit_amount ?? null,
         purchase_right_max_count: draft.purchase_right_max_count ?? null,
         category_id: draft.categoryId,
+        effect_series: draft.effectSeries,
         daily_draw_limit: draft.dailyDrawLimit,
         first_time_eligible_days: draft.firstTimeEligibleDays,
         description: draft.description,

@@ -175,6 +175,35 @@ describe("Gacha lifecycle editing", () => {
     expect(screen.queryByRole("option", { name: "予約公開" })).not.toBeInTheDocument();
   });
 
+  it.each(["draft", "published", "sales_paused", "unpublished"] as const)("selects and clears the effect series while %s", async (status) => {
+    const start = "2026-08-01T00:00:00Z";
+    renderForm({ ...gacha(status, start), first_published_at: status === "draft" ? null : start });
+    await screen.findByText("Category A");
+    const series = screen.getByLabelText(/演出シリーズ/u);
+    expect(series).toBeEnabled();
+    expect(series).toHaveValue("");
+    for (const value of ["pokezou", "iseki", "battle", "orika", ""]) {
+      fireEvent.change(series, { target: { value } });
+      expect(series).toHaveValue(value);
+    }
+  });
+
+  it("loads the published series and submits its explicit removal through the existing save action", async () => {
+    const current = gacha("published", "2026-08-01T00:00:00Z");
+    if (!current.current_version) throw new Error("Published version required");
+    current.current_version.effect_series = "pokezou";
+    const submit = vi.fn().mockResolvedValue(undefined);
+    render(<CatalogGachaCoreForm current={current} mode="edit" onCancel={vi.fn()} onSubmit={submit} />);
+    await screen.findByText("Category A");
+    const series = screen.getByLabelText(/演出シリーズ/u);
+    expect(series).toHaveValue("pokezou");
+    fireEvent.change(series, { target: { value: "" } });
+    fireEvent.click(screen.getByText("編集内容を保存"));
+    await waitFor(() => expect(submit).toHaveBeenCalledWith(expect.objectContaining({
+      effectSeries: null, managementStatus: "published",
+    })));
+  });
+
   it("keeps every core field editable for a Draft", async () => {
     renderForm(gacha("draft", "2026-08-01T00:00:00Z"));
 

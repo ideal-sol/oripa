@@ -24,6 +24,7 @@ final class V2PrizeImportPlan
         $ranks = DB::table('catalog_gacha_ranks')->where('gacha_id', $gacha->id)
             ->orderBy('id')->when($lock, fn ($query) => $query->sharedLock())->get()->keyBy('rank_master_id');
         $library = app(V2ContentContactAdminService::class)->prizeLibraryEntries(array_column(array_column($csv['rows'], 'values'), '管理ID'), $lock);
+        $display = V2PrizeDisplay::rows($version->id)->whereNotNull('d.revision')->get()->keyBy('id');
         $existing = [];
         foreach ($relations as $relation) {
             $prize = $prizes->get($relation->prize_id);
@@ -127,6 +128,14 @@ final class V2PrizeImportPlan
             if ($after['exchange_only'] && ($after['shipping_only'] || $after['exchange_points'] < 1)) {
                 $errors[] = $this->message($row, '発送のみ', 'VALUE_INVALID', '交換限定景品は発送のみ不可・交換ポイント1以上が必要です。');
             }
+            if (array_key_exists('グレード', $values)) {
+                $before['grade_label'] = $display->get($relation?->id)?->grade_label;
+                try {
+                    $after += V2PrizeDisplay::values(['grade_label' => $values['グレード']], $after['exchange_only']);
+                } catch (V2CatalogException $exception) {
+                    $errors[] = $this->message($row, 'グレード', 'GRADE_LABEL_INVALID', $exception->getMessage());
+                }
+            }
             $changes = [];
             foreach ($after as $field => $value) {
                 if (($before[$field] ?? null) !== $value) {
@@ -139,7 +148,8 @@ final class V2PrizeImportPlan
             $action = $prize === null ? 'create' : ($changes === [] ? 'unchanged' : 'update');
             $summary[$action]++;
             $rows[] = ['row' => $row, 'external_id' => $externalId, 'action' => $action, 'changes' => $changes];
-            $operations[] = compact('action', 'externalId', 'prize', 'relation', 'inventory', 'master', 'gachaRank', 'asset', 'after');
+            $displayOnly = array_column($changes, 'field') === ['grade_label'];
+            $operations[] = compact('displayOnly', 'action', 'externalId', 'prize', 'relation', 'inventory', 'master', 'gachaRank', 'asset', 'after');
             if ($after['quantity'] === 0) {
                 $warnings[] = $this->message($row, '枚数', 'ZERO_QUANTITY', '枚数が0です。');
             }
@@ -171,7 +181,7 @@ final class V2PrizeImportPlan
         } catch (V2CatalogException) {
             $errors[] = $this->message(null, '枚数', 'INVENTORY_TOTAL_EXCEEDED', '枚数の合計がガチャの総口数を超えています。');
         }
-        $state = [$gacha, $version, $csv, $relations->all(), $prizes->all(), $inventories->all(), $masters->all(), $ranks->all(), $library, $rows, $errors];
+        $state = [$gacha, $version, $csv, $relations->all(), $prizes->all(), $inventories->all(), $masters->all(), $ranks->all(), $library, $display->all(), $rows, $errors];
 
         return ['public' => ['plan_checksum' => hash('sha256', json_encode($state, JSON_THROW_ON_ERROR)),
             'summary' => $summary, 'rows' => $rows, 'warnings' => $warnings], 'errors' => $errors, 'operations' => $operations];

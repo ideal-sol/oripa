@@ -59,6 +59,19 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks());
 
 describe("Canonical Gacha Rank and Prize manager", () => {
+  it("saves a published prize correction with the display revision", async () => {
+    const prize = { ...gachaPrize(), registered_name: "登録時の景品", display_name: "以前の訂正", display_revision: 7, grade_label: null };
+    vi.mocked(AdminApiClient.prototype.listGachaVersionPrizes).mockResolvedValue({ items: [prize], version_revision: 21 });
+    const save = vi.spyOn(AdminApiClient.prototype, "updatePrizeDisplay").mockResolvedValue({ data: { revision: 8 } });
+    render(<CatalogGachaRankPrizeManager canManage presentationOnly gachaId={GACHA_ID} version={version("published")} />);
+    fireEvent.click(await screen.findByText("景品の表示訂正"));
+    expect(screen.getByText("登録時の景品名：登録時の景品")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("グレード"), { target: { value: "PSA9" } });
+    fireEvent.click(screen.getByText("表示を保存", { selector: "button" }));
+    await waitFor(() => expect(save).toHaveBeenCalledWith(GACHA_ID, VERSION_ID, prize.id,
+      { expected_revision: 7, grade_label: "PSA9", display_name: "以前の訂正" }, expect.any(String)));
+  });
+
   it("F4 confirms identity, prevents duplicate removal and reloads the revision", async () => {
     vi.mocked(AdminApiClient.prototype.listGachaVersionPrizes).mockResolvedValue({ items: [{ ...gachaPrize(), external_id: "CARD-A" }], version_revision: 3 });
     let complete!: () => void;

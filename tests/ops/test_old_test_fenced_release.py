@@ -100,6 +100,63 @@ class FencedReleaseTest(unittest.TestCase):
             check.drain_requests({}, {"api_port": 80, "forward_sockets": [str(path)]}, lambda: None)
             self.assertEqual(inspect.call_count, 4)
 
+    def test_composer_transition_checks_both_revisions_forward_resume_and_recovery(self):
+        path = "apps/api/composer.lock"
+        old, new = release.COMPOSER_TRANSITION
+        pins = dict(release.COMPOSER_TRANSITION)
+        inputs = {path: pins, "routes/file.php": "c" * 40}
+        spec = {"permit_directory": str(self.root), "unfenced_writer_inputs": inputs,
+                "switch_sources": [old, new]}
+        site = {"database": {"source_repository": "fixture", "writer_fence": spec}}
+        labels = {}
+        plan = dict(self.plan, targets=["api"], migration={"files": []})
+        objects = {f"{sha}:{path}": oid for sha, oid in pins.items()}
+        objects.update({f"{sha}:routes/file.php": "c" * 40 for sha in pins})
+        with patch.object(release.host, "config", return_value=site), patch.object(
+                release.host, "container", return_value={"Config": {"Labels": labels}}), patch.object(
+                release.host, "checked_file", return_value=b'{"operations":{"prepare-evidence":{}}}'), patch.object(
+                release.host, "run", side_effect=lambda argv: objects[argv[-1]].encode()) as git:
+            for serving, target in ((old, new), (new, new), (new, old), (old, old)):
+                labels["org.opencontainers.image.revision"] = serving
+                plan["sources"] = {release.simple.PLATFORM: {"sha": target}}
+                git.reset_mock()
+                self.assertIsInstance(release.select(plan, {}, Mock(), Mock()), release.WriterFence)
+                self.assertEqual({call.args[0][-1] for call in git.call_args_list},
+                                 {f"{sha}:{name}" for sha in {serving, target} for name in inputs})
+            for name in inputs:
+                with patch.dict(objects, {f"{old}:{name}": "0" * 40}):
+                    with self.assertRaisesRegex(release.simple.Hold, "shared_writer_compatibility_unknown"):
+                        release.select(plan, {}, Mock(), Mock())
+
+    def test_composer_transition_rejects_unapproved_registrations(self):
+        path = "apps/api/composer.lock"
+        pins = release.COMPOSER_TRANSITION
+        old, new = pins
+        for name, registration, source in (
+                (path, pins, "0" * 40), ("other.lock", pins, old),
+                (path, {old: pins[old]}, old), (path, {**pins, old: pins[new]}, old),
+                (path, {**pins, "0" * 40: pins[old]}, new)):
+            with self.subTest(name=name, registration=registration, source=source):
+                with self.assertRaisesRegex(release.simple.Hold, "shared_writer_compatibility_unknown"):
+                    release.writer_blob(name, registration, source)
+
+    def test_glibc_transition_requires_same_enrolled_source_and_reviewed_recipe(self):
+        successor = "b" * 40
+        pins = {release.PREVIOUS_API: release.COMPOSER_TRANSITION[release.PREVIOUS_API],
+                successor: release.COMPOSER_TRANSITION[release.GRADE_API]}
+        site = {"php_gate": {"recipe": {"path": "fixture"}}}
+        for source, recipe, accepted in ((successor, release.GLIBC_RECIPE, True),
+                                         ("c" * 40, release.GLIBC_RECIPE, False),
+                                         (successor, "0" * 64, False)):
+            with self.subTest(source=source, recipe=recipe), patch("old_test_php_authority.checked", return_value={
+                    "source_sha": source, "source_recipe_sha256": recipe}):
+                if accepted:
+                    for revision, oid in pins.items():
+                        self.assertEqual(release.writer_blob("apps/api/composer.lock", pins, revision, site), oid)
+                else:
+                    with self.assertRaisesRegex(release.simple.Hold, "shared_writer_compatibility_unknown"):
+                        release.writer_blob("apps/api/composer.lock", pins, successor, site)
+
     def test_reviewed_online_and_shared_writer_compatibility(self):
         import json
         import old_test_migration_host as migration

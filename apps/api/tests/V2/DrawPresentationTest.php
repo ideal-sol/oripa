@@ -20,6 +20,8 @@ use Tests\TestCase;
 
 final class DrawPresentationTest extends TestCase
 {
+    use Fixtures\DrawSnapshotAssertions;
+
     private const GACHA_ID = '0198a001-0000-7000-8000-000000000011';
     private const HIGHEST_ID = '0198a001-0000-7000-8000-000000000099';
 
@@ -138,7 +140,7 @@ final class DrawPresentationTest extends TestCase
             self::assertSame($persisted->pluck('public_id')->all(), array_column($created['results'], 'id'));
             self::assertSame($persisted->pluck('draw_sequence_number')->all(), array_column($created['results'], 'sequence_number'));
             self::assertCount($count, array_unique(array_column($created['results'], 'id')));
-            self::assertEquals($created, json_decode($request->response_data, true, flags: JSON_THROW_ON_ERROR));
+            $this->assertDrawMatchesUngradedSnapshot($created, $request->response_data);
             $encoded = json_encode($created, JSON_THROW_ON_ERROR);
             self::assertLessThan(4_000_000, strlen($encoded));
             self::assertLessThan(128 * 1024 * 1024, memory_get_usage(true) - $beforeMemory);

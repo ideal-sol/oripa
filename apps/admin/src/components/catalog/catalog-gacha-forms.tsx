@@ -17,6 +17,7 @@ import type {
   AdminCatalogPresentationAsset,
   AdminCatalogPrize,
   AdminCatalogTag,
+  AdminEffectSeries,
 } from "@/lib/admin-api/generated";
 
 export interface GachaMasterDraft {
@@ -45,6 +46,7 @@ export interface GachaVersionDraft {
 }
 
 export interface GachaCoreDraft extends PurchaseFields {
+  effectSeries: AdminEffectSeries | null;
   allowedDrawCounts: Array<1 | 5 | 10 | 100 | 1000>;
   audienceCode: "all_users" | "first_time_users" | "line_users";
   memberRankMode: "none" | "at_least" | "only" | "at_most";
@@ -92,6 +94,7 @@ export function CatalogGachaCoreForm({
     purchase_right_unit_amount: current?.current_version?.purchase_right_unit_amount ?? null,
     purchase_right_max_count: current?.current_version?.purchase_right_max_count ?? null,
     categoryId: current?.category?.id ?? "",
+    effectSeries: current?.current_version?.effect_series ?? null,
     dailyDrawLimit: current?.current_version?.daily_draw_limit ?? 0,
     firstTimeEligibleDays: current?.current_version?.first_time_eligible_days ?? 7,
     description: current?.current_version?.description ?? null,
@@ -255,6 +258,7 @@ export function CatalogGachaCoreForm({
         <div className="catalog-form-grid">
           <NumberField disabled={postPublished} label="消費ポイント" min={1} onChange={(pricePoints) => setDraft({ ...draft, pricePoints })} value={draft.pricePoints} />
           <NumberField disabled={postPublished} label="総口数" min={1} onChange={(totalCount) => setDraft({ ...draft, totalCount })} value={draft.totalCount} />
+          <EffectSeriesField value={draft.effectSeries} onChange={(effectSeries) => setDraft({ ...draft, effectSeries })} />
           <NumberField disabled={postPublished} label="1日規定回数（0は無制限・JST 0時リセット）" min={0} onChange={(dailyDrawLimit) => setDraft({ ...draft, dailyDrawLimit })} value={draft.dailyDrawLimit} />
           {mode === "create" ? <label>状態<input disabled value="下書き" /></label> : <label>状態<select value={draft.managementStatus} onChange={(event) => setDraft({ ...draft, managementStatus: event.target.value as GachaCoreDraft["managementStatus"] })}>{managementStatusOptions(current?.publication_status, scheduledStartReached, current?.first_published_at != null).map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>}
         </div>
@@ -1097,4 +1101,18 @@ function nextSortOrder(items: GachaVersionPrizeDraft[]): number {
   return items.length === 0
     ? 10
     : Math.max(...items.map((item) => item.sortOrder)) + 10;
+}
+
+export function EffectSeriesField({ value, disabled, onChange }: {
+  value: AdminEffectSeries | null | undefined;
+  disabled?: boolean;
+  onChange: (value: AdminEffectSeries | null) => void;
+}) {
+  return <label>演出シリーズ<select disabled={disabled} value={value ?? ""} onChange={(event) => {
+    const key = event.target.value;
+    onChange(key === "pokezou" || key === "iseki" || key === "battle" || key === "orika" ? key : null);
+  }}>
+    <option value="">未設定</option><option value="pokezou">ポケゾウ編</option><option value="iseki">遺跡編</option>
+    <option value="battle">バトル編</option><option value="orika">オリカ編</option>
+  </select></label>;
 }

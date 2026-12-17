@@ -6,15 +6,15 @@ use App\Domain\Catalog\Exceptions\V2CatalogException;
 
 final class V2PrizeImportCsv
 {
-    public const HEADERS = ['管理ID', 'ランク', '枚数', '交換ポイント', '原価', '発送のみ', '表示順', 'カード名'];
+    public const HEADERS = ['管理ID', 'ランク', '枚数', '交換ポイント', '原価', '発送のみ', '表示順', 'カード名', 'グレード'];
 
-    public function parse(array $input, bool $apply): array
+    public function parse(array $input, bool $apply, bool $display = false): array
     {
-        $required = ['file_name', 'content_base64', 'expected_version_revision', ...($apply ? ['plan_checksum'] : [])];
+        $required = ['file_name', 'content_base64', ...($display ? [] : ['expected_version_revision']), ...($apply ? ['plan_checksum'] : [])];
         if (array_diff($required, array_keys($input)) !== [] || array_diff(array_keys($input), $required) !== []
             || ! is_string($input['file_name']) || trim($input['file_name']) === '' || strlen($input['file_name']) > 191
             || preg_match('/[\x00-\x1f\x7f\/\\\\]/', $input['file_name'])
-            || ! is_int($input['expected_version_revision']) || $input['expected_version_revision'] < 1
+            || (! $display && (! is_int($input['expected_version_revision']) || $input['expected_version_revision'] < 1))
             || ! is_string($input['content_base64']) || strlen($input['content_base64']) > 1398104
             || ($apply && (! is_string($input['plan_checksum']) || ! preg_match('/\A[0-9a-f]{64}\z/', $input['plan_checksum'])))) {
             $this->invalid('ファイル名、CSVまたはリビジョンの形式が不正です。');
@@ -27,7 +27,9 @@ final class V2PrizeImportCsv
         $content = str_starts_with($content, "\xEF\xBB\xBF") ? substr($content, 3) : $content;
         $records = $this->records($content);
         $headers = array_shift($records)['values'] ?? [];
-        if (array_diff(array_slice(self::HEADERS, 0, 5), $headers) !== [] || count($headers) !== count(array_unique($headers, SORT_STRING))) {
+        $allowed = $display ? ['管理ID', 'グレード', 'カード名'] : self::HEADERS;
+        if (($display && (count($headers) < 2 || array_diff($headers, $allowed) !== []))
+            || array_diff($display ? ['管理ID'] : array_slice(self::HEADERS, 0, 5), $headers) !== [] || count($headers) !== count(array_unique($headers, SORT_STRING))) {
             $this->invalid('必須見出しが不足しているか、見出しが重複しています。', 1);
         }
         $rows = [];
@@ -35,10 +37,10 @@ final class V2PrizeImportCsv
             if (count($record['values']) !== count($headers)) {
                 $this->invalid('見出しとデータの列数が一致しません。', $record['row']);
             }
-            $rows[] = ['row' => $record['row'], 'values' => array_intersect_key(array_combine($headers, $record['values']), array_flip(self::HEADERS))];
+            $rows[] = ['row' => $record['row'], 'values' => array_intersect_key(array_combine($headers, $record['values']), array_flip($allowed))];
         }
 
-        return ['file_name' => trim($input['file_name']), 'sha256' => $sha, 'headers' => array_values(array_intersect(self::HEADERS, $headers)), 'rows' => $rows];
+        return ['file_name' => trim($input['file_name']), 'sha256' => $sha, 'headers' => array_values(array_intersect($allowed, $headers)), 'rows' => $rows];
     }
 
     private function records(string $content): array

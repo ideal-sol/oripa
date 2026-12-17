@@ -2,7 +2,7 @@ openapi: 3.1.1
 jsonSchemaDialect: https://json-schema.org/draft/2020-12/schema
 info:
   title: Oripa Public API
-  version: 2.0.0-alpha.54
+  version: 2.0.0-alpha.56
   license:
     name: UNLICENSED
     identifier: LicenseRef-Proprietary
@@ -19,6 +19,10 @@ x-oripa-member-rank-cumulative:
   change_id: MEMBERRANK-CUMULATIVE-20261102
   point_basis: cumulative
 x-oripa-surface: public
+x-oripa-draw-prize-display:
+  change_id: GRADEATDRAW-20261214
+  grade_label: draw_time
+  name: currently_corrected
 x-oripa-breaking-change:
   authority: human_signup_sms_gate_required_2026-10-12
   change_id: SIGNUP-SMS-GATE-20261012
@@ -4946,6 +4950,10 @@ components:
       additionalProperties: false
       required: [id, name, rank_id, presentation_asset, total_inventory, display_order]
       properties:
+        grade_label:
+          type: [string, 'null']
+          maxLength: 16
+          description: この版の景品に現在設定されている表示用グレード。未設定またはコイン交換専用の景品は null。
         exchange_only:
           type: boolean
           description: バナー選択時に確定した交換限定条件。trueの場合は発送不可。
@@ -4990,6 +4998,7 @@ components:
         - ranks
         - probability_stages
       properties:
+        effect_series: {type: [string, 'null'], enum: [pokezou, iseki, battle, orika, null]}
         presentation:
           type: object
           additionalProperties: false
@@ -5530,12 +5539,17 @@ components:
       additionalProperties: false
       required: [id, name, presentation_asset]
       properties:
+        grade_label:
+          type: [string, 'null']
+          maxLength: 16
+          description: 抽選確定時に記録した表示用グレード。後日の訂正・解除では変化しない。記録開始前の結果、当時未設定の景品、コイン交換専用の景品は null。
         exchange_only: {type: boolean, description: 当選時の交換限定スナップショット。}
         id:
           $ref: '#/components/schemas/OpaqueId'
         name:
           type: string
           maxLength: 191
+          description: この版の景品の現在の訂正後の表示名。訂正を解除すると登録時の景品名に戻る。過去の抽選結果にも反映する。
         presentation_asset:
           $ref: '#/components/schemas/NullablePresentationAsset'
     DrawRankCount:
@@ -5718,7 +5732,7 @@ components:
           $ref: '#/components/schemas/UtcDateTime'
         results:
           type: array
-          description: All results for newly created Draw requests in canonical request_sequence order, including 100 and 1000 draws. Saved unchanged for replay and detail reads. Optional only for historical compact responses; no backfill.
+          description: All results for newly created Draw requests in canonical request_sequence order, including 100 and 1000 draws. Replays and detail reads preserve the saved results and project the recorded grade and the currently corrected prize name. Optional only for historical compact responses; no backfill.
           maxItems: 1000
           items:
             $ref: '#/components/schemas/DrawResult'
