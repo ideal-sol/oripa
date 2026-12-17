@@ -1512,7 +1512,8 @@ class PolicyGateTest(unittest.TestCase):
         api_dockerfile = (ROOT / "infra/docker/backend/Dockerfile").read_text(
             encoding="utf-8"
         )
-        self.assertIn("linux-libc-dev=6.1.194-1", api_dockerfile)
+        self.assertIn("linux-libc-dev=6.1.195-1", api_dockerfile)
+        self.assertNotIn("linux-libc-dev=6.1.194-1", api_dockerfile)
         self.assertNotIn("linux-libc-dev=6.1.187-1", api_dockerfile)
         self.assertNotIn("linux-libc-dev=6.1.180-1", api_dockerfile)
         self.assertNotIn("linux-libc-dev=6.1.177-1", api_dockerfile)
@@ -1987,8 +1988,22 @@ class PolicyGateTest(unittest.TestCase):
             with self.assertRaisesRegex(policy_gate.PolicyFailure, "digest"):
                 policy_gate.validate_release_artifact_foundation(root, paths)
 
+    def test_runtime_os_fixes_are_pinned_per_architecture(self):
+        backend = (ROOT / "infra/docker/backend/Dockerfile").read_text(encoding="utf-8")
+        self.assertEqual(backend.count("linux-libc-dev=6.1.195-1"), 2)
+        for app in ("admin", "agency"):
+            dockerfile = (ROOT / "apps" / app / "Dockerfile").read_text(encoding="utf-8")
+            with self.subTest(app=app):
+                self.assertIn('case "$(apk --print-arch)" in', dockerfile)
+                self.assertIn("x86_64) busybox_version=1.37.0-r34 ;;", dockerfile)
+                self.assertIn("aarch64) busybox_version=1.37.0-r32 ;;", dockerfile)
+                self.assertIn("*) exit 1 ;;", dockerfile)
+                for package in ("busybox", "busybox-binsh", "ssl_client"):
+                    self.assertIn(f'{package}="$busybox_version"', dockerfile.split())
+
     def test_release_artifact_unapproved_preview_libc_pin_fails(self):
         for package in (
+            "linux-libc-dev=6.1.194-1",
             "linux-libc-dev=6.1.192-3",
             "linux-libc-dev=6.1.192-2",
             "linux-libc-dev=6.1.190-1",
@@ -2004,7 +2019,7 @@ class PolicyGateTest(unittest.TestCase):
                 dockerfile = root / "infra/docker/backend/Dockerfile"
                 earlier_stages, separator, preview = dockerfile.read_text(encoding="utf-8").partition(" AS preview\n")
                 dockerfile.write_text(
-                    earlier_stages + separator + preview.replace("linux-libc-dev=6.1.194-1", package),
+                    earlier_stages + separator + preview.replace("linux-libc-dev=6.1.195-1", package),
                     encoding="utf-8",
                 )
                 with self.assertRaisesRegex(
@@ -4156,6 +4171,8 @@ This is a non-Production Skeleton and contains no application implementation.
                             "nanoid": "3.3.18",
                             "postcss": "8.5.23",
                             "prosemirror-view": "1.42.3",
+                            "semver@6": "6.3.2",
+                            "semver@7": "7.8.6",
                             "sharp": "0.35.5",
                             "source-map-js": "1.2.2",
                         }
@@ -4641,6 +4658,10 @@ services:
             ("fast-uri", "^3.1.9"),
             ("source-map-js", "1.2.1"),
             ("source-map-js", "^1.2.2"),
+            ("semver@6", "6.3.1"),
+            ("semver@6", "^6.3.2"),
+            ("semver@7", "7.8.5"),
+            ("semver@7", "^7.8.6"),
             ("prosemirror-view", "1.42.2"),
             ("prosemirror-view", "^1.42.3"),
         ]:
@@ -4899,6 +4920,8 @@ services:
             ("devDependencies", "vitest", "^4.1.12"),
             ("devDependencies", "vite", "8.1.5"),
             ("devDependencies", "vite", "^8.1.6"),
+            ("devDependencies", "vite", "8.1.6"),
+            ("devDependencies", "vite", "^8.1.7"),
         ):
             with self.subTest(package=name, version=version):
                 package = {

@@ -1291,7 +1291,7 @@ ADMIN_DEV_DEPENDENCY_VERSIONS = {
     "eslint-config-next": "16.3.3",
     "jsdom": "30.0.0",
     "typescript": "6.0.3",
-    "vite": "8.1.6",
+    "vite": "8.1.7",
     "vitest": "4.1.12",
 }
 WORKSPACE_REQUIRED_FILES.update(
@@ -2105,6 +2105,8 @@ def validate_workspace_configuration(repository: Path) -> None:
             "nanoid": "3.3.18",
             "postcss": "8.5.23",
             "prosemirror-view": "1.42.3",
+            "semver@6": "6.3.2",
+            "semver@7": "7.8.6",
             "sharp": "0.35.5",
             "source-map-js": "1.2.2",
         }
@@ -6323,7 +6325,7 @@ def validate_release_artifact_foundation(
     )
     validate_php_release_stages(api_dockerfile)
     preview_stage = api_dockerfile.partition(" AS preview\n")[2]
-    if " AS build" not in api_dockerfile or "linux-libc-dev=6.1.194-1" not in preview_stage.split():
+    if " AS build" not in api_dockerfile or "linux-libc-dev=6.1.195-1" not in preview_stage.split():
         raise PolicyFailure(
             "infra/docker/backend/Dockerfile: patched multi-stage runtime is required"
         )

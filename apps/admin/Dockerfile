@@ -22,10 +22,14 @@ RUN pnpm --filter @oripa/admin build
 
 FROM node:22.24.0-alpine3.24@sha256:c61d3350ca158f233d0089b94230c2225bbad04cf25d7c7b9f7dd1a113ff8a75 AS production
 
-RUN apk add --no-cache \
-    busybox=1.37.0-r32 \
-    busybox-binsh=1.37.0-r32 \
-    ssl_client=1.37.0-r32 \
+RUN case "$(apk --print-arch)" in \
+        x86_64) busybox_version=1.37.0-r34 ;; \
+        aarch64) busybox_version=1.37.0-r32 ;; \
+        *) exit 1 ;; \
+    esac && apk add --no-cache \
+    busybox="$busybox_version" \
+    busybox-binsh="$busybox_version" \
+    ssl_client="$busybox_version" \
     libcrypto3=3.5.10-r0 \
     libssl3=3.5.10-r0
 

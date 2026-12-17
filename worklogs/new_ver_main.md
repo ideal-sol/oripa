@@ -15299,6 +15299,31 @@ The initial response, result retrieval and idempotent replay use the recorded gr
 
 Migration 000123 is reserved for this change under the allocation lock. The subsequent charge feature retains migration 000124, Public alpha.57, Admin alpha.51 and Client/Testkit alpha.63. Human approved an Alpha-only breaking transition for the recorded-grade semantics: Public alpha.56 and Client/Testkit alpha.62 with the predecessor Admin alpha.50, Webhook alpha.48 and Site Schema alpha.23. The planned direct OLD Test adoption of alpha.62 requires its published release and separate authorization.
 
+## DEPSEC-20261217 — Restore exact image pins and clear dependency audits
+
+Separate Human-authorized prerequisite for #780, Strict Change, R3, deferred,
+no Issue. The existing main and the charge branch reproduced the same pnpm
+runtime versus full inventory discrepancy. The locked Composer audit reported
+48 advisories on ten packages. CI could no longer install the pinned BusyBox
+and linux-libc-dev versions. No change to audit classification or baselines.
+
+Keep exact pins for the Alpine BusyBox family on x86_64 (1.37.0-r34) and
+aarch64 (1.37.0-r32). Reject unknown architectures. Both Debian stages use
+6.1.195-1. Exercise the new pins and continue rejecting old or floating
+versions. Keep the Alpine crypto and other #796 fixes. Vite 8.1.7 requires
+Rolldown ~1.1.7. Resolve semver to 6.3.2 and 7.8.6 within each major. Only
+transitive semver resolution changes in the legacy lock. Workspace overrides
+preserve the issued Site Schema package source. No publication or ledger edit.
+
+The Composer solver updated the affected packages and the required psr7,
+result-type and phpoption dependencies, with no additions or removals.
+The Composer audit and all four pnpm inventory checks now report zero.
+Local amd64 checks installed the Alpine pins in the pinned base and resolved
+the Debian package set in simulation. PR evidence records the final checks
+and review. No migration, application logic, Production approval, OLD Test
+or Production activation. Roll forward to reviewed fixed pins if a repository
+supersedes these packages.
+
 ## REL-062 — Bundle alpha.62 publication ledger
 
 R3 / Strict Change / Runtime Activation none. Reconciled Artifact 16752385417 against its exact-ID readback, preserving all 41 predecessors and clearing the candidate. Storefront adoption is a separate change. Artifact Release Lock stays held through ledger merge and closeout. [Release record](../docs/operations/releases/storefront-contract-artifact.md#rel-062-draw-time-grade-snapshots-contract-alpha62-reconciliation).
