@@ -20,6 +20,10 @@ describe("Gacha purchase conditions", () => {
     fireEvent.change(screen.getByLabelText("購入額"), { target: { value: "lt" } });
     fireEvent.change(screen.getByLabelText("購入額の値"), { target: { value: "50000" } });
     expect(screen.getByLabelText("対象条件の要約")).toHaveTextContent("LINEユーザー／ゴールド以上／購入回数3回以上／購入額50,000円未満");
+    fireEvent.change(screen.getByLabelText("購入額"), { target: { value: "none" } });
+    fireEvent.change(screen.getByLabelText("購入額ごとの引ける回数（1回あたりの円）"), { target: { value: "5000" } });
+    fireEvent.change(screen.getByLabelText("1人あたりの権利上限（回）"), { target: { value: "3" } });
+    expect(screen.getByLabelText("対象条件の要約")).toHaveTextContent("5,000円ごとに1回（上限3回）");
     fireEvent.change(screen.getByLabelText("購入回数"), { target: { value: "none" } });
     fireEvent.change(screen.getByLabelText("購入回数"), { target: { value: "eq" } });
     expect(screen.getByLabelText("購入回数の値")).toHaveValue(null);

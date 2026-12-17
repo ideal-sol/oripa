@@ -91,6 +91,8 @@ export function CatalogGachaCoreForm({
     purchase_count_value: current?.current_version?.purchase_count_value ?? null,
     purchase_amount_mode: current?.current_version?.purchase_amount_mode ?? "none",
     purchase_amount_value: current?.current_version?.purchase_amount_value ?? null,
+    purchase_right_unit_amount: current?.current_version?.purchase_right_unit_amount ?? null,
+    purchase_right_max_count: current?.current_version?.purchase_right_max_count ?? null,
     categoryId: current?.category?.id ?? "",
     effectSeries: current?.current_version?.effect_series ?? null,
     dailyDrawLimit: current?.current_version?.daily_draw_limit ?? 0,

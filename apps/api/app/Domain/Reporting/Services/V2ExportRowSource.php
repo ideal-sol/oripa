@@ -16,6 +16,7 @@ final class V2ExportRowSource
     public function headers(V2ExportDefinition $definition): array
     {
         return match ($definition->reportType) {
+            'gacha_purchase_rights' => V2GachaPurchaseRightReport::COLUMNS,
             'sales' => [
                 'business_date',
                 'payment_id',
@@ -93,6 +94,26 @@ final class V2ExportRowSource
         V2ExportDefinition $definition,
         CarbonImmutable $cutoff
     ): Generator {
+        if ($definition->gachaPublicId !== null) {
+            $query = $this->query($definition, $cutoff);
+            // One PostgreSQL snapshot preserves the computed ordering across fetches.
+            DB::beginTransaction();
+            try {
+                DB::statement('DECLARE purchase_right_export NO SCROLL CURSOR FOR '.$query->toSql(), $query->getBindings());
+                do {
+                    $page = DB::select('FETCH FORWARD 500 FROM purchase_right_export');
+                    foreach ($page as $row) {
+                        yield (array) $row;
+                    }
+                } while (count($page) === 500);
+                DB::statement('CLOSE purchase_right_export');
+                DB::commit();
+            } catch (\Throwable $error) {
+                DB::rollBack();
+                throw $error;
+            }
+            return;
+        }
         $lastId = 0;
         do {
             $rows = $this->query($definition, $cutoff)
@@ -111,6 +132,10 @@ final class V2ExportRowSource
         V2ExportDefinition $definition,
         CarbonImmutable $cutoff
     ): Builder {
+        if ($definition->gachaPublicId !== null) {
+            return app(V2GachaPurchaseRightReport::class)->rows($definition->gachaPublicId,
+                ['remaining_only' => $definition->remainingOnly ? 'true' : 'false'], $cutoff);
+        }
         $query = match ($definition->reportType) {
             'sales' => $this->sales(),
             'adjustments' => $this->adjustments(),

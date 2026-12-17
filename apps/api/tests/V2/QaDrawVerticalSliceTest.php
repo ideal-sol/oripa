@@ -741,6 +741,20 @@ final class QaDrawVerticalSliceTest extends TestCase
         ]);
     }
 
+    public function test_qa_does_not_check_or_consume_charge_rights(): void
+    {
+        [$user, $owner] = $this->fixture(purchaseConditions: ['purchase_right_unit_amount' => 5000]);
+        $this->enableMode($owner, $user);
+        $this->qaPlan($owner, $user, [$this->item(self::PRIZE_A_ID, 1, 1)]);
+        $this->draw($user, 1, 'qa-charge-right-bypass');
+        self::assertDatabaseHas('draw_requests', [
+            'user_id' => $user->id, 'is_qa_draw' => true, 'status' => 'completed',
+            'purchase_right_amount_snapshot' => null, 'purchase_right_earned_snapshot' => null, 'purchase_right_used_snapshot' => null,
+        ]);
+        $presentation = app(\App\Domain\Catalog\Services\V2CatalogReadService::class)->presentationState(self::GACHA_ID, $user);
+        self::assertSame('0', $presentation['purchase_right']['used_count']);
+    }
+
     private function fixture(
         array $randomValues = [5_000],
         int $freePoints = 1_000_000,

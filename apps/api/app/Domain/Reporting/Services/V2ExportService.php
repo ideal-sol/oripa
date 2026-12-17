@@ -12,7 +12,7 @@ use App\Domain\Reporting\ValueObjects\V2ExportDefinition;
 use App\Models\V2\Admin;
 use App\Models\V2\ExportJob;
 use Carbon\CarbonImmutable;
-use Illuminate\Http\StreamedResponse;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\URL;
@@ -38,6 +38,10 @@ final class V2ExportService
     ): StreamedResponse {
         $admin = $this->authorization->authorizeReporting($context, true);
         $definition = V2ExportDefinition::from($filters);
+        if ($definition->gachaPublicId !== null) {
+            return app(V2GachaPurchaseRightReport::class)->export($context, $definition->gachaPublicId,
+                ['remaining_only' => $definition->remainingOnly ? 'true' : 'false']);
+        }
         $cutoff = CarbonImmutable::now()->startOfSecond();
         $rowCount = $this->rows->count($definition, $cutoff);
         $maximum = (int) config('v2_reporting.streaming_max_rows');
@@ -62,7 +66,7 @@ final class V2ExportService
         $filename = sprintf(
             'oripa-v2-%s-%s.csv',
             str_replace('_', '-', $definition->reportType),
-            $definition->period->value
+            $definition->period?->value ?? $definition->gachaPublicId
         );
 
         return response()->streamDownload(function () use (
@@ -133,15 +137,20 @@ final class V2ExportService
                 return [...$this->jobResource($job), 'idempotent_replay' => true];
             }
             $cutoff = CarbonImmutable::now()->startOfSecond();
+            if ($definition->gachaPublicId !== null) {
+                app(V2GachaPurchaseRightReport::class)->rows($definition->gachaPublicId, [], $cutoff);
+            }
             $job = new ExportJob();
             $job->forceFill([
                 'report_type' => $definition->reportType,
                 'status' => 'queued',
-                'period_type' => $definition->period->type,
-                'period_month' => $definition->period->type === 'month'
+                'period_type' => $definition->period?->type ?? 'gacha',
+                'gacha_public_id' => $definition->gachaPublicId,
+                'remaining_only' => $definition->remainingOnly,
+                'period_month' => $definition->period?->type === 'month'
                     ? $definition->period->value
                     : null,
-                'period_date' => $definition->period->type === 'date'
+                'period_date' => $definition->period?->type === 'date'
                     ? $definition->period->value
                     : null,
                 'qa_filter' => $definition->qaFilter,
@@ -302,7 +311,7 @@ final class V2ExportService
         $filename = sprintf(
             'oripa-v2-%s-%s.csv',
             str_replace('_', '-', $job->report_type),
-            $job->period_month ?? $job->period_date?->format('Y-m-d')
+            $job->period_month ?? $job->period_date?->format('Y-m-d') ?? $job->gacha_public_id
         );
 
         return response()->streamDownload(function () use ($disk, $job): void {
@@ -345,6 +354,7 @@ final class V2ExportService
             'report_type' => $job->report_type,
             'status' => $job->status,
             'period_type' => $job->period_type,
+            ...($job->gacha_public_id === null ? [] : ['gacha_id' => $job->gacha_public_id, 'remaining_only' => (bool) $job->remaining_only]),
             'month' => $job->period_month,
             'date' => $job->period_date?->format('Y-m-d'),
             'qa_filter' => $job->qa_filter,
@@ -380,7 +390,7 @@ final class V2ExportService
             'outcome' => 'success',
             'metadata' => [
                 'report_type' => $definition->reportType,
-                'period' => $definition->period->value,
+                'period' => $definition->period?->value ?? $definition->gachaPublicId,
                 'qa_filter' => $definition->qaFilter,
                 ...$metadata,
             ],
@@ -405,7 +415,7 @@ final class V2ExportService
             'outcome' => 'success',
             'metadata' => [
                 'report_type' => $job->report_type,
-                'period' => $job->period_month ?? $job->period_date?->format('Y-m-d'),
+                'period' => $job->period_month ?? $job->period_date?->format('Y-m-d') ?? $job->gacha_public_id,
                 'qa_filter' => $job->qa_filter,
                 'row_count' => $job->row_count,
                 'file_checksum' => $job->sha256,

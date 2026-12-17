@@ -13,14 +13,21 @@ final class V2GachaCopyService
     {
         return DB::transaction(function () use ($identifier, $copy): array {
             $gacha = DB::table('catalog_gachas')->where(Str::isUuid($identifier) ? 'public_id' : 'public_code', $identifier)->sharedLock()->first();
+            $fromUnpublished = $copy && ($gacha->management_status ?? null) === 'unpublished';
             if ($gacha === null || $gacha->archived_at !== null
-                || ! in_array($gacha->management_status, $copy ? ['draft', 'published', 'sales_paused'] : ['draft', 'scheduled', 'published', 'sales_paused'], true)) {
+                || (! $fromUnpublished
+                    && ! in_array($gacha->management_status, $copy ? ['draft', 'published', 'sales_paused'] : ['draft', 'scheduled', 'published', 'sales_paused'], true))) {
                 throw new V2CatalogException('CATALOG_RESOURCE_NOT_FOUND', 404, 'The composition source is unavailable.');
             }
             $published = in_array($gacha->management_status, ['published', 'sales_paused'], true);
             $version = DB::table('catalog_gacha_versions')->where('gacha_id', $gacha->id)->whereNull('archived_at')
                 ->when($published, fn ($query) => $query->where('id', $gacha->published_version_id))
-                ->when(! $published, fn ($query) => $query->where('status', 'draft'))->orderByDesc('version_number')->firstOrFail();
+                ->when($fromUnpublished, fn ($query) => $query->whereNotNull('published_at')->orderByDesc('published_at'))
+                ->when(! $published && ! $fromUnpublished, fn ($query) => $query->where('status', 'draft'))
+                ->orderByDesc('version_number')->first();
+            if ($version === null || ($fromUnpublished && $version->purchase_right_unit_amount === null)) {
+                throw new V2CatalogException('CATALOG_RESOURCE_NOT_FOUND', 404, 'The composition source is unavailable.');
+            }
             $relations = DB::table('catalog_gacha_version_prizes as relation')->join('catalog_prizes as prize', 'prize.id', '=', 'relation.prize_id')
                 ->where('relation.gacha_version_id', $version->id)->orderBy('relation.sort_order')->orderBy('relation.id')
                 ->get(['relation.*', 'prize.public_id as source_prize_public_id', 'prize.external_id', 'prize.display_name as current_name', 'prize.presentation_asset_id as current_asset_id']);
@@ -79,7 +86,7 @@ final class V2GachaCopyService
                 'tag_ids' => $published ? DB::table('catalog_gacha_tags as relation')->join('catalog_tags as tag', 'tag.id', '=', 'relation.tag_id')->where('relation.gacha_id', $gacha->id)->orderBy('tag.id')->pluck('tag.public_id')->all()
                     : DB::table('catalog_gacha_version_tags as relation')->join('catalog_tags as tag', 'tag.id', '=', 'relation.tag_id')->where('relation.gacha_version_id', $version->id)->orderBy('tag.id')->pluck('tag.public_id')->all(),
                 'total_count' => $version->total_count === null ? null : (int) $version->total_count,
-                'effect_series' => $published && $gacha->gacha_type === 'standard'
+                'effect_series' => ($published || $fromUnpublished) && $gacha->gacha_type === 'standard'
                     ? $gacha->current_effect_series
                     : $version->effect_series,
                 'daily_draw_limit' => (int) $version->daily_draw_limit, 'audience_code' => $version->audience_code,

@@ -4,6 +4,7 @@ namespace App\Domain\Draw\Services;
 
 use App\Domain\Draw\Exceptions\V2DrawException;
 use App\Domain\Catalog\Services\V2GachaPurchaseCondition;
+use App\Domain\Catalog\Services\V2GachaPurchaseRight;
 use App\Domain\Line\Services\V2LineFriendStateService;
 use App\Domain\MemberRank\Services\V2MemberRankGachaCondition;
 use App\Domain\MemberRank\Services\V2MemberRankResolver;
@@ -41,7 +42,9 @@ final class V2DrawEligibilityService
         CarbonImmutable $occurredAt,
         ?object $version = null,
         ?array $memberRank = null,
-        ?array $purchases = null
+        ?array $purchases = null,
+        ?int $dailyUsed = null,
+        ?bool $lineEligible = null
     ): array {
         $authenticated = $user instanceof User;
         $audienceEligible = $authenticated
@@ -49,10 +52,11 @@ final class V2DrawEligibilityService
                 $user,
                 $audienceCode,
                 $firstTimeEligibleDays,
-                $occurredAt
+                $occurredAt,
+                $lineEligible
             );
         $used = $authenticated
-            ? $this->dailyUsage($user->id, $gachaId, $occurredAt)
+            ? ($dailyUsed ?? $this->dailyUsage($user->id, $gachaId, $occurredAt))
             : null;
         $unlimited = $dailyLimit === 0;
         $remaining = $used === null
@@ -153,6 +157,26 @@ final class V2DrawEligibilityService
         }
         $snapshot['purchase_count_snapshot'] = $purchases['purchase_count'];
         $snapshot['purchase_amount_snapshot'] = $purchases['purchase_amount'];
+        if ($version->purchase_right_unit_amount !== null) {
+            $row = (object) [
+                'gacha_internal_id' => $gacha->id,
+                'first_published_at' => $gacha->first_published_at,
+                'publish_end_at' => $gacha->current_publish_end_at,
+                'purchase_right_closed_at' => $gacha->purchase_right_closed_at,
+                'purchase_right_unit_amount' => $version->purchase_right_unit_amount,
+                'purchase_right_max_count' => $version->purchase_right_max_count,
+            ];
+            if (V2GachaPurchaseRight::settings($row, $occurredAt)['closed']) {
+                throw new V2DrawException('GACHA_NOT_DRAWABLE', 409, 'The purchase right period has ended.');
+            }
+            $balance = V2GachaPurchaseRight::balances([$row], $occurredAt, $user->id)->firstOrFail();
+            if ((int) $balance->remaining_count < $drawCount) {
+                throw new V2DrawException('GACHA_PURCHASE_RIGHT_INSUFFICIENT', 409, 'Insufficient purchase rights for the requested Draw count.');
+            }
+            $snapshot['purchase_right_amount_snapshot'] = $balance->counted_amount;
+            $snapshot['purchase_right_earned_snapshot'] = $balance->earned_count;
+            $snapshot['purchase_right_used_snapshot'] = $balance->used_count;
+        }
         if ($dailyLimit === 0) {
             return $snapshot;
         }
@@ -224,7 +248,8 @@ final class V2DrawEligibilityService
         object $user,
         string $audienceCode,
         int $firstTimeEligibleDays,
-        CarbonImmutable $occurredAt
+        CarbonImmutable $occurredAt,
+        ?bool $lineEligible = null
     ): bool
     {
         return match ($audienceCode) {
@@ -234,7 +259,7 @@ final class V2DrawEligibilityService
                 $firstTimeEligibleDays,
                 $occurredAt
             ),
-            'line_users' => $this->lineFriendState->isLineUser((int) $user->id),
+            'line_users' => $lineEligible ?? $this->lineFriendState->isLineUser((int) $user->id),
             default => false,
         };
     }
@@ -262,9 +287,14 @@ final class V2DrawEligibilityService
         int $gachaId,
         CarbonImmutable $occurredAt
     ): int {
+        return (int) ($this->dailyUsageForGachas($userId, [$gachaId], $occurredAt)[$gachaId] ?? 0);
+    }
+
+    public function dailyUsageForGachas(int $userId, array $gachaIds, CarbonImmutable $occurredAt): array
+    {
         $bounds = $this->jstDayBounds($occurredAt);
 
-        return (int) DB::table('draw_requests as request')
+        return DB::table('draw_requests as request')
             ->join(
                 'gacha_draw_states as state',
                 'state.id',
@@ -272,7 +302,7 @@ final class V2DrawEligibilityService
                 'request.gacha_draw_state_id'
             )
             ->where('request.user_id', $userId)
-            ->where('state.gacha_id', $gachaId)
+            ->whereIntegerInRaw('state.gacha_id', $gachaIds)
             ->where('request.status', 'completed')
             ->where('request.is_qa_draw', false)
             ->whereRaw(
@@ -283,7 +313,8 @@ final class V2DrawEligibilityService
                 'request.completed_at < ?::timestamptz',
                 [$bounds['end']->toIso8601String()]
             )
-            ->sum('request.executed_count');
+            ->groupBy('state.gacha_id')->selectRaw('state.gacha_id, sum(request.executed_count) as used')
+            ->pluck('used', 'gacha_id')->all();
     }
 
     /**

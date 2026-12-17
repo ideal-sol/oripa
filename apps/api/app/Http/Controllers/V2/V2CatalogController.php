@@ -111,11 +111,9 @@ final class V2CatalogController
                 $request,
                 $authenticated
                     ? 'private, no-store'
-                    : (string) config('v2_catalog.collection_cache_control')
+                    : $this->gachaCacheControl($result['data'])
             );
-            if ($authenticated) {
-                $response->headers->set('Vary', 'Cookie');
-            }
+            $response->headers->set('Vary', 'Cookie');
 
             return $response;
         } catch (V2CatalogException $exception) {
@@ -126,10 +124,11 @@ final class V2CatalogController
     public function show(Request $request, string $gachaId): JsonResponse
     {
         try {
+            $data = $this->catalog->getByPublicId($gachaId);
             return $this->success(
-                ['data' => $this->catalog->getByPublicId($gachaId)],
+                ['data' => $data],
                 $request,
-                self::DETAIL_CACHE_CONTROL
+                isset($data['presentation']['purchase_right']) ? 'public, no-cache, must-revalidate' : self::DETAIL_CACHE_CONTROL
             );
         } catch (V2CatalogException $exception) {
             return $this->problem($request, $exception);
@@ -139,14 +138,25 @@ final class V2CatalogController
     public function showBySlug(Request $request, string $slug): JsonResponse
     {
         try {
+            $data = $this->catalog->getBySlug($slug);
             return $this->success(
-                ['data' => $this->catalog->getBySlug($slug)],
+                ['data' => $data],
                 $request,
-                self::DETAIL_CACHE_CONTROL
+                isset($data['presentation']['purchase_right']) ? 'public, no-cache, must-revalidate' : self::DETAIL_CACHE_CONTROL
             );
         } catch (V2CatalogException $exception) {
             return $this->problem($request, $exception);
         }
+    }
+
+    private function gachaCacheControl(array $items): string
+    {
+        foreach ($items as $item) {
+            if (isset($item['presentation']['purchase_right'])) {
+                return 'public, no-cache, must-revalidate';
+            }
+        }
+        return (string) config('v2_catalog.collection_cache_control');
     }
 
     public function presentation(Request $request, string $gachaId): JsonResponse

@@ -15329,3 +15329,93 @@ supersedes these packages.
 R3 / Strict Change / Runtime Activation none. Reconciled Artifact 16752385417 against its exact-ID readback, preserving all 41 predecessors and clearing the candidate. Storefront adoption is a separate change. Artifact Release Lock stays held through ledger merge and closeout. [Release record](../docs/operations/releases/storefront-contract-artifact.md#rel-062-draw-time-grade-snapshots-contract-alpha62-reconciliation).
 
 The first ledger CI exposed an account-closure test that applied the historical alpha.52 non-breaking classification to the latest release. The test verifies the original alpha.51 and alpha.52 classifications and the approved alpha.62 breaking classification separately.
+
+## CHARGE-ORIPA-20261211 — charge-based Gacha draw rights
+
+R3 / Strict Change / Application Runtime Activation deferred. Issue none. The
+Platform change uses an isolated worktree based on `3f821cb38b13dafce3d39a27aa74aa42daba32ce`.
+The authorized stopping point is a Draft PR. The Storefront application, contract
+artifact issuance, operational database migration and runtime activation are deferred.
+
+Standard Gachas can grant draw rights from successful commercial purchases in
+the half-open interval starting at first publication. PostgreSQL numeric arithmetic
+preserves exact totals. Completed non-QA draws consume rights by executed count.
+The member lock, idempotency and original draw transaction also cover the new
+eligibility check and immutable pre-draw snapshots. A deadline, sellout, public
+deactivation or withdrawal of all available stock ends the period. Partial
+withdrawal and sales pause leave it open. Later refunds and qualifying late
+notifications affect balances within the original period.
+
+Guest contracts expose settings. Member responses carry private progress. The
+Admin report and CSV share the same balance query. Human approved reuse of the
+existing financial export worker for 10,001 or more rows. On isolated PostgreSQL,
+10,000 qualifying rows streamed directly and a 10,001-row job produced a private
+CSV with matching row count and SHA-256. Two independent database connections
+competing for one right produced one completed draw and one rights rejection.
+
+Migration 000122 is reserved for this change. It adds settings, closure,
+snapshots, the payment window index and a Gacha scope for existing export jobs.
+The Public/Admin contract candidates are alpha.55/alpha.50. Storefront Client
+and Testkit candidates are alpha.61. Operational applications and activations are
+zero. The PR records final-head verification. Rollback before activation is a
+source revert. Any later database correction is forward-only.
+
+Human requested a pause with Draft PR #780 open. The base-relative contract
+comparison and a fresh replay of migrations 000001–000122 passed after the
+first CI corrections. The next quality check identified a synchronous state
+reset in the Admin report effect. The checkpoint moves the reset to the
+filter and pagination controls. Resume by checking the checkpoint's five
+required checks and browser results before issuing its Strict self-review.
+
+On resumption the local and remote PR heads matched the checkpoint and the
+base was unchanged. CI isolated two failures to the existing migration 000052
+backfill tests on DB shard 4. PostgreSQL identified a dependency from the new
+trigger's UPDATE OF list to the deadline column that 000052 recreates. The
+000122 trigger now invokes the same old/new value checks on row updates.
+The historical migration, closure rules and existing test assertions are
+unchanged. Final-head checks and the review are recorded on Draft PR #780.
+
+Final review follow-up on asynchronous CSV: the worker already used the
+job's data_cutoff_at for its payment window, but counted later completed
+draws and excluded payments adjusted after that cutoff. Reporting defines
+the cutoff inclusively by business event time. Apply it to buyer membership,
+successful payments and adjustments (succeeded_at), and completed non-QA draws
+(completed_at). The sale end still excludes purchases at or beyond it.
+Live reads and streaming retain their existing semantics. A regression test
+runs two accepted jobs after intervening purchases, draws, a refund and a
+chargeback, including a late success inside the closed sale window.
+The existing 10,000/10,001-row export and authorization tests remain in place.
+No migration, contract, CI, worker, permission or dependency delta was needed.
+
+### 2026-12-17 — PR #780 integration and squash authorization
+
+Human authorized Platform squash after current checks and fresh review.
+Task ORIPA-20261211 retains the dedicated branch, R3, Strict Change,
+deferred activation and no Issue. The earlier Draft hold is superseded.
+From head 94e5486b2c1e0a95b86706780b4f96bcf2bcbbde, retire the
+superseded candidate, reconcile overlapping paths on the task branch and
+sync main 157f03c46b3f9e063f7bdaa919d152b6183e89af through a clean
+two-parent merge. Keep all upstream changes including #782, #785, #791,
+#796 and the original scope of #799. Copy the current series, including an
+explicit clear, after unpublishing. Test that series edits leave the charge
+period open and deactivation fixes its end. Retain the fixed export cutoff.
+
+The allocation ledger and #791 confirm 2026_12_15_000125_add_gacha_purchase_rights.php
+under the migration allocation lock. This supersedes the provisional name
+in the original entry. Only the unapplied charge migration was renamed.
+Main migrations 000122 through 000124 remain unchanged. Fresh PostgreSQL 17
+construction and a 124 to 125 upgrade passed in isolation. A main fixture
+with 29 records retained identical existing master and version values.
+Two real concurrent requests consumed one right exactly once.
+
+Rebuilt the pending additive candidate from REL-062 without an exception.
+Bundle, Client and Testkit use 2.0.0-alpha.63. Public and the Client minimum
+use 2.0.0-alpha.57 (101 operations), Admin 2.0.0-alpha.51 (329). Webhook
+alpha.48 and Site Schema alpha.23 remain unchanged. Issued records are
+unchanged. Consumers with exhaustive reason and button maps must handle
+purchase_right_insufficient before adopting the candidate. Bundle comparison,
+source validation, 88 OpenAPI tests, 51 Client tests and local policy passed.
+PR #780 records remaining local results, final SHA, checks and Strict review.
+No publication, consumer changes, OLD Test or Production application,
+deployment or activation. Revert source before activation if needed. Use a
+forward correction for any environment that subsequently applies 000125.
