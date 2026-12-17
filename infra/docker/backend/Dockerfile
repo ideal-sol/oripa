@@ -173,6 +173,8 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         bash \
         curl \
+        login=1:4.13.1+dfsg1-0+deb12u1 \
+        passwd=1:4.13.1+dfsg1-0+deb12u1 \
         libc-bin=2.36-9+deb12u15 \
         libc-dev-bin=2.36-9+deb12u15 \
         libc6=2.36-9+deb12u15 \
@@ -197,6 +199,9 @@ RUN apt-get update \
         libswresample4 \
         libswscale6 \
         util-linux \
+    && for package in login passwd; do \
+        test "$(dpkg-query -W -f='${Status} ${Version}' "$package")" = 'install ok installed 1:4.13.1+dfsg1-0+deb12u1' || exit 1; \
+    done \
     && for package in libpam0g libpam-modules libpam-modules-bin libpam-runtime; do \
         test "$(dpkg-query -W -f='${Status} ${Version}' "$package")" = 'install ok installed 1.5.2-6+deb12u3' || exit 1; \
     done \

@@ -15434,3 +15434,14 @@ publisher receipt names and reject conflicting identities. OLD Test regression
 suite ran 301 tests with four skips. Host adoption, migration and application
 activation remain pending Human review. Preserve the previous releases and
 use a forward correction for schema issues.
+
+## CHARGESEC-20261217 | Strict Change | Application Runtime Activation: deferred
+
+Pin the Debian login and passwd fixes in the OLD Test preview stage. Verify
+the registered security successor against the reviewed parent, changed paths,
+Dockerfile and Composer identities before reusing the alpha.63 projection.
+Keep mandatory integrated admission for migration 000125. Limit retirement
+to the rejected plan with intact evidence and unchanged serving state.
+The isolated AMD64 candidate had zero fixable HIGH or CRITICAL findings.
+Official images, fresh receipts and the fenced release require post-merge
+verification. No migration, host adoption or runtime activation in this change.

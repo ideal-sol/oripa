@@ -40,6 +40,8 @@ PRE_GRADE_STOREFRONT = "5a3222e7b3ab9d61c6af1e470d1d173934b15ae8"
 FAILED_SF296 = "OLDTEST-SF296-20261211"
 ACCEPTED_SF296 = "OLDTEST-SF296-R2-20261211"
 DENIED_ADD5 = "OLDTEST-ADD5-FULL-20261214"
+DENIED_CHARGE = "OLDTEST-CHARGE-ORIPA-20261217"
+DENIED_CHARGE_PLAN = "sha256:c4600da4acc1c1a36355d9758fdf4a3dd17f5dd53904285f7d7c3d5a273df43b"
 
 
 def sha(raw):
@@ -350,7 +352,14 @@ def verify_selection(settings, selection, document, row):
             draw_consumer = live["source_sha"]
         charge_pair = None
         if row["manifest_sha256"] == fence.CHARGE_CONTRACT and target_sf == row:
-            charge_pair = (current, live["source_sha"], platform, site, ledger_sha)
+            # The publisher remains #780. Only its registered security-only
+            # successor with the same public bytes may reuse this projection.
+            if platform != fence.CHARGE_API:
+                pins = fence.charge_pins(settings, platform)
+                require(settings["database"]["writer_fence"]["unfenced_writer_inputs"]["apps/api/composer.lock"] == pins
+                        and target_api == blob(repo, fence.CHARGE_API, artifact.PUBLIC_OPENAPI_PATH),
+                        "charge_security_source_changed")
+            charge_pair = (current, live["source_sha"], fence.CHARGE_API, site, ledger_sha)
         compatible(target_api, active, repo, history, verify_intermediate=proof, draw_consumer=draw_consumer,
                    charge_pair=charge_pair)
     compatible(target_api, target_sf, repo, history)
@@ -520,39 +529,55 @@ def retire_failed_build():
 
 
 def denied_add5_evidence():
-    folder = simple.SESSIONS / DENIED_ADD5
+    return denied_evidence(DENIED_ADD5)
+
+
+def denied_evidence(session):
+    require(session in (DENIED_ADD5, DENIED_CHARGE), "retirement_plans_changed")
+    folder = simple.SESSIONS / session
     def read(name):
         return json.loads(host.checked_file(folder / name, True))
     plan, journal, decision = (read(n) for n in ("plan.json", "journal.json", "api-scan-decision.json"))
-    require(plan["environment"] == "old-test" and plan["session"] == DENIED_ADD5
-            and plan["targets"] == ["api", "storefront"] and plan["contract"] == "sha256:" + BUNDLE_62
-            and plan["sources"] == {simple.PLATFORM: {"pr": 786, "sha": GRADE_PLATFORM},
-                                    storefront.SITE: {"pr": 308, "sha": GRADE_STOREFRONT}},
-            "retirement_plans_changed")
+    require(plan["environment"] == "old-test" and plan["session"] == session, "retirement_plans_changed")
+    if session == DENIED_CHARGE:
+        require(simple.digest(plan) == DENIED_CHARGE_PLAN, "retirement_plans_changed")
+        build = "prepare-build/api+admin"
+    else:
+        require(plan["targets"] == ["api", "storefront"] and plan["contract"] == "sha256:" + BUNDLE_62
+                and plan["sources"] == {simple.PLATFORM: {"pr": 786, "sha": GRADE_PLATFORM},
+                                        storefront.SITE: {"pr": 308, "sha": GRADE_STOREFRONT}},
+                "retirement_plans_changed")
+        build = "prepare-build/api"
     require(set(journal) == {"plan", "sources", "progress_at", "results", "completed", "assets", "holds", "error"}
             and journal["plan"] == simple.digest(plan) and journal["results"] == {"api": "FAIL"}
-            and journal["completed"] == {"prepare-build/api": "PASS", "prepare-build/storefront": "PASS"}
-            and set(journal["assets"]) == {"api", "storefront"}
+            and journal["completed"] == {build: "PASS", "prepare-build/storefront": "PASS"}
+            and set(journal["assets"]) == set(plan["targets"])
             and journal["error"]["target"] == "api" and journal["error"]["step"] == "prepare-evidence"
             and journal["error"]["reason"] == "fixable_high_critical_findings", "retirement_effect_unknown")
     image = simple.asset(plan, "api", journal["assets"]["api"])
     manifest = simple.asset(plan, "storefront", journal["assets"]["storefront"])
+    if session == DENIED_CHARGE:
+        simple.asset(plan, "admin", journal["assets"]["admin"])
+        require(all(journal["assets"]["api"][k] == journal["assets"]["admin"][k]
+                    for k in ("artifact_id", "run_id", "artifact_digest"))
+                and decision["selection"]["recipe"] == plan["recipes"]["api"], "retirement_scan_changed")
     require(decision["result"] == "FAIL" and decision["exit_status"] == 42
-            and decision["selection"]["image"] == image and decision["selection"]["source"] == GRADE_PLATFORM
+            and decision["selection"]["image"] == image and decision["selection"]["source"] == plan["sources"][simple.PLATFORM]["sha"]
             and decision["policy"] == ["CRITICAL", "HIGH"], "retirement_scan_changed")
-    return dict(state="retired-security-fail", session=DENIED_ADD5, plan=journal["plan"],
+    return dict(state="retired-security-fail", session=session, plan=journal["plan"],
                 journal=simple.digest(journal), decision=simple.digest(decision), image=image, manifest=manifest)
 
 
-def retire_denied_add5():
+def retire_denied(session):
     import old_test_bindings as bindings
     import old_test_image_reports as reports
     import old_test_migration_host as db
-    folder = simple.SESSIONS / DENIED_ADD5
+    require(session in (DENIED_ADD5, DENIED_CHARGE), "retirement_plans_changed")
+    folder = simple.SESSIONS / session
     with (simple.runtime_lock(folder, session_directory=True), simple.runtime_lock(simple.SESSIONS, session_directory=True),
           simple.runtime_lock() as guard):
         simple.canonical_idle("contract-enrollment")
-        receipt = denied_add5_evidence()
+        receipt = denied_evidence(session)
         marker = folder / "retired-build.json"
         if os.path.lexists(marker):
             require(json.loads(host.checked_file(marker, True)) == receipt, "retirement_record_changed")
@@ -569,10 +594,11 @@ def retire_denied_add5():
         require(sha(raw) == report["sha256"] and set(reports.valid_scan(json.loads(raw), api))
                 & set(decision["policy"]), "retirement_scan_changed")
         workers, previous, configuration = bindings.snapshot(plan)
-        inventory = db.files(settings, GRADE_PLATFORM)
+        inventory = list(db.files(settings, plan["sources"][simple.PLATFORM]["sha"]))
+        count = 1 if session == DENIED_CHARGE else 2
         require(workers == plan["workers"] and previous == plan["previous"] and configuration == plan["configuration"]
-                and list(inventory)[-2:] == plan["migration"]["files"]
-                and db.ledger(plan, settings) == list(inventory)[:-2], "retirement_host_changed")
+                and inventory[-count:] == plan["migration"]["files"]
+                and db.ledger(plan, settings) == inventory[:-count], "retirement_host_changed")
         permits = Path(settings["database"]["writer_fence"]["permit_directory"])
         require(all((permits / name).is_file() for name in ("human-open", "deploy-open"))
                 and not any(permits.glob("held-*")), "retirement_fence_changed")
@@ -603,8 +629,9 @@ def idle(registry_sha):
         journal = json.loads(host.checked_file(journal_path, True)) if journal_path.exists() else {}
         if registry_sha in (plan.get("site_policy"), journal.get("accepted_registry")):
             marker = path.with_name("retired-build.json")
-            if path.parent.name == DENIED_ADD5 and os.path.lexists(marker):
-                require(json.loads(host.checked_file(marker, True)) == denied_add5_evidence(), "retirement_record_changed")
+            if path.parent.name in (DENIED_ADD5, DENIED_CHARGE) and os.path.lexists(marker):
+                require(json.loads(host.checked_file(marker, True)) == denied_evidence(path.parent.name),
+                        "retirement_record_changed")
                 continue
             if path.parent.name == FAILED_SF296 and os.path.lexists(marker):
                 require(json.loads(host.checked_file(marker, True)) == retirement_evidence(), "retirement_record_changed")
@@ -680,7 +707,8 @@ def main():
     parser.add_argument("--ledger-source", required=True)
     parser.add_argument("--contract", required=True)
     parser.add_argument("--order", choices=("platform-first", "storefront-first"), required=True)
-    retire = sys.argv[1:] in (["--retire-failed-sf296"], ["--retire-denied-add5"])
+    denied = {"--retire-denied-add5": DENIED_ADD5, "--retire-denied-charge": DENIED_CHARGE}
+    retire = len(sys.argv) == 2 and (sys.argv[1] in denied or sys.argv[1] == "--retire-failed-sf296")
     args = None if retire else parser.parse_args()
     require(os.geteuid() == 0 and sys.flags.isolated and sys.flags.no_site and sys.flags.dont_write_bytecode
             and ROOT == Path("/usr/local/lib/oripa-old-test-simple")
@@ -690,7 +718,7 @@ def main():
         for parent in (path, *path.parents):
             simple.trusted(parent, directory=True)
     if retire:
-        print(retire_denied_add5() if sys.argv[1] == "--retire-denied-add5" else retire_failed_build())
+        print(retire_denied(denied[sys.argv[1]]) if sys.argv[1] in denied else retire_failed_build())
         return
     print(enroll((args.platform_source, args.storefront_source, args.ledger_source, args.contract, args.order)))
 
