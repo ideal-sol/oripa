@@ -4171,6 +4171,8 @@ This is a non-Production Skeleton and contains no application implementation.
                             "nanoid": "3.3.18",
                             "postcss": "8.5.23",
                             "prosemirror-view": "1.42.3",
+                            "semver@6": "6.3.2",
+                            "semver@7": "7.8.6",
                             "sharp": "0.35.5",
                             "source-map-js": "1.2.2",
                         }
@@ -4656,6 +4658,10 @@ services:
             ("fast-uri", "^3.1.9"),
             ("source-map-js", "1.2.1"),
             ("source-map-js", "^1.2.2"),
+            ("semver@6", "6.3.1"),
+            ("semver@6", "^6.3.2"),
+            ("semver@7", "7.8.5"),
+            ("semver@7", "^7.8.6"),
             ("prosemirror-view", "1.42.2"),
             ("prosemirror-view", "^1.42.3"),
         ]:
