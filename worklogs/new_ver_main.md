@@ -15423,3 +15423,14 @@ forward correction for any environment that subsequently applies 000125.
 ## REL-063 — Bundle alpha.63 publication ledger
 
 R3 / Strict Change / Runtime Activation none. Reconciled Artifact 17085837754 against its exact-ID readback, preserving all 42 predecessors and clearing the candidate. The source is PR #780 (ORIPA-20261211). The prior alpha.62 breaking release is unchanged. Verified all five files, the packed Client header, the Testkit dependency and the Site Schema reference. Storefront adoption is a separate change. Artifact Release Lock stays held through ledger merge and closeout. [Release record](../docs/operations/releases/storefront-contract-artifact.md#rel-063-charge-oripa-purchase-rights-contract-alpha63-reconciliation).
+
+## OLDCHARGE-20261217 — OLD Test purchase-right transition
+
+R3 / Strict Change / Application Runtime Activation deferred. Verify the
+published alpha.62 and alpha.63 documents and the exact intermediate pairing.
+Require the combined, fenced release for migration 000125 and verify the
+reviewed Composer blobs for the serving and target revisions. Check both
+publisher receipt names and reject conflicting identities. OLD Test regression
+suite ran 301 tests with four skips. Host adoption, migration and application
+activation remain pending Human review. Preserve the previous releases and
+use a forward correction for schema issues.

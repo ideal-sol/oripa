@@ -101,9 +101,15 @@ class FencedReleaseTest(unittest.TestCase):
             self.assertEqual(inspect.call_count, 4)
 
     def test_composer_transition_checks_both_revisions_forward_resume_and_recovery(self):
+        self.check_transition(release.COMPOSER_TRANSITION)
+
+    def test_charge_transition_checks_both_revisions_and_requires_fenced_all(self):
+        self.check_transition(release.CHARGE_TRANSITION)
+
+    def check_transition(self, transition):
         path = "apps/api/composer.lock"
-        old, new = release.COMPOSER_TRANSITION
-        pins = dict(release.COMPOSER_TRANSITION)
+        old, new = transition
+        pins = dict(transition)
         inputs = {path: pins, "routes/file.php": "c" * 40}
         spec = {"permit_directory": str(self.root), "unfenced_writer_inputs": inputs,
                 "switch_sources": [old, new]}
@@ -112,13 +118,32 @@ class FencedReleaseTest(unittest.TestCase):
         plan = dict(self.plan, targets=["api"], migration={"files": []})
         objects = {f"{sha}:{path}": oid for sha, oid in pins.items()}
         objects.update({f"{sha}:routes/file.php": "c" * 40 for sha in pins})
-        with patch.object(release.host, "config", return_value=site), patch.object(
+        import old_test_migration_host as migration
+        blob = "d2b394384540934d40321b79863c7c5a9718f459"
+        entry = dict(file=release.CHARGE_MIGRATION, kind="additive", ingress="fence", writers=["scheduled-publish"])
+        site["database"]["reviewed_additions"] = {blob: entry}
+        with patch.object(migration, "files", return_value={release.CHARGE_MIGRATION: blob}), patch.object(
+                release.host, "config", return_value=site), patch.object(
                 release.host, "container", return_value={"Config": {"Labels": labels}}), patch.object(
                 release.host, "checked_file", return_value=b'{"operations":{"prepare-evidence":{}}}'), patch.object(
                 release.host, "run", side_effect=lambda argv: objects[argv[-1]].encode()) as git:
             for serving, target in ((old, new), (new, new), (new, old), (old, old)):
                 labels["org.opencontainers.image.revision"] = serving
                 plan["sources"] = {release.simple.PLATFORM: {"sha": target}}
+                if target == release.CHARGE_API:
+                    with self.assertRaisesRegex(release.simple.Hold, "charge_requires_integrated"):
+                        release.select(plan, {}, Mock(), Mock())
+                    plan.update(targets=list(release.simple.SERVICES), contract="sha256:" + release.CHARGE_CONTRACT,
+                                migration={"files": [release.CHARGE_MIGRATION]})
+                    plan["sources"][release.simple.SITE] = {"sha": release.CHARGE_SITE}
+                    with patch.dict(entry, ingress="online"), self.assertRaisesRegex(
+                            release.simple.Hold, "charge_requires_integrated"):
+                        release.select(plan, {}, Mock(), Mock())
+                    with patch.dict(pins, {old: "1" * 40}), self.assertRaisesRegex(
+                            release.simple.Hold, "charge_requires_integrated"):
+                        release.select(plan, {}, Mock(), Mock())
+                else:
+                    plan.update(targets=["api"], migration={"files": []})
                 git.reset_mock()
                 self.assertIsInstance(release.select(plan, {}, Mock(), Mock()), release.WriterFence)
                 self.assertEqual({call.args[0][-1] for call in git.call_args_list},
