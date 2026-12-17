@@ -156,6 +156,65 @@ class DeniedAdd5Test(unittest.TestCase):
                 module.denied_add5_evidence()
 
 
+class ChargeCompatibilityTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.history = json.loads((module.ROOT / module.LEDGER).read_bytes())["immutable_history"]
+        cls.consumer = module.released(cls.history, module.BUNDLE_62)
+        cls.target = module.released(cls.history, module.fence.CHARGE_CONTRACT)
+        cls.provider = module.blob(module.ROOT, cls.target["source_commit"], module.artifact.PUBLIC_OPENAPI_PATH)
+        cls.pair = (module.fence.PRE_CHARGE_API, module.PRE_CHARGE_SITE, module.fence.CHARGE_API,
+                    module.fence.CHARGE_SITE, module.CHARGE_LEDGER)
+
+    def test_published_pair_only_for_exact_intermediate(self):
+        module.compatible(self.provider, self.consumer, module.ROOT, self.history, charge_pair=self.pair)
+        module.compatible(self.provider, self.target, module.ROOT, self.history)
+        for i in range(len(self.pair)):
+            other = self.pair[:i] + ("0" * 40,) + self.pair[i + 1:]
+            with self.subTest(i=i), self.assertRaisesRegex(ValueError, "schema_change_requires"):
+                module.compatible(self.provider, self.consumer, module.ROOT, self.history, charge_pair=other)
+        with self.assertRaisesRegex(ValueError, "charge_publication_mismatch"):
+            module.compatible(self.provider, dict(self.consumer, manifest_sha256="0" * 64),
+                              module.ROOT, self.history, charge_pair=self.pair)
+        with self.assertRaisesRegex(ValueError, "provider_public_proof_missing"):
+            module.compatible(self.provider + b" ", self.consumer, module.ROOT, self.history, charge_pair=self.pair)
+
+    def test_only_the_reviewed_schema_delta(self):
+        old = json.loads(module.blob(module.ROOT, self.consumer["source_commit"], module.artifact.PUBLIC_OPENAPI_PATH))
+        for field in ("DrawProblemCode", "GachaPresentationReason", "GachaDetail", "GachaPresentationState"):
+            changed = json.loads(self.provider)
+            schema = changed["components"]["schemas"][field]
+            if "enum" in schema:
+                schema["enum"].append("unexpected")
+            else:
+                schema["required"].append("purchase_right")
+            with self.subTest(field=field), self.assertRaisesRegex(ValueError, "unreviewed_charge"):
+                module.verify_charge_projection(old, changed)
+
+    def test_receipt_names_require_verified_unambiguous_identity(self):
+        receipt = dict(merged=True, method="squash", merge_sha=module.CHARGE_LEDGER, number=801)
+        files = {}
+
+        def check(path):
+            if path.name not in files:
+                raise FileNotFoundError
+            return json.dumps(files[path.name]).encode()
+
+        with patch.object(module.host, "checked_file", side_effect=check):
+            with self.assertRaisesRegex(ValueError, "missing_or_conflicting"):
+                module.merge_receipt(64)
+            for name in ("merge.json", "ledger-merge.json"):
+                files.clear()
+                files[name] = receipt
+                self.assertEqual(module.merge_receipt(64), receipt)
+            files["merge.json"] = receipt
+            self.assertEqual(module.merge_receipt(64), receipt)
+            for delta in (dict(merge_sha="a"*40), dict(number=802), dict(method="merge"), dict(merged=False)):
+                files["ledger-merge.json"] = dict(receipt, **delta)
+                with self.subTest(delta=delta), self.assertRaises(ValueError):
+                    module.merge_receipt(64)
+
+
 class RetirementEvidenceTest(unittest.TestCase):
     def setUp(self):
         key = module.storefront.SITE

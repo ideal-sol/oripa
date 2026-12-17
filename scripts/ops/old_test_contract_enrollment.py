@@ -16,6 +16,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts/ops"))
 sys.path.insert(0, str(ROOT))
 import old_test_host as host
+import old_test_fenced_release as fence
 import old_test_simple as simple
 import old_test_storefront_host as storefront
 from old_test_simple_source import require
@@ -30,6 +31,9 @@ PUBLIC_54 = "7bbc4a3a04f144bf00959709230151195230379e406e63e7a0c3bb76df7eb5bd"
 BUNDLE_59 = "be9e4becf58e858c3570fe1065d7a3f1cf93fed5e7c453a3d444da1f30fdda85"
 BUNDLE_60 = "3ed4d1a9479176fd326871ad9da14ccbd72d5373e4ff6e32f6c1ec6a993e7dea"
 BUNDLE_62 = "8f77ff7129b2768328ad00974a5445306817a3d0bd3c1e3eb712b978dfd61d5a"
+PRE_CHARGE_SITE = "0eba9f4b847c13e4877f722fcaa3064ce478f526"
+CHARGE_LEDGER = "7e4ba29f7a5ef3734b151f59e07f3135792dbcba"
+PUBLIC_57 = "1d92a0d0b558ecfc6d552c4da7783408f00bfc7f9532061c59865c6fd1f99c54"
 GRADE_PLATFORM = "9a45b122141d34c70b0347ec81ea639d2e3a0095"
 GRADE_STOREFRONT = "62d1ddf93ba8151a015ed8ab0748556164be7444"
 PRE_GRADE_STOREFRONT = "5a3222e7b3ab9d61c6af1e470d1d173934b15ae8"
@@ -63,6 +67,24 @@ def released(history, digest):
     return matches[0]
 
 
+def merge_receipt(number):
+    directory = EVIDENCE / f"REL-{number:03d}"
+    receipts = []
+    for name in ("merge.json", "ledger-merge.json"):
+        try:
+            raw = host.checked_file(directory / name)
+        except FileNotFoundError:
+            continue
+        receipt = json.loads(raw)
+        require(receipt["merged"] is True and receipt["method"] == "squash"
+                and simple.SHA.fullmatch(receipt["merge_sha"])
+                and type(receipt["number"]) is int and receipt["number"] > 0, "unmerged_contract_ledger")
+        receipts.append(receipt)
+    require(receipts and len({(r["merge_sha"], r["number"]) for r in receipts}) == 1,
+            "missing_or_conflicting_ledger_receipt")
+    return receipts[0]
+
+
 def publication(document, row, ledger_sha, repo):
     """Reuse the publication workflow's protected exact-ID readback and extracted bundle."""
     version = row["bundle_version"]
@@ -71,14 +93,8 @@ def publication(document, row, ledger_sha, repo):
     def record(name):
         return json.loads(host.checked_file(directory / name))
 
-    def merge_receipt(number):
-        # REL-062 retained the publisher's squash receipt under this filename.
-        name = "ledger-merge.json" if number == 62 else "merge.json"
-        return json.loads(host.checked_file(EVIDENCE / f"REL-{number:03d}" / name))
-
     merge = merge_receipt(sequence)
     merged(repo, merge["merge_sha"])
-    require(merge["merged"] is True and merge["method"] == "squash", "unmerged_contract_ledger")
     git(repo, "merge-base", "--is-ancestor", merge["merge_sha"], ledger_sha)
     _, latest_number = artifact.alpha_identity(document["latest_immutable"]["bundle_version"])
     ledger_receipt = merge if latest_number == sequence else merge_receipt(latest_number)
@@ -212,7 +228,29 @@ def verify_draw_projection(old, new):
     require(expected == new, "unreviewed_draw_contract_difference")
 
 
-def compatible(provider, consumer, repo, history, *, verify_intermediate=None, draw_consumer=None):
+def verify_charge_projection(old, new):
+    # Both full published byte digests are checked before projection.
+    expected = copy.deepcopy(old)
+    expected["info"]["version"] = "2.0.0-alpha.57"
+    schemas = expected["components"]["schemas"]
+    for name, after, value in (
+        ("DrawProblemCode", "GACHA_PURCHASE_AMOUNT_NOT_ELIGIBLE", "GACHA_PURCHASE_RIGHT_INSUFFICIENT"),
+        ("GachaPresentationReason", "purchase_amount_not_eligible", "purchase_right_insufficient"),
+    ):
+        values = schemas[name]["enum"]
+        values.insert(values.index(after) + 1, value)
+    public = {"$ref": "#/components/schemas/PublicGachaPurchaseRight"}
+    member = {"$ref": "#/components/schemas/MemberGachaPurchaseRight"}
+    detail = schemas["GachaDetail"]["properties"]["presentation"]["properties"]
+    detail["purchase_right"] = {"oneOf": [public, {"type": "null"}]}
+    schemas["GachaPresentationState"]["properties"]["purchase_right"] = {
+        "oneOf": [public, member, {"type": "null"}]}
+    for name in ("PublicGachaPurchaseRight", "MemberGachaPurchaseRight"):
+        schemas[name] = new["components"]["schemas"][name]
+    require(expected == new, "unreviewed_charge_contract_change")
+
+
+def compatible(provider, consumer, repo, history, *, verify_intermediate=None, draw_consumer=None, charge_pair=None):
     provider_sha = sha(provider)
     digest = consumer["public_openapi"]["sha256"]
     if provider_sha == digest:
@@ -258,6 +296,15 @@ def compatible(provider, consumer, repo, history, *, verify_intermediate=None, d
     require(without(old, "paths", "info", "components") == without(new, "paths", "info", "components")
             and without(old["components"], "schemas") == without(new["components"], "schemas")
             and routes_match and not openapi.breaking_changes(old, new), "incompatible_public_contract")
+    if charge_pair == (fence.PRE_CHARGE_API, PRE_CHARGE_SITE, fence.CHARGE_API, fence.CHARGE_SITE, CHARGE_LEDGER):
+        target = released(history, fence.CHARGE_CONTRACT)
+        require(consumer == released(history, BUNDLE_62)
+                and digest == artifact.DRAW_GRADE_PUBLIC_SHA256
+                and target["source_commit"] == fence.CHARGE_API
+                and provider_sha == PUBLIC_57 == target["public_openapi"]["sha256"],
+                "charge_publication_mismatch")
+        verify_charge_projection(old, new)
+        return
     # The ordinary compatibility evidence covers additive changes. Fail closed
     # on unclassified constraints, even if the shared comparator has no rule for them.
     for name, earlier in old["components"]["schemas"].items():
@@ -301,7 +348,11 @@ def verify_selection(settings, selection, document, row):
         if (row["manifest_sha256"] == BUNDLE_62 and target_sf == row and
                 platform == ledger_sha == GRADE_PLATFORM and site == GRADE_STOREFRONT):
             draw_consumer = live["source_sha"]
-        compatible(target_api, active, repo, history, verify_intermediate=proof, draw_consumer=draw_consumer)
+        charge_pair = None
+        if row["manifest_sha256"] == fence.CHARGE_CONTRACT and target_sf == row:
+            charge_pair = (current, live["source_sha"], platform, site, ledger_sha)
+        compatible(target_api, active, repo, history, verify_intermediate=proof, draw_consumer=draw_consumer,
+                   charge_pair=charge_pair)
     compatible(target_api, target_sf, repo, history)
     return publication(document, row, ledger_sha, repo)
 

@@ -18,12 +18,21 @@ COMPOSER_TRANSITION = {
     GRADE_API: "e6b1746b8409f18e43a85e542c61c0517c53e528",
 }
 GLIBC_RECIPE = "3938b34ae8a92b096cc9e3d4b69987fc3d36bd45b838ab0f34ba4c2b4a7ab54b"
+PRE_CHARGE_API = "e701bd6ac46d213f598672e626dc6c297caea09b"
+CHARGE_API = "7102daca526a3f2ce3bf23ccf16b90b0ddde0025"
+CHARGE_SITE = "3a4bf6f057c906a0097ccf2a42c2d21d41f7edfb"
+CHARGE_CONTRACT = "a9741dcd5e5eb0d36a038b0d7311efb6febb6f60f4145763acdf94996bd1cb4f"
+CHARGE_MIGRATION = "2026_12_15_000125_add_gacha_purchase_rights.php"
+CHARGE_TRANSITION = {
+    PRE_CHARGE_API: "e6b1746b8409f18e43a85e542c61c0517c53e528",
+    CHARGE_API: "b573128c4244c8a3b5654db37d7064f67f01cdb7",
+}
 
 
 def writer_blob(name, registration, revision, site=None):
     if isinstance(registration, dict):
         require(name == "apps/api/composer.lock" and revision in registration, "shared_writer_compatibility_unknown")
-        if registration != COMPOSER_TRANSITION:
+        if registration not in (COMPOSER_TRANSITION, CHARGE_TRANSITION):
             from old_test_php_authority import checked
             require(site and site.get("php_gate", {}).get("recipe"), "shared_writer_compatibility_unknown")
             recipe = checked(site["php_gate"]["recipe"])
@@ -153,11 +162,21 @@ class WriterFence:
 def select(plan, journal, save, guard):
     site = host.config(plan)
     spec = site["database"].get("writer_fence")
+    source = plan["sources"].get(simple.PLATFORM, {}).get("sha")
+    charge = source == CHARGE_API and "api" in plan["targets"]
+    if charge:
+        # The old UI cannot label a new purchase-right denial. Keep both
+        # public and Admin ingress closed until the new UI passes health.
+        require(spec and set(plan["targets"]) == set(simple.SERVICES)
+                and plan["sources"].get(simple.SITE, {}).get("sha") == CHARGE_SITE
+                and plan["contract"] == "sha256:" + CHARGE_CONTRACT
+                and plan["migration"]["files"] == [CHARGE_MIGRATION]
+                and spec["unfenced_writer_inputs"].get("apps/api/composer.lock") == CHARGE_TRANSITION,
+                "charge_requires_integrated_fence")
     require(spec is not None or not plan["migration"]["files"], "writer_fence_scope_not_enrolled")
     if spec is None:
         return None
     require(simple.SESSION.fullmatch(plan["session"]), "invalid_session")
-    source = plan["sources"].get(simple.PLATFORM, {}).get("sha")
     files = plan["migration"]["files"]
     needs_fence = False
     if files:
@@ -172,6 +191,7 @@ def select(plan, journal, save, guard):
             else:
                 # The existing classifier accepts only literal additive CREATE TABLE here.
                 migration.classification(site, source, name, blob)
+    require(not charge or needs_fence, "charge_requires_integrated_fence")
     selected = needs_fence or ("api" in plan["targets"] and source in spec.get("switch_sources", []))
     if selected:
         # Other virtual hosts stay online. Bind their reviewed writer code
