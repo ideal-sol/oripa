@@ -63,9 +63,49 @@ final class V2GachaPurchaseRight
         }
     }
 
+    // Only the deployed server configuration identifies OLD Test, including in the CSV worker.
+    public static function paymentClassification(): ?string
+    {
+        $environment = config('app.env');
+        if ($environment === 'production') {
+            return 'commercial';
+        }
+        $public = config('v2_identity.origins.user') === 'https://test.luxe-pack.biz';
+        $admin = config('v2_identity.origins.admin') === 'https://admin-test.luxe-pack.biz';
+        if ($environment === 'local' && $public && $admin) {
+            return 'test';
+        }
+
+        // Isolated testing uses commercial fixtures. A partial OLD identity must never fall back to live purchases.
+        return $environment === 'testing' && ! $public && ! $admin ? 'commercial' : null;
+    }
+
+    private static function payments(?string $cutoff): Builder
+    {
+        $payments = V2GachaPurchaseCondition::successfulPayments($cutoff);
+        $classification = self::paymentClassification();
+        if ($classification === 'commercial') {
+            V2PaymentCommercialQuery::apply($payments, 'purchase.id');
+
+            return $payments;
+        }
+        if ($classification !== 'test') {
+            return $payments->whereRaw('false');
+        }
+
+        return $payments->whereExists(function (Builder $saved): void {
+            $saved->selectRaw('1')->from('payment_commercial_classifications as saved')
+                ->whereColumn('saved.payment_id', 'purchase.id')
+                ->where('saved.classification', 'test')->where('saved.reason', 'provider_test_mode');
+        })->whereNotExists(function (Builder $excluded): void {
+            $excluded->selectRaw('1')->from('member_rank_prelaunch_excluded_origins as excluded')
+                ->whereColumn('excluded.payment_id', 'purchase.id');
+        });
+    }
+
     /**
      * Each input is a published version and its gacha's authoritative window.
-     * With no user filter, include commercial purchasers even if later refunded.
+     * Report buyers before excluding reversals so refunded purchases retain their row.
      */
     public static function balances(array $rows, CarbonImmutable $now, ?int $userId, bool $atExportCutoff = false): Builder
     {
@@ -90,19 +130,16 @@ final class V2GachaPurchaseRight
         }
         $scope = DB::query()->fromRaw('jsonb_to_recordset(?::jsonb) as w(gacha_id bigint, unit numeric, cap integer, started timestamptz, ended timestamptz)',
             [json_encode($windows, JSON_THROW_ON_ERROR)]);
+        $payments = self::payments($cutoff);
         if ($userId !== null) {
             $scope->selectRaw('w.*, ?::bigint as user_id', [$userId]);
         } else {
-            $users = DB::table('payments as p')->select('p.user_id')->distinct()
-                ->tap(fn (Builder $query) => V2PaymentCommercialQuery::apply($query, 'p.id'))
-                ->where('p.status', 'succeeded')->whereColumn('p.succeeded_at', '>=', 'w.started')
-                ->whereColumn('p.succeeded_at', '<', 'w.ended');
-            if ($cutoff !== null) {
-                $users->where('p.succeeded_at', '<=', $cutoff);
-            }
+            $users = (clone $payments)->select('purchase.user_id')->distinct()
+                ->whereColumn('purchase.succeeded_at', '>=', 'w.started')
+                ->whereColumn('purchase.succeeded_at', '<', 'w.ended');
             $scope->joinLateral($users, 'buyers')->select('w.*', 'buyers.user_id');
         }
-        $amount = V2GachaPurchaseCondition::qualifyingPayments($cutoff)
+        $amount = V2GachaPurchaseCondition::withoutReversals($payments, $cutoff)
             ->whereColumn('purchase.user_id', 's.user_id')->whereColumn('purchase.succeeded_at', '>=', 's.started')
             ->whereColumn('purchase.succeeded_at', '<', 's.ended')->selectRaw('coalesce(sum(purchase.amount::numeric), 0)');
         $used = DB::table('draw_requests as d')->join('gacha_draw_states as state', 'state.id', '=', 'd.gacha_draw_state_id')

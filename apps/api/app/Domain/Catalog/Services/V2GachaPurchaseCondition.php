@@ -64,27 +64,32 @@ final class V2GachaPurchaseCondition
 
     public static function aggregate(int $userId): array
     {
-        $aggregate = self::qualifyingPayments()->where('purchase.user_id', $userId)
+        $payments = self::successfulPayments();
+        V2PaymentCommercialQuery::apply($payments, 'purchase.id');
+        $aggregate = self::withoutReversals($payments)->where('purchase.user_id', $userId)
             ->selectRaw('COUNT(*) AS purchase_count, COALESCE(SUM(purchase.amount), 0) AS purchase_amount')->first();
 
         return ['purchase_count' => (int) $aggregate->purchase_count, 'purchase_amount' => (int) $aggregate->purchase_amount];
     }
 
-    public static function qualifyingPayments(?string $cutoff = null): Builder
+    public static function successfulPayments(?string $cutoff = null): Builder
     {
         return DB::table('payments as purchase')
-            ->tap(fn (Builder $query) => V2PaymentCommercialQuery::apply($query, 'purchase.id'))
             ->where('purchase.status', 'succeeded')
-            ->when($cutoff !== null, fn (Builder $query) => $query->where('purchase.succeeded_at', '<=', $cutoff))
-            ->whereNotExists(function ($query) use ($cutoff): void {
-                $query->selectRaw('1')->from('payment_adjustments as adjustment')
-                    ->whereColumn('adjustment.payment_id', 'purchase.id')
-                    ->whereIn('adjustment.type', ['refund', 'chargeback'])
-                    ->where('adjustment.status', 'succeeded');
-                if ($cutoff !== null) {
-                    $query->where('adjustment.succeeded_at', '<=', $cutoff);
-                }
-            });
+            ->when($cutoff !== null, fn (Builder $query) => $query->where('purchase.succeeded_at', '<=', $cutoff));
+    }
+
+    public static function withoutReversals(Builder $payments, ?string $cutoff = null): Builder
+    {
+        return $payments->whereNotExists(function ($query) use ($cutoff): void {
+            $query->selectRaw('1')->from('payment_adjustments as adjustment')
+                ->whereColumn('adjustment.payment_id', 'purchase.id')
+                ->whereIn('adjustment.type', ['refund', 'chargeback'])
+                ->where('adjustment.status', 'succeeded');
+            if ($cutoff !== null) {
+                $query->where('adjustment.succeeded_at', '<=', $cutoff);
+            }
+        });
     }
 
     public static function reason(object $version, array $aggregate): ?string
