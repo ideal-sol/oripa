@@ -20,7 +20,7 @@ RUN pnpm --filter @oripa/agency build
 FROM node:22.24.0-alpine3.24@sha256:c61d3350ca158f233d0089b94230c2225bbad04cf25d7c7b9f7dd1a113ff8a75 AS production
 
 RUN case "$(apk --print-arch)" in \
-        x86_64) busybox_version=1.37.0-r34 ;; \
+        x86_64) busybox_version=1.37.0-r35 ;; \
         aarch64) busybox_version=1.37.0-r32 ;; \
         *) exit 1 ;; \
     esac && apk add --no-cache \
