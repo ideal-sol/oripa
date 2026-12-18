@@ -38,7 +38,7 @@ export function CatalogApiErrorBoundary({
   );
 }
 
-export function catalogProblemMessage(error: AdminApiError): string {
+export function catalogProblemMessage(error: AdminApiError, invalidInput?: string): string {
   switch (error.code) {
     case "CATALOG_PRIZE_EXTERNAL_ID_CONFLICT":
       return "この管理IDは同じガチャVersionの別の景品で使用されています。";
@@ -62,6 +62,7 @@ export function catalogProblemMessage(error: AdminApiError): string {
     case "CATALOG_GACHA_PUBLISH_INTERNAL_FAILURE":
       return "ガチャを保存できませんでした。時間をおいて再度お試しください。";
     default:
+      if (error.status === 422 && invalidInput) return invalidInput;
       return error.status === 403
         ? "この操作を実行する権限がありません。"
         : "時間をおいて再度お試しください。";

@@ -59,6 +59,27 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks());
 
 describe("Canonical Gacha Rank and Prize manager", () => {
+  it.each([["total_inventory", "総在庫数"], ["available_inventory", "現在個数"]] as const)(
+    "shows a closed restock rejection inside the prize dialog for %s", async (field, label) => {
+      vi.mocked(AdminApiClient.prototype.listGachaVersionPrizes).mockResolvedValue({ items: [gachaPrize()], version_revision: 3 });
+      const update = vi.spyOn(AdminApiClient.prototype, "updateGachaRankPrize")
+        .mockRejectedValue(new AdminApiError(409, "CATALOG_GACHA_POST_PUBLISH_FIELD_IMMUTABLE", null, null, false, null, null, [{ field, reason: "RESTOCK_CLOSED" }]));
+      render(<CatalogGachaRankPrizeManager canManage gachaId={GACHA_ID} version={version("published")} />);
+      fireEvent.click(await screen.findByRole("button", { name: "SS景品を編集" }));
+      const dialog = within(screen.getByRole("dialog", { name: "景品編集" }));
+      fireEvent.change(dialog.getByLabelText("変更理由"), { target: { value: "在庫調整" } });
+      const input = dialog.getByRole("spinbutton", { name: label });
+      fireEvent.change(input, { target: { value: field === "total_inventory" ? "11" : "8" } });
+      fireEvent.click(dialog.getByRole("button", { name: "保存" }));
+      const message = "販売終了したチャージオリパには在庫を追加できません。";
+      expect(await dialog.findByText(message)).toBeVisible();
+      expect(input).toHaveAccessibleDescription(message);
+      fireEvent.change(input, { target: { value: "7" } });
+      expect(screen.queryByText(message)).not.toBeInTheDocument();
+      expect(update).toHaveBeenCalledOnce();
+    },
+  );
+
   it("saves a published prize correction with the display revision", async () => {
     const prize = { ...gachaPrize(), registered_name: "登録時の景品", display_name: "以前の訂正", display_revision: 7, grade_label: null };
     vi.mocked(AdminApiClient.prototype.listGachaVersionPrizes).mockResolvedValue({ items: [prize], version_revision: 21 });

@@ -10,7 +10,7 @@ import { CatalogApiErrorBoundary } from "@/components/catalog/catalog-api-error-
 import { CatalogGachaFormCard, GachaThumbnailField, gachaThumbnailError, uploadGachaThumbnail } from "@/components/catalog/catalog-gacha-forms";
 import { RankVideoEditor, videoWeightTotal } from "@/components/catalog/rank-video-editor";
 import { MemberRankCondition, memberRankConditionLabel } from "@/components/catalog/member-rank-condition";
-import { PurchaseCondition } from "@/components/catalog/purchase-condition";
+import { invalidForm, purchaseMessage, usePurchaseValidation, PurchaseCondition } from "@/components/catalog/purchase-condition";
 import { ExternalIdField } from "@/components/catalog/external-id-field";
 import { CatalogBannerAssetPicker } from "@/components/catalog/catalog-prize-asset-mutation-form";
 import { PublicAssetPreview } from "@/components/catalog/public-asset-preview";
@@ -59,6 +59,9 @@ export function LoginGachaWorkspace({ type = "login_daily", sourceId, copy = fal
   const canManage = hasPermission("catalog.manage");
   const locked = !canManage || !!gacha && !copy && (gacha.first_published_at !== null || gacha.publication_status !== "draft");
   const login = draft.gacha_type !== "standard";
+  const formRef = useRef<HTMLFormElement>(null);
+  const purchase = usePurchaseValidation(formRef, draft, !login, draft.allowed_draw_counts);
+  const needsSingle = purchase.issues.some(({ reason }) => reason === "SINGLE_DRAW_REQUIRED");
   const total = percentageTotal(draft.prizes.map((prize) => prize.percentage));
 
   useEffect(() => {
@@ -145,7 +148,7 @@ export function LoginGachaWorkspace({ type = "login_daily", sourceId, copy = fal
     return pending.current.key;
   }
 
-  async function act(action: () => Promise<void>) {
+  async function act(action: () => Promise<void>, saving = false) {
     setBusy(true); setError(null); setNotice("");
     try {
       await action();
@@ -154,7 +157,13 @@ export function LoginGachaWorkspace({ type = "login_daily", sourceId, copy = fal
       const next = normalizeError(cause);
       if (!next.retryable) pending.current = null;
       if (next.isSessionExpired) expireSession();
-      setError(next);
+      if (saving && next.purchaseIssues.some(({ reason }) => reason !== "RESTOCK_CLOSED" && reason !== "END_TIME_LOCKED")) {
+        purchase.receive(next.purchaseIssues);
+      } else if (saving && next.status === 422 && next.code === "CATALOG_MUTATION_INVALID") {
+        setNotice(invalidForm);
+      } else {
+        setError(next);
+      }
     } finally {
       setBusy(false);
     }
@@ -177,6 +186,8 @@ export function LoginGachaWorkspace({ type = "login_daily", sourceId, copy = fal
   }
 
   async function save() {
+    if (!purchase.check()) return;
+    purchase.receive([]);
     if (!draft.publish_start_at || (login && !total.valid) || locked) return;
     if (draft.prizes.some((prize) => !prize.presentation_asset_id)) {
       setNotice("選択したBanner CategoryからBannerを選択してください。");
@@ -214,7 +225,7 @@ export function LoginGachaWorkspace({ type = "login_daily", sourceId, copy = fal
         : await client.createGachaComposition(body, key);
       router.push(`/catalog/gachas/${result.data.public_code ?? result.data.id}`);
       setReload((value) => value + 1);
-    });
+    }, true);
   }
 
   async function lifecycle(operation: "publish" | "pause" | "resume" | "cancel") {
@@ -271,7 +282,7 @@ export function LoginGachaWorkspace({ type = "login_daily", sourceId, copy = fal
       </section> : null}
       <CatalogGachaFormCard title={sourceId && !copy ? "ガチャ編集" : "ガチャ登録"} readOnly={locked}
         description={locked ? "公開後は構成を変更できません。サムネイルも参照専用です。" : "作成時の状態は下書きです。公開操作は登録後の管理画面で行います。"}>
-      <form className="catalog-mutation-form catalog-sectioned-form" onSubmit={(event) => { event.preventDefault(); void save(); }}>
+      <form ref={formRef} onInvalid={purchase.onInvalid} onChange={() => { if (notice === invalidForm) setNotice(""); }} className="catalog-mutation-form catalog-sectioned-form" onSubmit={(event) => { event.preventDefault(); void save(); }}>
         <fieldset disabled={locked || busy}><legend>基本情報</legend>
           <label>ガチャ名<input required maxLength={191} value={draft.title} onChange={(event) => setDraft({ ...draft, title: event.target.value })} /></label>
           <GachaThumbnailField key={`${sourceId ?? "new"}:${reload}`} current={assets.find((asset) => asset.id === draft.presentation_asset_id) ?? null}
@@ -286,13 +297,16 @@ export function LoginGachaWorkspace({ type = "login_daily", sourceId, copy = fal
             {draft.audience_code === "first_time_users" ? <label>初回ユーザー期間（日）<input required type="number" min={1} max={365} step={1} value={draft.first_time_eligible_days} onChange={(event) => setDraft({ ...draft, first_time_eligible_days: Number(event.target.value) })} /></label> : null}
           </> : <p>対象ユーザー: すべて（固定）／購入条件: 指定なし（固定）</p>}
           {draft.gacha_type === "signup_once" ? <p>会員ランク条件: 指定なし（固定）</p> : <MemberRankCondition mode={draft.member_rank_mode} level={draft.member_rank_level} disabled={locked || busy} onChange={(member_rank_mode, member_rank_level) => setDraft({ ...draft, member_rank_mode, member_rank_level })} />}
-          {draft.gacha_type !== "signup_once" ? <PurchaseCondition value={draft} standard={!login} disabled={locked || busy} audience={draft.audience_code} rank={draft} onChange={(purchase) => setDraft({ ...draft, ...purchase })} /> : null}
+          {draft.gacha_type !== "signup_once" ? <PurchaseCondition issues={purchase.issues} value={draft} standard={!login} disabled={locked || busy} audience={draft.audience_code} rank={draft} onChange={(next) => { purchase.changed(next); setDraft({ ...draft, ...next }); }} />
+            : purchase.issues.map(({ reason }) => <p key={reason} className="form-field-error" role="alert" tabIndex={-1} data-purchase-error>{purchaseMessage(reason, draft)}</p>)}
           {locked ? <p>会員ランク条件: {memberRankConditionLabel(draft)}</p> : null}
           {!login ? <><label>総口数<input required type="number" min={1} step={1} value={draft.total_count ?? 1} onChange={(event) => setDraft({ ...draft, total_count: Number(event.target.value) })} /></label>
             <label>カテゴリ<select required value={draft.category_id ?? ""} onChange={(event) => setDraft({ ...draft, category_id: event.target.value })}><option value="">選択してください</option>{categories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}</select></label>
             <label>タグ<select multiple value={draft.tag_ids} onChange={(event) => setDraft({ ...draft, tag_ids: Array.from(event.target.selectedOptions, (option) => option.value) })}>{tags.map((tag) => <option key={tag.id} value={tag.id}>{tag.name}</option>)}</select></label>
             <label>1日規定回数（0は無制限）<input type="number" min={0} step={1} value={draft.daily_draw_limit} onChange={(event) => setDraft({ ...draft, daily_draw_limit: Number(event.target.value) })} /></label>
-            <fieldset><legend>許可抽選回数</legend>{([1, 5, 10, 100, 1000] as const).map((count) => <label key={count}><input type="checkbox" checked={draft.allowed_draw_counts.includes(count)} onChange={(event) => setDraft({ ...draft, allowed_draw_counts: event.target.checked ? [...draft.allowed_draw_counts, count].sort((first, second) => first - second) : draft.allowed_draw_counts.filter((value) => value !== count) })} />{count}回</label>)}</fieldset>
+            <fieldset aria-invalid={needsSingle || undefined} aria-describedby={needsSingle ? "single-required" : undefined} onChange={() => purchase.clear("allowed_draw_counts")}><legend>許可抽選回数</legend>{([1, 5, 10, 100, 1000] as const).map((count) => <label key={count}><input type="checkbox" checked={draft.allowed_draw_counts.includes(count)} onChange={(event) => setDraft({ ...draft, allowed_draw_counts: event.target.checked ? [...draft.allowed_draw_counts, count].sort((first, second) => first - second) : draft.allowed_draw_counts.filter((value) => value !== count) })} />{count}回</label>)}
+              {needsSingle && <p id="single-required" role="alert" className="form-field-error" tabIndex={-1} data-purchase-error>{purchaseMessage("SINGLE_DRAW_REQUIRED")}</p>}
+            </fieldset>
           </> : null}
           <div className="catalog-form-grid">
           <label>公開開始日時（JST）<input required type="datetime-local" value={jstInput(draft.publish_start_at)} onChange={(event) => setDraft({ ...draft, publish_start_at: jstTimestamp(event.target.value) })} /></label>

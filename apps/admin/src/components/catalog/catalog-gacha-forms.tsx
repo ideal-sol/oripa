@@ -6,7 +6,7 @@ import { type FormEvent, type ReactNode, useEffect, useMemo, useRef, useState } 
 import { AdminApiClient, AdminApiError } from "@/lib/admin-api/client";
 import { jstInput, jstTimestamp, standardCoreVersion } from "@/lib/catalog/login-gacha";
 import { MemberRankCondition } from "@/components/catalog/member-rank-condition";
-import { PurchaseCondition, type PurchaseFields } from "@/components/catalog/purchase-condition";
+import { invalidForm, purchaseMessage, usePurchaseValidation, PurchaseCondition, type PurchaseFields } from "@/components/catalog/purchase-condition";
 import { catalogProblemMessage } from "@/components/catalog/catalog-api-error-boundary";
 import { PublicAssetPreview } from "@/components/catalog/public-asset-preview";
 import type {
@@ -110,6 +110,10 @@ export function CatalogGachaCoreForm({
     managementStatus: current?.publication_status ?? "draft",
   }), [current, defaultNotices]);
   const [draft, setDraft] = useState<GachaCoreDraft>(initial);
+  const formRef = useRef<HTMLFormElement>(null);
+  const purchase = usePurchaseValidation(formRef, draft, true, draft.allowedDrawCounts);
+  const endLocked = purchase.issues.some(({ reason }) => reason === "END_TIME_LOCKED");
+  const needsSingle = purchase.issues.some(({ reason }) => reason === "SINGLE_DRAW_REQUIRED");
   const [categories, setCategories] = useState<AdminCatalogCategory[]>([]);
   const [tags, setTags] = useState<AdminCatalogTag[]>([]);
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -171,6 +175,7 @@ export function CatalogGachaCoreForm({
     event.preventDefault();
     if (submissionInFlight.current) return;
     if (blankNew && defaultNotices === undefined) return;
+    const validPurchase = purchase.check();
     const nextErrors: Record<string, string> = {};
     if (!draft.title.trim()) nextErrors.title = "ガチャタイトルは必須です。";
     if (!draft.categoryId) nextErrors.category = "カテゴリを選択してください。";
@@ -198,7 +203,8 @@ export function CatalogGachaCoreForm({
       nextErrors.end = "終了日時は開始日時より後にしてください。";
     }
     setErrors(nextErrors);
-    if (Object.keys(nextErrors).length > 0) return;
+    if (!validPurchase || Object.keys(nextErrors).length > 0) return;
+    purchase.receive([]);
     submissionInFlight.current = true;
     setSubmitting(true);
     try {
@@ -214,7 +220,9 @@ export function CatalogGachaCoreForm({
         title: draft.title.normalize("NFC").trim(),
       });
     } catch (cause) {
-      if (cause instanceof AdminApiError
+      if (cause instanceof AdminApiError && cause.purchaseIssues.some(({ reason }) => reason !== "RESTOCK_CLOSED")) {
+        purchase.receive(cause.purchaseIssues);
+      } else if (cause instanceof AdminApiError
         && cause.code === "CATALOG_GACHA_MANAGEMENT_TRANSITION_INVALID"
         && current?.publication_status === "draft"
         && draft.managementStatus === "scheduled") {
@@ -222,7 +230,7 @@ export function CatalogGachaCoreForm({
       } else {
         setErrors({
           form: cause instanceof AdminApiError
-            ? catalogProblemMessage(cause)
+            ? catalogProblemMessage(cause, invalidForm)
             : `${mode === "create" ? "登録" : "保存"}できませんでした。入力内容を確認してください。`,
         });
       }
@@ -242,7 +250,8 @@ export function CatalogGachaCoreForm({
   return (
     <CatalogGachaFormCard title={mode === "create" ? "ガチャ登録" : "ガチャ編集"}
       description={mode === "create" ? "作成時の状態は下書きです。公開操作は登録後の管理画面で行います。" : postPublished ? "公開後は表示情報と終了日時だけを変更できます。販売条件と抽選条件は変更できません。" : "変更は編集中データへ保存され、公開済み内容には直接反映されません。"}>
-      <form className="catalog-mutation-form" onSubmit={submit}>
+      <form ref={formRef} className="catalog-mutation-form" onSubmit={submit} onInvalid={purchase.onInvalid}
+        onChange={() => { if (errors.form === invalidForm) setErrors({ ...errors, form: "" }); }}>
         <TextField label="ガチャタイトル" maxLength={191} onChange={(title) => setDraft({ ...draft, title })} value={draft.title} />
         <FieldError message={errors.title} />
         <div className="catalog-form-grid">
@@ -263,7 +272,7 @@ export function CatalogGachaCoreForm({
           {mode === "create" ? <label>状態<input disabled value="下書き" /></label> : <label>状態<select value={draft.managementStatus} onChange={(event) => setDraft({ ...draft, managementStatus: event.target.value as GachaCoreDraft["managementStatus"] })}>{managementStatusOptions(current?.publication_status, scheduledStartReached, current?.first_published_at != null).map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>}
         </div>
         <FieldError message={errors.price ?? errors.total ?? errors.daily} />
-        <fieldset className="catalog-choice-fieldset">
+        <fieldset className="catalog-choice-fieldset" aria-invalid={needsSingle || undefined} aria-describedby={needsSingle ? "single-required" : undefined}>
           <legend>許可する抽選回数</legend>
           {([1, 5, 10, 100, 1000] as const).map((count) => (
             <label className="catalog-checkbox" key={count}>
@@ -282,14 +291,20 @@ export function CatalogGachaCoreForm({
             </label>
           ))}
         </fieldset>
-        <FieldError message={errors.drawCounts} />
+        {needsSingle ? <p id="single-required" className="form-field-error" role="alert" data-purchase-error tabIndex={-1}>{purchaseMessage("SINGLE_DRAW_REQUIRED")}</p>
+          : <FieldError message={errors.drawCounts} />}
         <label>対象ユーザー<select disabled={postPublished} value={draft.audienceCode} onChange={(event) => setDraft({ ...draft, audienceCode: event.target.value as GachaCoreDraft["audienceCode"] })}><option value="all_users">すべてのユーザー</option><option value="first_time_users">初回ユーザー</option><option value="line_users">LINEユーザー</option></select></label>
         <MemberRankCondition disabled={postPublished} mode={draft.memberRankMode} level={draft.memberRankLevel} onChange={(memberRankMode, memberRankLevel) => setDraft({ ...draft, memberRankMode, memberRankLevel })} />
-        <PurchaseCondition value={draft} disabled={postPublished} audience={draft.audienceCode} rank={{ member_rank_mode: draft.memberRankMode, member_rank_level: draft.memberRankLevel }} onChange={(purchase) => setDraft({ ...draft, ...purchase })} />
+        <PurchaseCondition issues={purchase.issues} value={draft} disabled={postPublished} audience={draft.audienceCode} rank={{ member_rank_mode: draft.memberRankMode, member_rank_level: draft.memberRankLevel }} onChange={(next) => { purchase.changed(next); setDraft({ ...draft, ...next }); }} />
         {draft.audienceCode === "first_time_users" ? <><NumberField disabled={postPublished} label="新規登録後の日数（1日＝24時間）" min={1} onChange={(firstTimeEligibleDays) => setDraft({ ...draft, firstTimeEligibleDays })} value={draft.firstTimeEligibleDays} /><FieldError message={errors.firstTimeDays} /></> : null}
         <div className="catalog-form-grid">
           <DateTimeField disabled={postPublished && (!scheduled || scheduledStartReached)} label="開始日時（Asia/Tokyo）" onChange={(publishStartAt) => setDraft({ ...draft, publishStartAt })} timeZone="Asia/Tokyo" value={draft.publishStartAt} />
-          <DateTimeField label="終了日時（Asia/Tokyo）" onChange={(publishEndAt) => setDraft({ ...draft, publishEndAt: publishEndAt || null })} required={false} timeZone="Asia/Tokyo" value={draft.publishEndAt ?? ""} />
+          <div>
+            <DateTimeField label="終了日時（Asia/Tokyo）" errorId={endLocked ? "end-locked" : undefined}
+              onChange={(publishEndAt) => { purchase.clear("publish_end_at"); setDraft({ ...draft, publishEndAt: publishEndAt || null }); }}
+              required={false} timeZone="Asia/Tokyo" value={draft.publishEndAt ?? ""} />
+            {endLocked && <p className="form-field-error" role="alert" id="end-locked">{purchaseMessage("END_TIME_LOCKED")}</p>}
+          </div>
         </div>
         <FieldError message={errors.start ?? errors.end} />
         <TextArea label="説明" onChange={(description) => setDraft({ ...draft, description })} value={draft.description ?? ""} />
@@ -943,6 +958,7 @@ function NumberField({
 }
 
 function DateTimeField({
+  errorId,
   disabled = false,
   label,
   onChange,
@@ -955,6 +971,7 @@ function DateTimeField({
   onChange: (value: string) => void;
   required?: boolean;
   timeZone?: "Asia/Tokyo";
+  errorId?: string;
   value: string;
 }) {
   return (
@@ -962,6 +979,7 @@ function DateTimeField({
       {label}
       <input
         disabled={disabled}
+        aria-invalid={errorId ? true : undefined} aria-describedby={errorId}
         onChange={(event) => onChange(timeZone ? jstTimestamp(event.target.value) ?? "" : event.target.value)}
         required={required}
         type="datetime-local"

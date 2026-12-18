@@ -55,6 +55,30 @@ describe("Admin Gacha Draft management", () => {
     expect(await screen.findByLabelText("状態")).toHaveValue("scheduled");
   });
 
+  it.each([
+    [422, "CATALOG_MUTATION_INVALID", "purchase_count_value", "COUNT_INVALID", "購入回数は1〜1,000,000回の整数で入力してください。"],
+    [409, "CATALOG_GACHA_POST_PUBLISH_FIELD_IMMUTABLE", "purchase_count_mode", "PURCHASE_CONDITIONS_LOCKED", "一度公開したオリパの購入条件は変更できません。条件を変更する場合は、オリパをコピーして新しく作成してください。"],
+    [409, "CATALOG_GACHA_POST_PUBLISH_FIELD_IMMUTABLE", "publish_end_at", "END_TIME_LOCKED", "販売終了したチャージオリパの終了日時は変更できません。"],
+    [422, "CATALOG_MUTATION_INVALID", null, null, "入力内容に誤りがあります。各項目を確認してください。"],
+  ] as const)("shows a single field error for %s %s %s", async (status, code, field, reason, message) => {
+    const { update, gacha } = mockGachaEdit();
+    update.mockRejectedValue(new AdminApiError(status, code, null, null, false, null, null, field && reason ? [{ field, reason }] : []));
+    render(<CatalogGachaWorkspace editMode gachaId={gacha.public_code} />);
+    await screen.findByRole("option", { name: "Category A" });
+    fireEvent.change(screen.getByLabelText("購入回数"), { target: { value: "gte" } });
+    fireEvent.change(screen.getByLabelText("購入回数の値"), { target: { value: "1" } });
+    fireEvent.click(screen.getByRole("button", { name: "編集内容を保存" }));
+    expect(await screen.findByText(message)).toBeVisible();
+    expect(screen.queryByText("時間をおいて再度お試しください。")).not.toBeInTheDocument();
+    if (field === "publish_end_at") {
+      fireEvent.change(screen.getByLabelText("終了日時（Asia/Tokyo）"), { target: { value: "2099-10-01T10:00" } });
+    } else {
+      fireEvent.change(screen.getByLabelText("購入回数の値"), { target: { value: "2" } });
+    }
+    expect(screen.queryByText(message)).not.toBeInTheDocument();
+    expect(update).toHaveBeenCalledOnce();
+  });
+
   it("keeps the edit open when the scheduling request fails preflight", async () => {
     const { update, gacha } = mockGachaEdit();
     update.mockRejectedValue(new AdminApiError(422, "CATALOG_GACHA_PUBLISH_PRIZE_INSUFFICIENT", null, null, false));

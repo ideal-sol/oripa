@@ -222,7 +222,8 @@ export function CatalogGachaWorkspace({
       setMutationError(null);
       router.push(`/catalog/gachas/${gachaIdentifier(result.data)}`);
     } catch (cause) {
-      handleMutationError(cause);
+      // The core form owns field feedback and the fallback for older validation responses.
+      handleMutationError(cause, cause instanceof AdminApiError && (cause.status === 422 || cause.purchaseIssues.length > 0));
       throw cause;
     }
   }
@@ -371,11 +372,11 @@ export function CatalogGachaWorkspace({
     return pendingMutation.current!.uploadKey;
   }
 
-  function handleMutationError(cause: unknown) {
+  function handleMutationError(cause: unknown, handledInForm = false) {
     const error = normalizeError(cause);
     if (!error.retryable) pendingMutation.current = null;
     if (error.isSessionExpired) expireSession();
-    setMutationError(error);
+    setMutationError(handledInForm ? null : error);
     if ([401, 403, 409, 412, 429].includes(error.status)) setFormMode(null);
   }
 

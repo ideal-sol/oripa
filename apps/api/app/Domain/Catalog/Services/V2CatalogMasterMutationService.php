@@ -812,12 +812,13 @@ final class V2CatalogMasterMutationService
                     $requestedStart = CarbonImmutable::parse(
                         (string) $payload['publish_start_at']
                     )->utc()->toIso8601ZuluString();
+                    $purchaseChanged = false;
                     if (
                         $payload['price_points'] !== (int) $version->price_points
                         || $payload['total_count'] !== (int) $version->total_count
                         || $payload['daily_draw_limit'] !==
                             (int) $version->daily_draw_limit
-                        || V2GachaPurchaseCondition::validate($payload) !== V2GachaPurchaseCondition::values($version)
+                        || ($purchaseChanged = V2GachaPurchaseCondition::validate($payload) !== V2GachaPurchaseCondition::values($version))
                         || $payload['member_rank_mode'] !== (string) $version->member_rank_mode
                         || $payload['member_rank_level'] !== ($version->member_rank_level === null ? null : (int) $version->member_rank_level)
                         || $payload['audience_code'] !==
@@ -833,7 +834,8 @@ final class V2CatalogMasterMutationService
                         throw new V2CatalogException(
                             'CATALOG_GACHA_POST_PUBLISH_FIELD_IMMUTABLE',
                             409,
-                            'Published Gacha sale and economic fields are immutable.'
+                            'Published Gacha sale and economic fields are immutable.',
+                            $purchaseChanged ? $this->lockedPurchaseDetails($payload, $version) : []
                         );
                     }
                 }
@@ -4491,7 +4493,7 @@ final class V2CatalogMasterMutationService
     }
 
     /** @return list<int> */
-    private function allowedDrawCounts(mixed $value): array
+    private function allowedDrawCounts(mixed $value, bool $hasRights = false): array
     {
         if (! is_array($value)) {
             throw $this->validationException();
@@ -4500,6 +4502,10 @@ final class V2CatalogMasterMutationService
             [1, 5, 10, 100, 1000],
             static fn (int $count): bool => in_array($count, $value, true)
         ));
+        if ($hasRights && $canonical === $value && ! in_array(1, $canonical, true)) {
+            throw new V2CatalogException('CATALOG_MUTATION_INVALID', 422, 'The Catalog mutation request is invalid.',
+                ['errors' => ['allowed_draw_counts' => ['SINGLE_DRAW_REQUIRED']]]);
+        }
         if ($canonical !== $value || ! in_array(1, $canonical, true)) {
             throw $this->validationException();
         }
@@ -4875,13 +4881,15 @@ final class V2CatalogMasterMutationService
         if (isset($version->purchase_right_unit_amount) && V2GachaPurchaseRight::isClosed($gacha, $version, $this->databaseNow())
             && (($payload['publish_end_at'] === null) !== ($gacha->current_publish_end_at === null)
                 || ($payload['publish_end_at'] !== null && ! CarbonImmutable::parse($payload['publish_end_at'])->equalTo($gacha->current_publish_end_at)))) {
-            throw new V2CatalogException('CATALOG_GACHA_POST_PUBLISH_FIELD_IMMUTABLE', 409, 'The purchase right period has ended.');
+            throw new V2CatalogException('CATALOG_GACHA_POST_PUBLISH_FIELD_IMMUTABLE', 409, 'The purchase right period has ended.',
+                ['errors' => ['publish_end_at' => ['END_TIME_LOCKED']]]);
         }
+        $purchaseChanged = false;
         if (
             $payload['price_points'] !== (int) $version->price_points
             || $payload['total_count'] !== (int) $version->total_count
             || $payload['daily_draw_limit'] !== (int) $version->daily_draw_limit
-            || V2GachaPurchaseCondition::validate($payload) !== V2GachaPurchaseCondition::values($version)
+            || ($purchaseChanged = V2GachaPurchaseCondition::validate($payload) !== V2GachaPurchaseCondition::values($version))
             || $payload['member_rank_mode'] !== (string) $version->member_rank_mode
             || $payload['member_rank_level'] !== ($version->member_rank_level === null ? null : (int) $version->member_rank_level)
             || $payload['audience_code'] !== (string) $version->audience_code
@@ -4893,7 +4901,8 @@ final class V2CatalogMasterMutationService
             throw new V2CatalogException(
                 'CATALOG_GACHA_POST_PUBLISH_FIELD_IMMUTABLE',
                 409,
-                'Published Gacha sale and economic fields are immutable.'
+                'Published Gacha sale and economic fields are immutable.',
+                $purchaseChanged ? $this->lockedPurchaseDetails($payload, $version) : []
             );
         }
         if (
@@ -5057,7 +5066,7 @@ final class V2CatalogMasterMutationService
             throw $this->validationException();
         }
         $allowedDrawCounts = $this->allowedDrawCounts(
-            $input['allowed_draw_counts'] ?? [1, 5, 10]
+            $input['allowed_draw_counts'] ?? [1, 5, 10], isset($input['purchase_right_unit_amount'])
         );
 
         return [
@@ -5317,6 +5326,18 @@ final class V2CatalogMasterMutationService
         ];
     }
 
+    private function lockedPurchaseDetails(array $payload, ?object $published): array
+    {
+        $before = $published === null ? [] : V2GachaPurchaseCondition::values($published);
+        foreach (V2GachaPurchaseCondition::FIELDS as $field) {
+            if (array_key_exists($field, $payload) && $payload[$field] !== ($before[$field] ?? null)) {
+                return ['errors' => [$field => ['PURCHASE_CONDITIONS_LOCKED']]];
+            }
+        }
+
+        return ['errors' => ['purchase_count_mode' => ['PURCHASE_CONDITIONS_LOCKED']]];
+    }
+
     /** @return array<string, mixed> */
     private function assertMemberRankConditionUnchanged(object $gacha, array $payload): void
     {
@@ -5327,7 +5348,8 @@ final class V2CatalogMasterMutationService
             ->whereNotNull('published_at')->orderBy('version_number')->first();
         if (array_intersect_key($payload, array_flip(V2GachaPurchaseCondition::FIELDS)) !== []
             && ($published === null || V2GachaPurchaseCondition::validate($payload) !== V2GachaPurchaseCondition::values($published))) {
-            throw new V2CatalogException('CATALOG_GACHA_POST_PUBLISH_FIELD_IMMUTABLE', 409, 'Published purchase conditions cannot be changed.');
+            throw new V2CatalogException('CATALOG_GACHA_POST_PUBLISH_FIELD_IMMUTABLE', 409, 'Published purchase conditions cannot be changed.',
+                $this->lockedPurchaseDetails($payload, $published));
         }
         if (array_key_exists('member_rank_mode', $payload)
             && ($published === null || $payload['member_rank_mode'] !== $published->member_rank_mode
@@ -5793,7 +5815,9 @@ final class V2CatalogMasterMutationService
         $withdrawn = $total - $awarded - $available;
         if (isset($version->purchase_right_unit_amount) && ($total > (int) $inventory->total_quantity || $available > (int) $inventory->available_quantity)
             && V2GachaPurchaseRight::isClosed($gacha, $version, $this->databaseNow())) {
-            throw new V2CatalogException('CATALOG_GACHA_POST_PUBLISH_FIELD_IMMUTABLE', 409, 'The purchase right period has ended.');
+            $field = $total > (int) $inventory->total_quantity ? 'total_inventory' : 'available_inventory';
+            throw new V2CatalogException('CATALOG_GACHA_POST_PUBLISH_FIELD_IMMUTABLE', 409, 'The purchase right period has ended.',
+                ['errors' => [$field => ['RESTOCK_CLOSED']]]);
         }
         if (
             $total === (int) $inventory->total_quantity

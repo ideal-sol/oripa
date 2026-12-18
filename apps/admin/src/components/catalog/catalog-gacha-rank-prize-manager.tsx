@@ -13,6 +13,7 @@ import { CatalogBannerAssetPicker } from "@/components/catalog/catalog-prize-ass
 import { assetContentPath, PublicAssetPreview } from "@/components/catalog/public-asset-preview";
 import { useAssetPublicOrigin } from "@/components/catalog/asset-delivery-provider";
 import { assetDeliveryUrl } from "@/lib/asset-delivery";
+import { focusPurchaseError, purchaseMessage } from "./purchase-condition";
 import { AdminApiClient, AdminApiError } from "@/lib/admin-api/client";
 import type {
   AdminCatalogGachaVersion,
@@ -245,8 +246,6 @@ export function CatalogGachaRankPrizeManager({
       setPrizeEditing(null);
       setPrizeRank(null);
       await load();
-    } catch (cause) {
-      setError(errorMessage(cause));
     } finally {
       setBusyPrize(false);
     }
@@ -371,6 +370,9 @@ function PrizeForm({ busy, current, inputRef, onCancel, onSubmit, prizes, publis
   const [exchangeOnly, setExchangeOnly] = useState(current?.exchange_only ?? false);
   const [shippingOnly, setShippingOnly] = useState(current?.shipping_only ?? false);
   const [bannerPickerChanged, setBannerPickerChanged] = useState(false);
+  const errorId = useId();
+  const [stockError, setStockError] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [bannerPickerError, setBannerPickerError] = useState<string | null>(null);
   const [totalInventory, setTotalInventory] = useState(current?.total_inventory ?? 0);
   const otherPrizeInventory = prizes.filter((prize) => prize.id !== current?.id).reduce((total, prize) => total + prize.total_inventory, 0);
@@ -387,7 +389,18 @@ function PrizeForm({ busy, current, inputRef, onCancel, onSubmit, prizes, publis
       return;
     }
     setBannerPickerError(null);
-    void onSubmit(event.currentTarget);
+    const form = event.currentTarget;
+    setSaveError(null);
+    setStockError(null);
+    void onSubmit(form).catch((cause: unknown) => {
+      const stock = cause instanceof AdminApiError && cause.purchaseIssues.find(({ reason }) => reason === "RESTOCK_CLOSED");
+      if (stock) {
+        setStockError(stock.field);
+        focusPurchaseError(form);
+      } else {
+        setSaveError(errorMessage(cause));
+      }
+    });
   }
 
   return <form className="catalog-mutation-form" onSubmit={submit}>
@@ -399,10 +412,22 @@ function PrizeForm({ busy, current, inputRef, onCancel, onSubmit, prizes, publis
     <input name="banner_id" type="hidden" value={selectedBannerId ?? ""} />
     {exchangeOnly ? <p>コイン交換限定（発送不可）</p> : null}
     <input name="presentation_asset_id" type="hidden" value={presentationAssetId ?? ""} />
+    {saveError && <p className="form-field-error" role="alert">{saveError}</p>}
     {bannerPickerError ? <p className="form-field-error" role="alert">{bannerPickerError}</p> : null}
     <div className="catalog-form-grid">
-      <label>総在庫数<input aria-label="総在庫数" min={0} name="total_inventory" onChange={(event) => setTotalInventory(Number(event.target.value))} required type="number" value={totalInventory} /><span className="field-hint">（総口数残り{remainingTotalCount.toLocaleString()}）</span></label>
-      {current ? <label>現在個数<input defaultValue={current.available_inventory ?? 0} min={0} name="available_inventory" required type="number" /></label> : null}
+      <div>
+        <label>総在庫数<input aria-label="総在庫数" min={0} name="total_inventory" required type="number" value={totalInventory}
+          aria-invalid={stockError === "total_inventory" || undefined} aria-describedby={stockError === "total_inventory" ? errorId : undefined}
+          onChange={(event) => { setTotalInventory(Number(event.target.value)); if (stockError === "total_inventory") setStockError(null); }} />
+          <span className="field-hint">（総口数残り{remainingTotalCount.toLocaleString()}）</span></label>
+        {stockError === "total_inventory" && <p id={errorId} role="alert" className="form-field-error">{purchaseMessage("RESTOCK_CLOSED")}</p>}
+      </div>
+      {current && <div>
+        <label>現在個数<input defaultValue={current.available_inventory ?? 0} min={0} name="available_inventory" required type="number"
+          aria-invalid={stockError === "available_inventory" || undefined} aria-describedby={stockError === "available_inventory" ? errorId : undefined}
+          onChange={() => { if (stockError === "available_inventory") setStockError(null); }} /></label>
+        {stockError === "available_inventory" && <p id={errorId} role="alert" className="form-field-error">{purchaseMessage("RESTOCK_CLOSED")}</p>}
+      </div>}
       <label>交換ポイント<input defaultValue={current?.exchange_points ?? 0} min={exchangeOnly ? 1 : 0} name="exchange_points" required type="number" /></label>
       <label className="admin-ui-check-row"><input checked={shippingOnly} onChange={(event) => setShippingOnly(event.target.checked)} disabled={busy || published || exchangeOnly} name="shipping_only" type="checkbox" /><span>配送のみ・ポイント交換不可<span className="field-hint">自動発送ではありません。通常の配送条件・保管期限が適用され、期限後はポイント化せず失効します。公開後は変更できません。</span></span></label>
       <label>原価<input defaultValue={current?.cost_price ?? 0} min={0} name="cost_price" required type="number" /></label>
