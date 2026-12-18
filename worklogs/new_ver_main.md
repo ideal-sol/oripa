@@ -15469,3 +15469,16 @@ test timezone alignment and public origin, then verified the affected cases.
 No shared changes or browser acceptance. See the [Formal handoff](../docs/operations/deployment/charge-gacha-old-test.md)
 for historical totals, runtime checks, the deferred CSV worker, recovery and
 Human acceptance after separately authorized merge and deployment.
+
+## BBPIN-20261218 | R3 | Strict Change | Application Runtime Activation: deferred
+
+Human approved this separate prerequisite for #805. No Issue. All four
+database shards stopped before testing because the Alpine 3.24 x86_64 index
+no longer offered BusyBox 1.37.0-r34. Pin the Admin and Agency runtime family
+to 1.37.0-r35 on x86_64 and update its exact test expectation. Retain r32 on
+aarch64, the unknown-architecture refusal and all other pins and gates.
+
+Verified the identical package step in the pinned amd64 Node image and
+confirmed installed versions for busybox, busybox-binsh and ssl_client.
+Record checks and review on the PR. No release or environment activation.
+Use a reviewed replacement pin if availability changes again.
