@@ -35,7 +35,7 @@ return new class extends Migration
             );
             ALTER TABLE catalog_gachas DROP CONSTRAINT catalog_gacha_type_check,
                 ADD COLUMN game_parent_id uuid REFERENCES game_parents,
-                ADD CONSTRAINT catalog_gacha_type_check CHECK (gacha_type IN ('standard','login_daily','signup_once','game')
+                ADD CONSTRAINT catalog_gacha_type_check CHECK (gacha_type::text IN ('standard','login_daily','signup_once','game')
                     AND (gacha_type='game')=(game_parent_id IS NOT NULL)
                     AND (gacha_type<>'game' OR (state='draft' AND management_status='draft' AND published_version_id IS NULL
                         AND first_published_at IS NULL AND purchase_right_closed_at IS NULL AND active_draw_state_id IS NULL))),
