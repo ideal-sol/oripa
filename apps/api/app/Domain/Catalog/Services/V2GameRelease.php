@@ -54,9 +54,20 @@ final class V2GameRelease
         return $warnings;
     }
 
+    /** The CSV, preflight, commit and worker use the same ID + image predicate. */
+    public static function cardConflicts(array $cards, bool $lock): array
+    {
+        $conflicts = [];
+        foreach (DB::select('SELECT * FROM game_card_conflicts(?,?)', [json_encode($cards, JSON_THROW_ON_ERROR), $lock]) as $row) {
+            $conflicts[$row->external_key][$row->image] = true;
+        }
+
+        return $conflicts;
+    }
+
     // Lock after the parent, schedule, build and ordered tiers. CSV import also takes
     // banners before assets and ranks. Re-read status after waiting for other writers.
-    public function referenceIssues(object $parent, iterable $tiers, bool $lock): array
+    public function referenceIssues(object $parent, iterable $tiers, bool $lock, ?object $release = null): array
     {
         $issues = [];
         $versions = collect($tiers)->pluck('version_id')->filter();
@@ -65,19 +76,10 @@ final class V2GameRelease
             ->join('catalog_prizes as p', 'p.id', '=', 'vp.prize_id')
             ->join('catalog_gacha_ranks as gr', 'gr.id', '=', 'vp.gacha_rank_id')
             ->whereIn('v.id', $versions)->orderBy('vp.id')
-            ->get(['vp.id', 'v.price_points', 'p.external_id', 'vp.presentation_asset_id', 'gr.rank_master_id']);
+            ->get(['vp.id', 'v.price_points', 'p.external_id', 'vp.presentation_asset_id', 'vp.game_rank', 'vp.published_rank_revision_id', 'gr.rank_master_id']);
         $images = $prizes->pluck('presentation_asset_id')->unique();
-        $links = DB::table('content_version_assets as link')
-            ->join('content_versions as v', 'v.id', '=', 'link.content_version_id')
-            ->where('link.usage_type', 'image')->whereIn('link.presentation_asset_id', $images)
-            ->whereNotNull('v.banner_id')->get(['v.banner_id', 'link.presentation_asset_id']);
         $read = fn ($query) => $query->orderBy('id')->when($lock, fn ($q) => $q->sharedLock())->get();
-        $banners = $read(DB::table('content_banners')->select('id', 'external_id', 'status', 'exchange_only')
-            ->whereIn('external_id', $prizes->pluck('external_id')->unique())->orWhereIn('id', $links->pluck('banner_id')->unique()));
-        $physical = $banners->where('status', '<>', 'archived')->keyBy('external_id');
-        $excluded = $banners->where('exchange_only', true);
-        $excludedIds = $excluded->keyBy('external_id');
-        $excludedImages = $links->whereIn('banner_id', $excluded->pluck('id')->all())->keyBy('presentation_asset_id');
+        $read(DB::table('content_banners')->select('id')->whereIn('external_id', $prizes->pluck('external_id')->unique()));
         $assets = $read(DB::table('catalog_presentation_assets')->select('id', 'public_id', 'media_type', 'is_public', 'archived_at')
             ->where('public_id', $parent->presentation_asset_id)->orWhereIn('id', $images))
             ->filter(fn ($a) => $a->media_type === 'image' && $a->is_public && ! $a->archived_at);
@@ -93,16 +95,33 @@ final class V2GameRelease
             ->whereNull('archived_at')->where('is_visible', true)->count() !== $tags->count()) {
             $issues['invalid_tags'] = '表示できるタグを指定してください。';
         }
-        $ranks = $prizes->pluck('rank_master_id')->unique();
-        if ($read(DB::table('catalog_rank_masters')->whereIn('id', $ranks))
-            ->where('status', 'active')->count() !== $ranks->count()) {
-            $issues['invalid_rank'] = '景品のランクが無効です。';
+        // Scheduled and build-only actions must use the frozen mapping even if the draft has moved on.
+        $ids = ($release ?? $parent)->rank_ids;
+        $revisions = $release->rank_revisions ?? (collect($tiers)->first()->rank_revisions ?? null);
+        $ranks = $read(DB::table('catalog_rank_masters')->whereIn('public_id', json_decode($ids)))
+            ->keyBy('public_id');
+        if (! DB::scalar('SELECT game_rank_mapping_valid(?,?)', [$ids, $revisions])) {
+            $issues['invalid_rank'] = '有効なランクを6つ指定してください。';
         }
+        foreach ($tiers as $tier) {
+            if ($tier->version_id && ($tier->rank_ids !== $ids || $tier->rank_revisions !== $revisions)) {
+                $issues['invalid_rank'] = $tier->price_points.'コインの等級対応をそろえてください。';
+            }
+        }
+        $slots = json_decode($ids);
+        $snapshots = json_decode($revisions ?? '[]');
+        $excluded = self::cardConflicts($prizes->map(fn ($p) => [
+            'ext' => $p->external_id, 'img' => $p->presentation_asset_id,
+        ])->all(), $lock);
         $assets = $assets->keyBy('id');
         foreach ($prizes as $prize) {
             $key = $prize->external_id;
-            if (! $physical->has($key) || $excludedIds->has($key) || $excludedImages->has($prize->presentation_asset_id)
-                || ! $assets->has($prize->presentation_asset_id)) {
+            $slot = $prize->game_rank - 1;
+            if ($ranks->get($slots[$slot] ?? null)?->id !== $prize->rank_master_id
+                || ($snapshots[$slot] ?? null) !== $prize->published_rank_revision_id) {
+                $issues['invalid_rank'] = $prize->price_points.'コインの等級と改訂を確認してください。';
+            }
+            if (isset($excluded[$key][$prize->presentation_asset_id]) || ! $assets->has($prize->presentation_asset_id)) {
                 $issues['invalid_prize_'.$prize->id] = "{$prize->price_points}コイン 管理ID {$key} の画像と交換専用区分を確認してください。";
             }
         }
@@ -131,9 +150,6 @@ final class V2GameRelease
             if (! $t->version_id) {
                 $issues[] = $t->price_points.'コインの景品が未登録です。';
                 continue;
-            }
-            if ($t->rank_ids !== $parent->rank_ids || $t->rank_revisions !== $tiers->first()->rank_revisions) {
-                $issues[] = $t->price_points.'コインの等級対応をそろえてください。';
             }
             $check = DB::selectOne(<<<'SQL'
                 SELECT count(*) n, count(distinct r.id) prizes, sum(e.rate_units) units,
@@ -209,7 +225,9 @@ final class V2GameRelease
         }
         $this->build($build);
         $tiers = $this->lockTiers($p->id, $switch ? $p->current_id : null);
-        $issues = $switch ? $this->referenceIssues($p, $tiers, true) : $this->issues($p, true);
+        $issues = $switch
+            ? $this->referenceIssues($p, $tiers, true, DB::table('game_releases')->where('id', $p->current_id)->firstOrFail())
+            : $this->issues($p, true);
         if ($issues) {
             V2GameCatalog::conflict(reset($issues));
         }

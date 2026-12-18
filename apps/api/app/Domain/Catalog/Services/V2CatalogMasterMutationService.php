@@ -9925,6 +9925,10 @@ final class V2CatalogMasterMutationService
     {
         $state = $exception->errorInfo[0] ?? null;
         $message = $exception->getMessage();
+        if ($state === 'P0001' && str_contains($message, 'Game prize cannot be exchange only')) {
+            return new V2CatalogException('CATALOG_PUBLISHED_REFERENCE_CONFLICT', 409,
+                'This external ID is already a physical game prize.');
+        }
         if ($state === '23505') {
             if (str_contains($message, 'catalog_rank_video_default_unique')) {
                 return $this->rankVideoDefaultConflict();

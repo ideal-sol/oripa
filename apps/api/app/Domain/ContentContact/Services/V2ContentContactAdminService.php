@@ -628,6 +628,9 @@ final class V2ContentContactAdminService
                 throw $this->conflict('BANNER_ARCHIVED');
             }
             $external = array_key_exists('external_id', $payload) ? $payload['external_id'] : $parent->external_id;
+            if ($external !== $parent->external_id) {
+                $this->assertRemovableBanner($parent);
+            }
             if (($payload['exchange_only'] ?? $parent->exchange_only) && DB::scalar('SELECT game_banner_used(NULL,?)', [$external])) {
                 throw $this->conflict('BANNER_CLASSIFICATION_IMMUTABLE');
             }
@@ -666,6 +669,12 @@ final class V2ContentContactAdminService
             if ($payload['asset_id'] === null) {
                 throw $this->invalid('BANNER_ASSET_REQUIRED');
             }
+            // Store the effective classification before attaching the new version's image.
+            DB::table('content_banners')->where('id', $parent->id)->update([
+                'external_id' => $external,
+                'exchange_only' => $payload['exchange_only'] ?? (bool) $parent->exchange_only,
+                'updated_at' => V2DatabaseTimestamp::format(now()->startOfSecond()),
+            ]);
             $version = $this->createVersionRow(
                 'banner',
                 'banner_id',
@@ -674,11 +683,6 @@ final class V2ContentContactAdminService
                 $this->bannerVersionInput($payload),
                 $admin
             );
-            DB::table('content_banners')->where('id', $parent->id)->update([
-                'external_id' => array_key_exists('external_id', $payload) ? $payload['external_id'] : $parent->external_id,
-                'exchange_only' => $payload['exchange_only'] ?? (bool) $parent->exchange_only,
-                'updated_at' => V2DatabaseTimestamp::format(now()->startOfSecond()),
-            ]);
             $this->auditContent('content.banner_updated', $context, 'banner', $publicId, [
                 'version_public_id' => $version['id'],
                 'category_public_id' => $payload['category_id'],
@@ -722,6 +726,7 @@ final class V2ContentContactAdminService
             if ($parent === null) {
                 throw $this->notFound('BANNER_NOT_FOUND');
             }
+            $this->assertRemovableBanner($parent);
             DB::table('content_banners')->where('id', $parent->id)->update([
                 'status' => 'archived',
                 'published_version_id' => null,
@@ -1581,6 +1586,9 @@ final class V2ContentContactAdminService
             if ($parent->status === 'archived') {
                 throw $this->conflict('CONTENT_ARCHIVED');
             }
+            if ($table === 'content_banners' && $target === 'archived') {
+                $this->assertRemovableBanner($parent);
+            }
             DB::table($table)->where('id', $parent->id)->update([
                 'status' => $target,
                 'published_version_id' => null,
@@ -1706,6 +1714,11 @@ final class V2ContentContactAdminService
                 ->where('public_id', $assetPublicId)->first();
             if ($asset === null || $asset->media_type !== 'image') {
                 throw $this->invalid('CONTENT_ASSET_INVALID');
+            }
+            if ($type === 'banner' && DB::table('content_banners')->where('id', $ownerId)->value('exchange_only')) {
+                if (DB::scalar('SELECT game_image_in_use(?)', [$asset->id])) {
+                    throw $this->conflict('BANNER_CLASSIFICATION_IMMUTABLE');
+                }
             }
             DB::table('content_version_assets')->insert([
                 'content_version_id' => $id,
@@ -1928,11 +1941,26 @@ final class V2ContentContactAdminService
         return $this->managedBannerByPublicId($publicId);
     }
 
+    private function assertRemovableBanner(object $parent): void
+    {
+        if ($parent->status !== 'archived' && $parent->external_id !== null
+            && DB::scalar('SELECT game_live_prize(?,NULL)', [$parent->external_id])) {
+            throw $this->conflict('BANNER_CLASSIFICATION_IMMUTABLE');
+        }
+    }
+
     private function bannerExternalIdMutation(callable $mutation): array
     {
         try {
             return $mutation();
         } catch (QueryException $exception) {
+            if ($exception->getCode() === 'P0001' && (
+                str_contains($exception->getMessage(), 'Game prize cannot be exchange only')
+                || str_contains($exception->getMessage(), 'Game prize classification is immutable')
+                || str_contains($exception->getMessage(), 'Game requires this physical image')
+            )) {
+                throw $this->conflict('BANNER_CLASSIFICATION_IMMUTABLE');
+            }
             if ($exception->getCode() === '23505' && str_contains($exception->getMessage(), 'content_banners_external_id_active_unique')) {
                 throw $this->conflict('BANNER_EXTERNAL_ID_CONFLICT');
             }

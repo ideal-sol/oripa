@@ -49,6 +49,9 @@ final class V2GameCsv
         $library = app(V2ContentContactAdminService::class)->prizeLibraryEntries(
             array_column(array_column($csv['rows'], 'values'), '管理ID'), $admin !== null
         );
+        $conflicts = V2GameRelease::cardConflicts(array_values(array_map(fn ($entry) => [
+            'ext' => $entry['banner']->external_id, 'img' => $entry['asset']?->id,
+        ], $library)), false);
         $old = $tier->version_id ? V2PrizeDisplay::rows($tier->version_id)->get()->keyBy('external_id') : collect();
         foreach ($csv['rows'] as $record) {
             $values = $record['values'];
@@ -64,8 +67,8 @@ final class V2GameCsv
                 if (! $asset || ! $item['version'] || $asset->archived_at || ! $asset->is_public || $asset->media_type !== 'image') {
                     throw new \InvalidArgumentException('画像ライブラリの登録と公開状態を確認してください。');
                 }
-                if ($item['banner']->exchange_only || ($item['banner']->shipping_only ?? false)) {
-                    throw new \InvalidArgumentException('発送のみ・交換専用は登録できません。');
+                if (isset($conflicts[$id][$asset->id]) || ($item['banner']->shipping_only ?? false)) {
+                    throw new \InvalidArgumentException("管理ID {$id} 発送のみ・交換専用の景品や画像は登録できません。");
                 }
                 if (isset($values['カード名']) && $values['カード名'] !== '' && $values['カード名'] !== $item['version']->title) {
                     $nameWarnings[] = "[CARD_NAME_MISMATCH] {$row}行目 {$id} カード名がライブラリのタイトルと異なります。";

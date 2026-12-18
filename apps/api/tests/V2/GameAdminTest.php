@@ -186,6 +186,366 @@ final class GameAdminTest extends TestCase
         self::assertNull(DB::table('catalog_gachas')->where('gacha_type', 'game')->value('first_published_at'));
     }
 
+    private const BANNERS = '/admin/api/v2/banner-management/banners';
+
+    private function cardId(): string
+    {
+        return DB::table('content_banners')->where('external_id', 'CARD-001')->value('public_id');
+    }
+
+    private function ordinaryCard(): array
+    {
+        $input = $this->loginInput();
+        $input['prizes'] = [[
+            'external_id' => 'CARD-001', 'banner_id' => $this->cardId(),
+            'presentation_asset_id' => $this->bannerInput['asset_id'], 'percentage' => null,
+        ] + $input['prizes'][0]];
+
+        return $this->send('/admin/api/v2/catalog/gacha-compositions', [
+            'gacha_type' => 'standard', 'category_id' => DB::table('catalog_categories')->where('is_visible', true)->value('public_id'),
+            'price_points' => 1000, 'minimum_exchange_points' => null, 'total_count' => 3,
+            'daily_draw_limit' => 0,
+        ] + $input)->assertCreated()->json('data');
+    }
+
+    private function exchangeDraft(): void
+    {
+        $this->classification(true)->assertOk();
+        $g = $this->ordinaryCard();
+        $this->classification(false)->assertOk();
+        $draft = DB::table('catalog_gachas')->where('public_id', $g['id'])->firstOrFail();
+        self::assertNull($draft->first_published_at);
+        self::assertTrue(DB::table('catalog_prizes')->where('gacha_id', $draft->id)
+            ->where('external_id', 'CARD-001')->value('exchange_only'));
+    }
+
+    private function bannerChange(string $operation)
+    {
+        $url = self::BANNERS.'/'.$this->cardId();
+        $b = ['external_id' => 'ALT', 'exchange_only' => true] + $this->bannerInput;
+        if ($operation === 'create') {
+            return $this->send(self::BANNERS, $b);
+        }
+        if (in_array($operation, ['replace', 'omitted'], true)) {
+            $service = app(V2ContentContactAdminService::class);
+            $asset = $service->uploadBannerAsset($this->context, $this->image(), (string) Str::uuid7());
+            $other = $service->createManagedBanner($this->context, ['asset_id' => $asset['id']] + $b, (string) Str::uuid7());
+            if ($operation === 'omitted') {
+                unset($b['exchange_only']);
+            }
+
+            return $this->send(self::BANNERS.'/'.$other['id'], $b, 'PUT');
+        }
+        if ($operation === 'archive') {
+            return $this->send($url, [], 'DELETE');
+        }
+
+        return $this->send($url, ['external_id' => $operation === 'clear' ? null : 'RENAMED'] + $this->bannerInput, 'PUT');
+    }
+
+    private function disableRank(string $id, bool $used, bool $confirmed)
+    {
+        $url = '/admin/api/v2/catalog/ranks/'.$id;
+        $rank = $this->getJson($url)->assertOk()->json('data');
+        self::assertSame($used, $rank['has_usage']);
+        self::assertSame($confirmed, $rank['used_by_published_gacha']);
+
+        return $this->send($url, ['expected_revision' => $rank['revision'], 'rank_name' => $rank['rank_name'],
+            'show_total_stock' => $rank['show_total_stock'], 'status' => 'inactive'], 'PUT');
+    }
+
+    public function test_exchange_draft_blocks_game_import_even_after_library_reclassification(): void
+    {
+        $this->exchangeDraft();
+        $path = $this->add(1000);
+        $file = $this->file("管理ID,交換ポイント,確率,原価\nCARD-001,1199,100,1");
+        $plan = $this->send($this->url.$path.'/preview', ['expected_revision' => $this->revision] + $file)->assertOk()->json();
+        self::assertStringContainsString('2行目 管理ID CARD-001', $plan['errors'][0]);
+        $this->mutate($path.'/import', $file + ['plan_checksum' => $plan['plan_checksum']], 422);
+        self::assertSame(0, DB::table('game_sets')->count());
+        self::assertNull(collect(app(\App\Domain\Catalog\Services\V2CardInventoryService::class)
+            ->cards($this->context)['items'])->firstWhere('external_id', 'CARD-001'));
+    }
+
+    public function test_exchange_draft_created_after_import_blocks_both_commits(): void
+    {
+        $this->save($this->add(1000));
+        $this->exchangeDraft();
+        $issues = implode(' ', $this->detail()['issues']);
+        self::assertStringContainsString('1000コイン 管理ID CARD-001', $issues);
+        self::assertStringContainsString('交換専用', $issues);
+        $this->act('publish', 409);
+        $this->reserve(409);
+        foreach (['game_releases', 'game_details', 'game_schedules'] as $table) {
+            self::assertSame(0, DB::table($table)->count());
+        }
+    }
+
+    public static function bannerChanges(): iterable
+    {
+        foreach (['initial', 'live', 'paused', 'next'] as $state) {
+            foreach (['create', 'replace', 'omitted', 'rename', 'clear', 'archive'] as $op) {
+                yield "$state $op" => [$state, $op];
+            }
+        }
+    }
+
+    private function importOther(string $path): void
+    {
+        $service = app(V2ContentContactAdminService::class);
+        $image = $service->uploadBannerAsset($this->context, $this->image(), (string) Str::uuid7());
+        $service->createManagedBanner($this->context, ['external_id' => 'OTHER', 'asset_id' => $image['id']]
+            + $this->bannerInput, (string) Str::uuid7());
+        $file = $this->file("管理ID,交換ポイント,確率,原価\nOTHER,100,100,1");
+        $plan = $this->send($this->url.$path.'/preview', ['expected_revision' => $this->revision] + $file)->assertOk()->json();
+        $this->mutate($path.'/import', $file + ['plan_checksum' => $plan['plan_checksum']]);
+    }
+
+    private function liveTiers(): array
+    {
+        return DB::table('game_details')->where('release_id', $this->detail()['current_id'])->orderBy('gacha_id')
+            ->get(['gacha_id', 'version_id', 'probability_id', 'price_points', 'sort_order', 'available'])->all();
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('bannerChanges')]
+    public function test_banner_writes_cannot_break_reservations_or_switches(string $state, string $op): void
+    {
+        $second = $this->build('second');
+        $this->importOther($this->add(2000));
+        if ($state === 'next') {
+            $this->act('publish');
+        }
+        $this->save($this->add(1000));
+        if (in_array($state, ['live', 'paused'], true)) {
+            $this->act('publish');
+        }
+        if ($state === 'paused') {
+            $this->act('pause');
+        } elseif ($state !== 'live') {
+            $this->reserve();
+        }
+        $before = $this->detail();
+        $counts = fn () => array_map(fn ($table) => DB::table($table)->count(),
+            ['content_banners', 'content_versions', 'content_version_assets']);
+        $prior = $counts();
+        $this->bannerChange($op)->assertConflict()->assertJsonPath('code', 'BANNER_CLASSIFICATION_IMMUTABLE');
+        // The two image replacement cases legitimately created B with image Y first.
+        self::assertSame(in_array($op, ['replace', 'omitted'], true)
+            ? array_map(fn ($n) => $n + 1, $prior) : $prior, $counts());
+        $this->send(self::BANNERS.'/'.$this->cardId(), ['title' => 'Updated'] + $this->bannerInput, 'PUT')->assertOk();
+        if (! $before['next_id']) {
+            $this->reserve();
+        }
+        $next = $this->detail()['next_id'];
+        $this->act('switch', 409, ['build_id' => $second]);
+        $claim = $this->due();
+        $worker = app(V2GameWorker::class);
+        self::assertTrue($worker->complete($claim));
+        self::assertFalse($worker->complete($claim));
+        $after = $this->detail();
+        $this->revision = $after['revision'];
+        self::assertSame($next, $after['current_id']);
+        self::assertSame($state === 'paused' ? 'paused' : 'live', $after['state']);
+        self::assertSame('completed', DB::table('game_schedules')->value('status'));
+        $tiers = $this->liveTiers();
+        self::assertCount(2, $tiers);
+        foreach ([$second, $this->settings['build_id']] as $build) {
+            $this->act('switch', 200, ['build_id' => $build]);
+            self::assertSame($build, DB::table('game_releases')->where('id', $this->detail()['current_id'])->value('build_id'));
+            self::assertEquals($tiers, $this->liveTiers());
+        }
+    }
+
+    private function extraRank(string $name): string
+    {
+        return app(V2CatalogMasterMutationService::class)->createRankMaster($this->context, (string) Str::uuid7(), [
+            'rank_name' => $name, 'lineup_image' => $this->image(), 'result_image' => $this->image(),
+        ])['data']['id'];
+    }
+
+    public function test_empty_rank_slots_preserve_separate_draft_and_frozen_mappings(): void
+    {
+        $id = $this->settings['rank_ids'][0];
+        $this->disableRank($id, true, false)->assertConflict();
+        $this->protectedUpdate('catalog_rank_masters', $id, ['status' => 'inactive', 'revision' => 2]);
+        $this->save($path = $this->add(1000));
+        self::assertSame([6], DB::table('catalog_gacha_version_prizes')->whereNotNull('game_rank')->pluck('game_rank')->all());
+        $this->reserve();
+        $this->disableRank($id, true, true)->assertConflict();
+        $this->mutate('', ['daily_limit' => 7] + $this->settings, 200, 'PUT');
+        self::assertSame($this->settings['rank_ids'], $this->detail()['rank_ids']);
+        $this->save($path);
+        $draft = $this->settings;
+        $draft['rank_ids'][0] = $new = $this->extraRank('New');
+        $this->mutate('', $draft, 200, 'PUT');
+        $this->disableRank($new, true, false)->assertConflict();
+        $this->disableRank($id, true, true)->assertConflict();
+        $this->save($path);
+        $frozen = DB::table('game_releases')->value('rank_revisions');
+        self::assertTrue(app(V2GameWorker::class)->complete($this->due()));
+        $current = $this->detail();
+        $this->revision = $current['revision'];
+        self::assertSame($draft['rank_ids'], $current['rank_ids']);
+        self::assertSame($this->settings['rank_ids'], $current['releases'][0]['rank_ids']);
+        $this->act('switch', 200, ['build_id' => $this->build('another')]);
+        self::assertSame([$frozen], DB::table('game_releases')->distinct()->pluck('rank_revisions')->all());
+        $this->disableRank($id, true, true)->assertConflict();
+        $this->protectedUpdate('catalog_rank_masters', $id, ['status' => 'inactive', 'revision' => 2]);
+        $this->mutate('', ['daily_limit' => 8] + $draft, 200, 'PUT');
+        $this->save($path);
+        self::assertSame(8, $this->detail()['daily_limit']);
+        $this->act('reset');
+        $this->disableRank($new, false, false)->assertOk();
+    }
+
+    private function inventoryRows(string $id, array $expected): void
+    {
+        $service = app(\App\Domain\Catalog\Services\V2CardInventoryService::class);
+        $rows = $service->cards($this->context)['items'];
+        $lines = explode("\n", trim(stream_get_contents($service->snapshotExport()['stream'])));
+        foreach ([$rows, array_map(fn ($line) => json_decode($line, true, flags: JSON_THROW_ON_ERROR), $lines)] as $items) {
+            self::assertSame($expected, collect($items)->whereStrict('external_id', $id)->pluck('allocation')->all());
+        }
+    }
+
+    private function rejectedWrite(callable $write, string $message): void
+    {
+        try {
+            DB::transaction($write);
+            self::fail('Expected a database guard');
+        } catch (\Illuminate\Database\QueryException $e) {
+            self::assertSame('P0001', (string) $e->getCode());
+            self::assertStringContainsString($message, $e->getMessage());
+        }
+    }
+
+    public function test_invalid_legacy_prize_reservation_expires_only_under_current_lease(): void
+    {
+        $this->importOther($this->add(2000));
+        $this->act('publish');
+        $before = $this->detail()['current_id'];
+        $live = $this->liveTiers();
+        $this->save($this->add(1000));
+        $this->reserve();
+        $this->act('cancel');
+        $this->bannerChange('archive')->assertOk();
+        // Model a pending record from before the active-ID guard, without changing prize history.
+        DB::table('game_schedules')->where('status', 'cancelled')->update(['status' => 'scheduled', 'reason' => null]);
+        $old = $this->due();
+        $worker = app(V2GameWorker::class);
+        DB::table('game_schedules')->where('id', $old->id)->update(['lease_expires_at' => DB::raw('clock_timestamp()')]);
+        self::assertFalse($worker->complete($old, true));
+        $new = $worker->claim();
+        self::assertFalse($worker->complete($old));
+        self::assertNull(DB::table('game_schedules')->value('reason'));
+        self::assertTrue($worker->complete($new));
+        self::assertSame('invalid_prize', DB::table('game_schedules')->value('reason'));
+        self::assertSame('expired', DB::table('game_schedules')->value('status'));
+        self::assertSame($before, $this->detail()['current_id']);
+        self::assertEquals($live, $this->liveTiers());
+    }
+
+    public function test_guards_on_direct_banner_links_identity_and_rank_revisions(): void
+    {
+        $service = app(V2ContentContactAdminService::class);
+        $other = $service->uploadBannerAsset($this->context, $this->image(), (string) Str::uuid7());
+        $service->createManagedBanner($this->context, ['asset_id' => $other['id'], 'exchange_only' => true,
+            'external_id' => 'ALT'] + $this->bannerInput, (string) Str::uuid7());
+        $this->save($this->add(1000));
+        $this->reserve();
+        $this->protectedUpdate('content_banners', $this->cardId(), ['external_id' => null]);
+        $this->protectedUpdate('content_banners', $this->cardId(), ['status' => 'archived']);
+        $link = DB::table('content_version_assets as a')->join('content_versions as v', 'v.id', '=', 'a.content_version_id')
+            ->join('content_banners as b', 'b.id', '=', 'v.banner_id')->where('b.external_id', 'ALT')->first(['a.*']);
+        $image = DB::table('catalog_presentation_assets')->where('public_id', $this->bannerInput['asset_id'])->value('id');
+        $this->rejectedWrite(fn () => DB::table('content_version_assets')->insert([
+            'content_version_id' => $link->content_version_id, 'usage_type' => 'image',
+            'presentation_asset_id' => $image, 'sort_order' => 1, 'created_at' => now(),
+        ]), 'Game requires this physical image');
+        $release = (array) DB::table('game_releases')->firstOrFail();
+        $release['id'] = (string) Str::uuid7();
+        $release['rank_revisions'] = json_encode(array_reverse(json_decode($release['rank_revisions'])));
+        $this->rejectedWrite(fn () => DB::table('game_releases')->insert($release), 'Invalid game rank mapping');
+        // Changing B to physical and assigning X in the same mutation is safe.
+        $this->classification(false, 'ALT', ['external_id' => 'ALT'] + $this->bannerInput)->assertOk();
+    }
+
+    public function test_two_connections_game_references_and_inventory(): void
+    {
+        if (DB::connection()->getDatabaseName() !== 'oripa_v2_mig126_review') {
+            self::markTestSkipped('Commits fixture rows and requires an isolated review database.');
+        }
+        $this->save($this->add(1000));
+        $rank = $this->settings['rank_ids'][0];
+        DB::commit();
+        $this->raceReference(function () use ($rank) {
+            DB::table('catalog_rank_masters')->where('public_id', $rank)->lockForUpdate()->firstOrFail();
+            $this->disableRank($rank, true, false)->assertConflict();
+        }, fn () => $this->reserve());
+        $this->revision = $this->detail()['revision'];
+        $this->inventoryRows('CARD-001', [0]);
+        $this->act('cancel');
+        $this->raceReference(fn () => $this->act('publish'), fn () => $this->disableRank($rank, true, true)->assertConflict());
+        $this->inventoryRows('CARD-001', [0]);
+        $this->ordinaryCard();
+        $this->inventoryRows('CARD-001', [3]);
+        $ordinary = DB::table('catalog_prizes as p')->join('catalog_gachas as g', 'g.id', '=', 'p.gacha_id')
+            ->where('g.gacha_type', 'standard')->where('p.external_id', 'CARD-001')->firstOrFail(['p.*']);
+        $this->protectedUpdate('catalog_prizes', $ordinary->public_id, ['exchange_only' => true, 'revision' => $ordinary->revision + 1]);
+        $copy = (array) $ordinary;
+        unset($copy['id']);
+        $insert = fn ($id) => DB::table('catalog_prizes')->insert([
+            'external_id' => $id, 'exchange_only' => true, 'public_id' => (string) Str::uuid7(),
+            'code' => 'copy_'.Str::random(12),
+        ] + $copy);
+        // Use a fresh card for each direction. No conflicting history is removed to prepare a case.
+        foreach (['prize', 'image', 'rename', 'archive'] as $op) {
+            foreach ([false, true] as $gameFirst) {
+                $id = 'RACE-'.strtoupper($op).(int) $gameFirst;
+                $service = app(V2ContentContactAdminService::class);
+                $image = $service->uploadBannerAsset($this->context, $this->image(), (string) Str::uuid7());
+                $input = ['external_id' => $id, 'asset_id' => $image['id']] + $this->bannerInput;
+                $created = $service->createManagedBanner($this->context, $input, (string) Str::uuid7());
+                $url = self::BANNERS.'/'.$created['id'];
+                $path = $this->add(2000);
+                $file = $this->file("管理ID,交換ポイント,確率,原価\n{$id},100,100,1");
+                $plan = $this->send($this->url.$path.'/preview', ['expected_revision' => $this->revision] + $file)->assertOk()->json();
+                $this->mutate($path.'/import', $file + ['plan_checksum' => $plan['plan_checksum']]);
+                $change = function () use ($gameFirst, $op, $input, $url, $insert, $id) {
+                    if ($op === 'prize') {
+                        if ($gameFirst) {
+                            $this->rejectedWrite(fn () => $insert($id), 'Game prize cannot be exchange only');
+                        } else {
+                            $insert($id);
+                        }
+                        return;
+                    }
+                    $response = match ($op) {
+                        'image' => $this->send(self::BANNERS, ['exchange_only' => true, 'external_id' => 'ALIAS-'.$id] + $input),
+                        'rename' => $this->send($url, ['external_id' => 'NEW-'.$id] + $input, 'PUT'),
+                        'archive' => $this->send($url, [], 'DELETE'),
+                    };
+                    $gameFirst ? $response->assertConflict() : $response->assertSuccessful();
+                };
+                $old = $this->detail()['current_id'];
+                if ($gameFirst) {
+                    $this->raceReference(fn () => $this->reserve(), $change);
+                    self::assertNotNull($this->detail()['next_id']);
+                    $this->act('cancel');
+                } else {
+                    $this->raceReference($change, fn () => $this->act('publish', 409));
+                    $this->reserve(409);
+                    self::assertNull($this->detail()['next_id']);
+                }
+                self::assertSame($old, $this->detail()['current_id']);
+                self::assertCount(1, $this->liveTiers());
+                $this->inventoryRows($id, $op === 'prize' && ! $gameFirst ? [] : [0]);
+                $this->act('reset');
+            }
+        }
+        $this->inventoryRows('CARD-001', [3]);
+    }
+
     private function parentReferences(): array
     {
         $asset = app(V2ContentContactAdminService::class)->uploadBannerAsset($this->context, $this->image(), (string) Str::uuid7());
@@ -284,6 +644,7 @@ final class GameAdminTest extends TestCase
             return $this->send($url, ['expected_revision' => $rank['revision'], 'rank_name' => $rank['rank_name'],
                 'show_total_stock' => $rank['show_total_stock'], 'status' => 'inactive'], 'PUT');
         };
+        $deactivate($this->settings['rank_ids'][0], true)->assertConflict()->assertJsonPath('code', 'CATALOG_RANK_IN_USE');
         foreach ([4, 5] as $n) {
             $id = $this->settings['rank_ids'][$n];
             $deactivate($id, true)->assertConflict()->assertJsonPath('code', 'CATALOG_RANK_IN_USE');

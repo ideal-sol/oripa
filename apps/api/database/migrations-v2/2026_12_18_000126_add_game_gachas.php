@@ -103,23 +103,152 @@ return new class extends Migration
                     )
                 )
             $$;
-            CREATE OR REPLACE FUNCTION game_guard_banner() RETURNS trigger LANGUAGE plpgsql AS $$
+            -- SHARE locks cover the gap where an exchange-only prize or image link does not exist yet.
+            -- Writers take the corresponding exclusive lock, always external ID before image.
+            -- Cap lock objects even with 20 x 200 unique prizes. Hash collisions only serialize
+            -- writers, all business checks below compare the actual IDs.
+            CREATE FUNCTION game_lock_bucket(key text) RETURNS integer LANGUAGE sql IMMUTABLE STRICT AS $$
+                SELECT hashtext(key) & 1023
+            $$;
+            CREATE FUNCTION game_card_conflicts(cards jsonb, protect boolean)
+            RETURNS TABLE(external_key text, image bigint) LANGUAGE plpgsql AS $$
             BEGIN
-                IF TG_OP='UPDATE' AND NEW.exchange_only IS DISTINCT FROM OLD.exchange_only
-                   AND game_banner_used(OLD.id, OLD.external_id) THEN
-                    RAISE EXCEPTION 'Game prize classification is immutable';
+                IF protect THEN
+                    PERFORM pg_advisory_xact_lock_shared(12601,k) FROM (
+                        SELECT DISTINCT game_lock_bucket(c.ext) k FROM jsonb_to_recordset(cards) c(ext text)
+                    ) ids ORDER BY k;
+                    PERFORM pg_advisory_xact_lock_shared(12602,k) FROM (
+                        SELECT DISTINCT game_lock_bucket(c.img::text) k FROM jsonb_to_recordset(cards) c(img bigint)
+                    ) images ORDER BY k;
                 END IF;
-                IF NEW.exchange_only AND game_banner_used(NULL, NEW.external_id) THEN
+                -- Read again after waiting. Inventory excludes IDs across ALL banners and prize rows.
+                RETURN QUERY
+                SELECT c.ext,c.img FROM jsonb_to_recordset(cards) c(ext text,img bigint)
+                WHERE NOT EXISTS (SELECT FROM content_banners b WHERE b.external_id=c.ext AND b.status<>'archived')
+                   OR EXISTS (SELECT FROM content_banners b WHERE b.external_id=c.ext AND b.exchange_only)
+                   OR EXISTS (SELECT FROM catalog_prizes p WHERE p.external_id=c.ext AND p.exchange_only)
+                   OR EXISTS (
+                        SELECT FROM content_version_assets a
+                        JOIN content_versions v ON v.id=a.content_version_id
+                        JOIN content_banners b ON b.id=v.banner_id
+                        WHERE a.usage_type='image' AND a.presentation_asset_id=c.img AND b.exchange_only
+                   );
+            END; $$;
+
+            CREATE FUNCTION game_live_prize(ext text, img bigint)
+            RETURNS boolean LANGUAGE sql STABLE AS $$
+                SELECT EXISTS (
+                    SELECT FROM game_parents g
+                    JOIN game_details d ON d.parent_id=g.id
+                    JOIN catalog_gacha_version_prizes vp ON vp.gacha_version_id=d.version_id
+                    JOIN catalog_prizes p ON p.id=vp.prize_id
+                    WHERE NOT g.ended AND (p.external_id=ext OR vp.presentation_asset_id=img)
+                      AND (g.current_id=d.release_id OR EXISTS (
+                          SELECT FROM game_schedules s WHERE s.release_id=d.release_id
+                          AND s.status IN ('scheduled','processing')
+                      ))
+                )
+            $$;
+
+            CREATE FUNCTION game_guard_exchange_id() RETURNS trigger LANGUAGE plpgsql AS $$
+            BEGIN
+                PERFORM pg_advisory_xact_lock(12601,game_lock_bucket(NEW.external_id));
+                IF game_banner_used(NULL,NEW.external_id) THEN
                     RAISE EXCEPTION 'Game prize cannot be exchange only';
                 END IF;
                 RETURN NEW;
             END; $$;
-            CREATE TRIGGER game_banner_guard BEFORE INSERT OR UPDATE OF exchange_only,external_id
+            CREATE TRIGGER game_exchange_guard BEFORE INSERT OR UPDATE OF exchange_only,external_id
+                ON catalog_prizes FOR EACH ROW WHEN (NEW.exchange_only AND NEW.external_id IS NOT NULL)
+                EXECUTE FUNCTION game_guard_exchange_id();
+            CREATE TRIGGER game_exchange_guard BEFORE INSERT OR UPDATE OF exchange_only,external_id
+                ON content_banners FOR EACH ROW WHEN (NEW.exchange_only AND NEW.external_id IS NOT NULL)
+                EXECUTE FUNCTION game_guard_exchange_id();
+
+            CREATE FUNCTION game_guard_banner() RETURNS trigger LANGUAGE plpgsql AS $$
+            BEGIN
+                IF OLD.external_id IS NOT NULL AND OLD.status<>'archived' AND
+                   (TG_OP='DELETE' OR NEW.external_id IS DISTINCT FROM OLD.external_id OR NEW.status='archived') THEN
+                    PERFORM pg_advisory_xact_lock(12601,game_lock_bucket(OLD.external_id));
+                    IF game_live_prize(OLD.external_id,NULL) THEN
+                        RAISE EXCEPTION 'Game requires this banner ID';
+                    END IF;
+                END IF;
+                IF TG_OP='DELETE' THEN RETURN OLD; END IF;
+                IF NEW.exchange_only IS DISTINCT FROM OLD.exchange_only THEN
+                    PERFORM pg_advisory_xact_lock(12602,k) FROM (
+                        SELECT DISTINCT game_lock_bucket(a.presentation_asset_id::text) k FROM content_versions v
+                        JOIN content_version_assets a ON a.content_version_id=v.id
+                        WHERE v.banner_id=OLD.id AND a.usage_type='image'
+                    ) images ORDER BY k;
+                    IF game_banner_used(OLD.id, OLD.external_id) THEN
+                        RAISE EXCEPTION 'Game prize classification is immutable';
+                    END IF;
+                END IF;
+                RETURN NEW;
+            END; $$;
+            CREATE TRIGGER game_identity_guard BEFORE DELETE OR UPDATE OF exchange_only,external_id,status
                 ON content_banners FOR EACH ROW EXECUTE FUNCTION game_guard_banner();
+
+            CREATE FUNCTION game_image_in_use(img bigint) RETURNS boolean LANGUAGE plpgsql AS $$
+            BEGIN
+                PERFORM pg_advisory_xact_lock(12602,game_lock_bucket(img::text));
+                RETURN game_live_prize(NULL,img);
+            END; $$;
+            CREATE FUNCTION game_guard_image() RETURNS trigger LANGUAGE plpgsql AS $$
+            DECLARE excluded boolean;
+            BEGIN
+                SELECT b.exchange_only INTO excluded FROM content_versions v
+                JOIN content_banners b ON b.id=v.banner_id WHERE v.id=NEW.content_version_id FOR SHARE OF b;
+                IF excluded AND game_image_in_use(NEW.presentation_asset_id) THEN
+                    RAISE EXCEPTION 'Game requires this physical image';
+                END IF;
+                RETURN NEW;
+            END; $$;
+            CREATE TRIGGER game_image_guard BEFORE INSERT OR UPDATE OF usage_type,presentation_asset_id,content_version_id
+                ON content_version_assets FOR EACH ROW WHEN (NEW.usage_type='image') EXECUTE FUNCTION game_guard_image();
+
+            CREATE FUNCTION game_rank_mapping_valid(ids jsonb, revisions jsonb)
+            RETURNS boolean LANGUAGE sql STABLE AS $$
+                SELECT jsonb_array_length(ids)=6 AND (revisions IS NULL OR jsonb_array_length(revisions)=6)
+                    AND count(DISTINCT m.id)=6
+                FROM jsonb_array_elements_text(ids) WITH ORDINALITY a(uid,pos)
+                JOIN catalog_rank_masters m ON m.public_id=a.uid::uuid AND m.status='active'
+                JOIN catalog_rank_master_revisions r ON r.rank_master_id=m.id AND r.id=
+                    CASE WHEN revisions IS NULL THEN m.current_revision_id ELSE (revisions->>(a.pos::int-1))::bigint END
+            $$;
+            CREATE FUNCTION game_guard_mapping() RETURNS trigger LANGUAGE plpgsql AS $$
+            DECLARE revisions jsonb;
+            BEGIN
+                IF TG_TABLE_NAME<>'game_parents' THEN revisions:=NEW.rank_revisions; END IF;
+                PERFORM 1 FROM catalog_rank_masters
+                    WHERE public_id IN (SELECT value::uuid FROM jsonb_array_elements_text(NEW.rank_ids))
+                    ORDER BY id FOR SHARE;
+                IF NOT game_rank_mapping_valid(NEW.rank_ids,revisions) THEN
+                    RAISE EXCEPTION 'Invalid game rank mapping';
+                END IF;
+                RETURN NEW;
+            END; $$;
+            CREATE TRIGGER game_parent_ranks BEFORE INSERT OR UPDATE OF rank_ids ON game_parents
+                FOR EACH ROW EXECUTE FUNCTION game_guard_mapping();
+            CREATE TRIGGER game_set_ranks BEFORE INSERT ON game_sets FOR EACH ROW EXECUTE FUNCTION game_guard_mapping();
+            CREATE TRIGGER game_release_ranks BEFORE INSERT ON game_releases FOR EACH ROW EXECUTE FUNCTION game_guard_mapping();
 
             CREATE OR REPLACE FUNCTION game_rank_used(master bigint, confirmed_only boolean)
             RETURNS boolean LANGUAGE sql STABLE AS $$
                 SELECT EXISTS (
+                    SELECT FROM catalog_rank_masters m WHERE m.id=master AND (
+                        EXISTS (SELECT FROM game_releases r WHERE r.rank_ids @> jsonb_build_array(m.public_id))
+                        OR (NOT confirmed_only AND EXISTS (
+                            SELECT FROM game_parents p WHERE NOT p.ended AND (
+                                p.rank_ids @> jsonb_build_array(m.public_id) OR EXISTS (
+                                    SELECT FROM game_candidates c JOIN game_sets s ON s.version_id=c.version_id
+                                    WHERE c.parent_id=p.id AND s.rank_ids @> jsonb_build_array(m.public_id)
+                                )
+                            )
+                        ))
+                    )
+                ) OR EXISTS (
                     SELECT FROM catalog_gacha_ranks gr
                     JOIN catalog_gacha_version_prizes vp ON vp.gacha_rank_id=gr.id
                     WHERE gr.rank_master_id=master AND vp.game_rank IS NOT NULL
@@ -192,6 +321,13 @@ return new class extends Migration
             DECLARE r game_releases%ROWTYPE;
             BEGIN
                 SELECT * INTO STRICT r FROM game_releases WHERE id=NEW.release_id FOR UPDATE;
+                IF EXISTS (
+                    SELECT FROM game_card_conflicts((
+                        SELECT jsonb_agg(jsonb_build_object('ext',p.external_id,'img',vp.presentation_asset_id))
+                        FROM catalog_gacha_version_prizes vp JOIN catalog_prizes p ON p.id=vp.prize_id
+                        WHERE vp.gacha_version_id=NEW.version_id
+                    ),true)
+                ) THEN RAISE EXCEPTION 'Game prize reference conflict'; END IF;
                 IF (SELECT count(*) FROM game_details WHERE release_id=r.id) >= r.tier_count OR NOT EXISTS (
                     SELECT FROM catalog_gacha_versions v JOIN game_sets s ON s.version_id=v.id
                     WHERE v.id=NEW.version_id AND v.gacha_id=NEW.gacha_id AND v.price_points=NEW.price_points

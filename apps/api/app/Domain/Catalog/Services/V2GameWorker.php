@@ -43,7 +43,7 @@ final class V2GameWorker
             $r = DB::table('game_releases')->where('id', $job->release_id)->firstOrFail();
             $build = DB::table('game_builds')->where('id', $r->build_id)->lockForUpdate()->firstOrFail();
             $tiers = $this->release->lockTiers($p->id, $r->id);
-            $issues = $this->release->referenceIssues($p, $tiers, true);
+            $issues = $this->release->referenceIssues($p, $tiers, true, $r);
             $now = DB::scalar('SELECT clock_timestamp()');
             if (! $this->validLease($job, $now)) {
                 return false;
