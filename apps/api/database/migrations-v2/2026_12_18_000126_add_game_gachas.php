@@ -88,6 +88,84 @@ return new class extends Migration
                 action text NOT NULL, detail text NOT NULL, created_at timestamptz NOT NULL DEFAULT clock_timestamp()
             );
             CREATE INDEX game_events_parent ON game_events(parent_id,id);
+            -- A finalized tier stays a physical inventory reference after a replacement.
+            CREATE INDEX game_detail_version ON game_details(version_id);
+            CREATE OR REPLACE FUNCTION game_banner_used(banner bigint, external_key text)
+            RETURNS boolean LANGUAGE sql STABLE AS $$
+                SELECT EXISTS (
+                    SELECT FROM game_details d
+                    JOIN catalog_gacha_version_prizes vp ON vp.gacha_version_id=d.version_id
+                    JOIN catalog_prizes p ON p.id=vp.prize_id
+                    WHERE p.external_id=external_key OR vp.presentation_asset_id IN (
+                        SELECT link.presentation_asset_id FROM content_versions v
+                        JOIN content_version_assets link ON link.content_version_id=v.id
+                        WHERE v.banner_id=banner AND link.usage_type='image'
+                    )
+                )
+            $$;
+            CREATE OR REPLACE FUNCTION game_guard_banner() RETURNS trigger LANGUAGE plpgsql AS $$
+            BEGIN
+                IF TG_OP='UPDATE' AND NEW.exchange_only IS DISTINCT FROM OLD.exchange_only
+                   AND game_banner_used(OLD.id, OLD.external_id) THEN
+                    RAISE EXCEPTION 'Game prize classification is immutable';
+                END IF;
+                IF NEW.exchange_only AND game_banner_used(NULL, NEW.external_id) THEN
+                    RAISE EXCEPTION 'Game prize cannot be exchange only';
+                END IF;
+                RETURN NEW;
+            END; $$;
+            CREATE TRIGGER game_banner_guard BEFORE INSERT OR UPDATE OF exchange_only,external_id
+                ON content_banners FOR EACH ROW EXECUTE FUNCTION game_guard_banner();
+
+            CREATE OR REPLACE FUNCTION game_rank_used(master bigint, confirmed_only boolean)
+            RETURNS boolean LANGUAGE sql STABLE AS $$
+                SELECT EXISTS (
+                    SELECT FROM catalog_gacha_ranks gr
+                    JOIN catalog_gacha_version_prizes vp ON vp.gacha_rank_id=gr.id
+                    WHERE gr.rank_master_id=master AND vp.game_rank IS NOT NULL
+                      AND (NOT confirmed_only OR EXISTS (
+                          SELECT FROM game_details d WHERE d.version_id=vp.gacha_version_id
+                      ))
+                )
+            $$;
+            CREATE OR REPLACE FUNCTION game_guard_rank() RETURNS trigger LANGUAGE plpgsql AS $$
+            BEGIN
+                IF OLD.status='active' AND NEW.status='inactive' AND game_rank_used(OLD.id,false) THEN
+                    RAISE EXCEPTION 'Game prize rank cannot be made inactive';
+                END IF;
+                RETURN NEW;
+            END; $$;
+            CREATE TRIGGER game_rank_guard BEFORE UPDATE OF status ON catalog_rank_masters
+                FOR EACH ROW EXECUTE FUNCTION game_guard_rank();
+
+            CREATE OR REPLACE FUNCTION game_parent_uses(resource text, ref uuid)
+            RETURNS boolean LANGUAGE sql STABLE AS $$
+                SELECT EXISTS (
+                    SELECT FROM game_parents p
+                    WHERE NOT p.ended AND (p.current_id IS NOT NULL OR EXISTS (
+                        SELECT FROM game_schedules s WHERE s.parent_id=p.id AND s.status IN ('scheduled','processing')
+                    )) AND CASE resource
+                        WHEN 'catalog_categories' THEN p.category_id=ref
+                        WHEN 'catalog_tags' THEN EXISTS (SELECT FROM game_tags t WHERE t.parent_id=p.id AND t.tag_id=ref)
+                        WHEN 'catalog_presentation_assets' THEN p.presentation_asset_id=ref
+                    END
+                )
+            $$;
+            CREATE OR REPLACE FUNCTION game_guard_parent_master() RETURNS trigger LANGUAGE plpgsql AS $$
+            BEGIN
+                IF game_parent_uses(TG_TABLE_NAME,OLD.public_id) THEN
+                    RAISE EXCEPTION 'Game parent requires a visible reference';
+                END IF;
+                RETURN NEW;
+            END; $$;
+            CREATE TRIGGER game_parent_guard BEFORE UPDATE ON catalog_presentation_assets FOR EACH ROW
+                WHEN (NOT NEW.is_public OR NEW.archived_at IS NOT NULL OR NEW.media_type <> 'image')
+                EXECUTE FUNCTION game_guard_parent_master();
+            CREATE TRIGGER game_parent_guard BEFORE UPDATE ON catalog_categories FOR EACH ROW
+                WHEN (NOT NEW.is_visible OR NEW.archived_at IS NOT NULL) EXECUTE FUNCTION game_guard_parent_master();
+            CREATE TRIGGER game_parent_guard BEFORE UPDATE ON catalog_tags FOR EACH ROW
+                WHEN (NOT NEW.is_visible OR NEW.archived_at IS NOT NULL) EXECUTE FUNCTION game_guard_parent_master();
+
             CREATE OR REPLACE FUNCTION game_immutable() RETURNS trigger LANGUAGE plpgsql AS $$
             BEGIN
                 RAISE EXCEPTION 'Immutable game record';

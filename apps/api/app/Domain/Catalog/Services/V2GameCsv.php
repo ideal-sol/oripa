@@ -37,7 +37,7 @@ final class V2GameCsv
     {
         $input['expected_version_revision'] = $input['expected_revision'];
         unset($input['expected_revision']);
-        $errors = $rows = $assets = $orders = $seen = $rates = [];
+        $nameWarnings = $errors = $rows = $assets = $orders = $seen = $rates = [];
         $totals = array_fill(1, 6, [0, 0]);
         try {
             $csv = app(V2PrizeImportCsv::class)->parse($input, $admin !== null, game: true);
@@ -67,6 +67,9 @@ final class V2GameCsv
                 if ($item['banner']->exchange_only || ($item['banner']->shipping_only ?? false)) {
                     throw new \InvalidArgumentException('発送のみ・交換専用は登録できません。');
                 }
+                if (isset($values['カード名']) && $values['カード名'] !== '' && $values['カード名'] !== $item['version']->title) {
+                    $nameWarnings[] = "[CARD_NAME_MISMATCH] {$row}行目 {$id} カード名がライブラリのタイトルと異なります。";
+                }
                 $previous = $old->get($id);
                 $grade = array_key_exists('グレード', $values)
                     ? V2PrizeDisplay::values(['grade_label' => $values['グレード']], false)['grade_label']
@@ -82,7 +85,7 @@ final class V2GameCsv
                 $rank = self::rank($points, $tier->price_points);
                 $rows[] = ['row' => $row, 'external_id' => $id, 'name' => $name, 'grade_label' => $grade,
                     'exchange_points' => $points, 'cost_price' => $cost, 'rank' => $rank, 'percentage' => V2FixedPercentage::format($units)];
-                $assets[] = [$asset->id, $previous?->display_name, $previous?->revision];
+                $assets[] = [$asset->id, $previous?->display_name, $previous?->revision, $item['version']->id];
                 $orders[] = $order;
                 $rates[] = ['units' => $units, 'points' => $points];
                 $totals[$rank][0]++;
@@ -108,7 +111,7 @@ final class V2GameCsv
             FROM (SELECT coalesce(sum(units*points),0)::numeric(60,24) n, ?::numeric*10000000000 d
                 FROM jsonb_to_recordset(?::jsonb) AS r(units numeric,points numeric)) x
             SQL, [$price, json_encode($rates)]);
-        $warnings = V2GameRelease::mismatches($parent->id, $tier->gacha_id, $price, $rows);
+        $warnings = [...$nameWarnings, ...V2GameRelease::mismatches($parent->id, $tier->gacha_id, $price, $rows)];
         $masters = V2GameCatalog::masters(json_decode($parent->rank_ids));
         $checksum = hash('sha256', json_encode([$parent->id, $parent->revision, $tier->gacha_id, $csv['sha256'],
             $rows, $assets, $masters, $warnings], JSON_THROW_ON_ERROR));

@@ -552,6 +552,9 @@ final class V2ContentContactAdminService
             }
             $publicId = (string) Str::uuid7();
             $now = now()->startOfSecond();
+            if (($payload['exchange_only'] ?? false) && DB::scalar('SELECT game_banner_used(NULL,?)', [$payload['external_id'] ?? null])) {
+                throw $this->conflict('BANNER_CLASSIFICATION_IMMUTABLE');
+            }
             $parentId = DB::table('content_banners')->insertGetId([
                 'public_id' => $publicId,
                 'code' => 'banner-'.str_replace('-', '', $publicId),
@@ -624,6 +627,10 @@ final class V2ContentContactAdminService
             if ($parent->status === 'archived') {
                 throw $this->conflict('BANNER_ARCHIVED');
             }
+            $external = array_key_exists('external_id', $payload) ? $payload['external_id'] : $parent->external_id;
+            if (($payload['exchange_only'] ?? $parent->exchange_only) && DB::scalar('SELECT game_banner_used(NULL,?)', [$external])) {
+                throw $this->conflict('BANNER_CLASSIFICATION_IMMUTABLE');
+            }
             if (array_key_exists('exchange_only', $payload) && $payload['exchange_only'] !== (bool) $parent->exchange_only) {
                 $used = DB::table('catalog_prizes as prize')->join('catalog_gachas as gacha', 'gacha.id', '=', 'prize.gacha_id')
                     ->whereNotNull('gacha.first_published_at')->where(function ($query) use ($parent): void {
@@ -640,7 +647,7 @@ final class V2ContentContactAdminService
                                         ->whereColumn('snapshot.presentation_asset_id', 'asset.presentation_asset_id'));
                             }));
                     })->exists();
-                if ($used) {
+                if ($used || DB::scalar('SELECT game_banner_used(?,?)', [$parent->id, $parent->external_id])) {
                     throw $this->conflict('BANNER_CLASSIFICATION_IMMUTABLE');
                 }
             }

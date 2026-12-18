@@ -36,7 +36,11 @@ export function GameImport({ ids, revision, client, run, save }: {
     {result && plan && <>
       <h3>確率合計 {plan.percentage}%　理論還元率 {plan.return_percent}%</h3>
       <p>{plan.totals.map(t => t.rank+"等 "+t.count+"件（"+t.percentage+"%）").join("　")}</p>
-      {plan.warnings.map((w,i) => <p key={i} role="alert">{w}　保存できますが公開はできません。</p>)}
+      {plan.warnings.map((w,i) => <p key={i} role="alert">
+        {w.startsWith("[CARD_NAME_MISMATCH] ")
+          ? w.slice("[CARD_NAME_MISMATCH] ".length) + "　登録名と訂正名は変更しません。"
+          : w + "　保存できますが公開はできません。交換ポイントをそろえてください。"}
+      </p>)}
       {plan.errors.map((w,i) => <p key={i} role="alert">{w}</p>)}
       {plan.error_csv_base64 && <a download="errors.csv" href={"data:text/csv;base64," + plan.error_csv_base64}>エラーCSV</a>}
       <div className={styles.scroll}><table><thead><tr>

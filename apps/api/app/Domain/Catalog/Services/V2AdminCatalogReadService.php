@@ -1886,10 +1886,11 @@ final class V2AdminCatalogReadService
             ->join('catalog_gacha_ranks as gacha_rank', 'gacha_rank.id', '=', 'prize.gacha_rank_id')
             ->where('gacha_rank.rank_master_id', $row->id)
             ->exists();
+        $hasPrizeUsage = $hasPrizeUsage || DB::scalar('SELECT game_rank_used(?,false)', [$row->id]);
         $usedByPublishedGacha = DB::table('catalog_gacha_ranks')
             ->where('rank_master_id', $row->id)
             ->whereNotNull('first_published_at')
-            ->exists();
+            ->exists() || DB::scalar('SELECT game_rank_used(?,true)', [$row->id]);
 
         return [
             'id' => $row->public_id,

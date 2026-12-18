@@ -172,6 +172,9 @@ final class V2CatalogMasterMutationService
                     'sort_order' => $payload['sort_order'],
                     'is_visible' => $payload['is_visible'],
                 ];
+                if (! $changes['is_visible']) {
+                    $this->assertNoGameParentReference($definition['table'], $row->public_id);
+                }
                 if (
                     $definition['slug']
                     && $row->slug !== $changes['slug']
@@ -477,6 +480,7 @@ final class V2CatalogMasterMutationService
             function () use ($definition, $publicId, $payload): object {
                 $row = $this->find($definition['table'], $publicId, true);
                 $this->assertMutable($row, $payload['expected_revision']);
+                $this->assertNoGameParentReference($definition['table'], $row->public_id);
                 $this->assertNoPublishedReference($definition['table'], (int) $row->id);
                 DB::table($definition['table'])->where('id', $row->id)->update([
                     'is_visible' => false,
@@ -1122,6 +1126,9 @@ final class V2CatalogMasterMutationService
                     if ($payload['file'] === null) {
                         if ($current->media_type !== $payload['asset_type']) {
                             throw $this->validationException();
+                        }
+                        if (! $payload['is_active']) {
+                            $this->assertNoGameParentReference('catalog_presentation_assets', $current->public_id);
                         }
                         DB::table('catalog_presentation_assets')->where('id', $current->id)->update([
                             'alt_text' => $payload['title'],
@@ -3776,6 +3783,9 @@ final class V2CatalogMasterMutationService
             function () use ($publicId, $payload): object {
                 $row = $this->find('catalog_presentation_assets', $publicId, true);
                 $this->assertMutable($row, $payload['expected_revision']);
+                if (! $payload['is_public']) {
+                    $this->assertNoGameParentReference('catalog_presentation_assets', $row->public_id);
+                }
                 if ($row->is_default_rank_video && ! $payload['is_public']) {
                     throw $this->rankVideoDefaultConflict();
                 }
@@ -3828,6 +3838,9 @@ final class V2CatalogMasterMutationService
                 $this->assertMutable($row, $payload['expected_revision']);
                 if ($table === 'catalog_presentation_assets' && $row->is_default_rank_video) {
                     throw $this->rankVideoDefaultConflict();
+                }
+                if ($table === 'catalog_presentation_assets') {
+                    $this->assertNoGameParentReference($table, $row->public_id);
                 }
                 $this->assertNoPublishedReference($table, (int) $row->id);
                 DB::table($table)->where('id', $row->id)->update([
@@ -4381,7 +4394,7 @@ final class V2CatalogMasterMutationService
             ->where('rank_master_id', $rankMasterId)
             ->whereNotNull('first_published_at')
             ->exists();
-        if ($hasPrize || $hasPublication) {
+        if ($hasPrize || $hasPublication || DB::scalar('SELECT game_rank_used(?,false)', [$rankMasterId])) {
             throw new V2CatalogException(
                 'CATALOG_RANK_IN_USE',
                 409,
@@ -6309,6 +6322,14 @@ final class V2CatalogMasterMutationService
         }
 
         return false;
+    }
+
+    private function assertNoGameParentReference(string $table, string $publicId): void
+    {
+        if (DB::scalar('SELECT game_parent_uses(?,?)', [$table, $publicId])) {
+            throw new V2CatalogException('CATALOG_PUBLISHED_REFERENCE_CONFLICT', 409,
+                'A current or scheduled game requires this resource.');
+        }
     }
 
     private function assertNoPublishedReference(string $table, int $id): void

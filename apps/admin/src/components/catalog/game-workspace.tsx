@@ -5,7 +5,7 @@ import { useAdminAuth } from "@/components/auth/admin-auth-provider";
 import { AdminPageHeader } from "@/components/shell/admin-page-header";
 import { AdminApiClient, AdminApiError } from "@/lib/admin-api/client";
 import type {
-  AdminCatalogCategory, AdminCatalogRank, AdminCatalogTag, GameAction, GameCreate,
+  AdminCatalogCategory, AdminCatalogCollection, AdminCatalogRank, AdminCatalogTag, GameAction, GameCreate,
   GameDetail, GameEvent, GameList, GameResult, GameSummary, GameTier,
 } from "@/lib/admin-api/generated";
 import { uploadGachaThumbnail } from "./catalog-gacha-forms";
@@ -38,12 +38,28 @@ interface Data {
 type Run = (job: () => Promise<unknown>) => void;
 type Save = (job: () => Promise<GameResult>, select?: boolean) => void;
 
+async function allPages<T extends { id: string }>(fetchPage: (cursor?: string) => Promise<AdminCatalogCollection<T>>) {
+  const seen = new Set<string>();
+  const items = new Map<string, T>();
+  let cursor: string | undefined;
+  for (;;) {
+    const page = await fetchPage(cursor);
+    for (const item of page.items) items.set(item.id, item);
+    if (page.next_cursor === null) return Array.from(items.values());
+    if (!page.next_cursor || seen.has(page.next_cursor)) throw new Error("Invalid master cursor");
+    seen.add(page.next_cursor);
+    cursor = page.next_cursor;
+  }
+}
+
 async function load() {
   const [list, ranks, categories, tags] = await Promise.all([
-    client.game("gameList", {}, undefined), client.listCatalogRanks({ limit: 100, status: "active" }),
-    client.listCatalogCategories({ limit: 100, visibility: "visible" }), client.listCatalogTags({ limit: 100, visibility: "visible" }),
+    client.game("gameList", {}, undefined),
+    allPages(cursor => client.listCatalogRanks({ limit: 100, status: "active", cursor })),
+    allPages(cursor => client.listCatalogCategories({ limit: 100, visibility: "visible", cursor })),
+    allPages(cursor => client.listCatalogTags({ limit: 100, visibility: "visible", cursor })),
   ]);
-  return { list, ranks: ranks.items, categories: categories.items, tags: tags.items };
+  return { list, ranks, categories, tags };
 }
 
 export function GameWorkspace() {
@@ -94,14 +110,26 @@ export function GameWorkspace() {
   };
   const save: Save = (job, select = false) => run(async () => {
     const result = await job();
-    setData(await load());
+    try {
+      setData(await load());
+    } catch (e) {
+      setData(undefined);
+      modeSet("list");
+      if (e instanceof AdminApiError && e.isSessionExpired) expireSession();
+      setError("保存後の一覧を取得できません。一覧を更新してください。");
+      return;
+    }
     if (select || mode === "edit") await open(result.data.id);
     setMessage(result.data.warnings.join(" / ") || "保存しました。");
   });
   return <div className={"workspace " + styles.game}>
     <AdminPageHeader eyebrow="ガチャ管理" title="ゲームガチャ" description="段ごとの景品を準備し、全段をまとめて公開します。会員向けの抽選はまだ利用できません。" />
     <nav className="catalog-toolbar" aria-label="ゲームガチャ操作">
-      <button disabled={busy} onClick={() => run(async () => { setData(await load()); modeSet("list"); })}>一覧を更新</button>
+      <button disabled={busy || (!data && !error)} onClick={() => run(async () => {
+        setData(undefined);
+        modeSet("list");
+        setData(await load());
+      })}>一覧を更新</button>
       <button disabled={busy || !data} onClick={() => { modeSet("create"); setError(""); setMessage(""); }}>新規作成</button>
       <button disabled={busy || !data} onClick={() => { modeSet("registry"); setError(""); setMessage(""); }}>ゲームと版</button>
     </nav>
@@ -171,17 +199,27 @@ function Builds({ list, id, required }: { list: GameList; id?: string | null; re
 }
 
 function Settings({ data, p, save }: { data: Data; p?: GameDetail; save: Save }) {
+  const [category, setCategory] = useState(p?.category_id ?? "");
+  const [tags, setTags] = useState(p?.tag_ids ?? []);
+  const [ranks, setRanks] = useState(() => Array.from({ length: 6 }, (_, i) =>
+    p ? p.rank_ids[i] ?? "" : data.ranks.find(r => r.rank_name === (i + 1) + "等")?.id ?? ""));
+  const missingCategory = !!category && !data.categories.some(c => c.id === category);
+  const missingTags = tags.filter(id => !data.tags.some(t => t.id === id));
+  const missingRank = (id: string) => !!id && !data.ranks.some(r => r.id === id);
+  const incomplete = missingCategory || missingTags.length > 0 || ranks.some(missingRank);
   return <section><h2>{p ? "基本情報と候補の設定" : "新規作成"}</h2>
     <p>表示情報・公開期間・回数上限は保存時に更新されます。ゲーム版と等級の対応は一括公開で反映します。</p>
+    {incomplete && <p role="alert">選択済みの項目を取得できません。一覧を更新して再取得するか、該当の選択を変更してください。</p>}
     <form onSubmit={e => {
       const f = value(e);
+      if (incomplete) return;
       save(async () => {
         const file = f.get("image") as File;
         const asset = file.size ? (await uploadGachaThumbnail(client, file, crypto.randomUUID())).data.id : p!.presentation_asset_id;
         const body: GameCreate = { title: text(f,"title"), description: text(f,"description") || null, notices: text(f,"notices") || null,
           daily_limit: Number(text(f,"limit")), publish_start_at: iso(text(f,"start")), publish_end_at: text(f,"end") ? iso(text(f,"end")) : null,
-          presentation_asset_id: asset, category_id: text(f,"category") || null, tag_ids: f.getAll("tag").map(String),
-          build_id: text(f,"build") || null, rank_ids: f.getAll("rank").map(String) };
+          presentation_asset_id: asset, category_id: category || null, tag_ids: tags,
+          build_id: text(f,"build") || null, rank_ids: ranks };
         return p ? client.game("gameEdit", { parent_id: p.id }, { ...body, expected_revision: p.revision }) : client.game("gameCreate", {}, body);
       }, true);
     }}>
@@ -192,13 +230,19 @@ function Settings({ data, p, save }: { data: Data; p?: GameDetail; save: Save })
       <label>開始日時（日本時間）<input type="datetime-local" step="1" required name="start" defaultValue={tokyo(p?.publish_start_at ?? new Date().toISOString())}/></label>
       <label>終了日時（日本時間）<input type="datetime-local" step="1" name="end" defaultValue={p?.publish_end_at ? tokyo(p.publish_end_at) : ""}/></label>
       <label>1日の回数上限（0は無制限）<input type="number" required min="0" max="2147483647" name="limit" defaultValue={p?.daily_limit ?? 0}/></label>
-      <label>カテゴリ<select name="category" defaultValue={p?.category_id ?? ""}><option value="">なし</option>
+      <label>カテゴリ<select name="category" value={category} onChange={e => setCategory(e.target.value)}><option value="">なし</option>
+        {missingCategory && <option value={category}>取得できないカテゴリ</option>}
         {data.categories.map(c => <option value={c.id} key={c.id}>{c.name}</option>)}</select></label>
-      <label>タグ（複数選択可）<select multiple name="tag" defaultValue={p?.tag_ids}>{data.tags.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}</select></label>
+      <label>タグ（複数選択可）<select multiple name="tag" value={tags}
+        onChange={e => setTags(Array.from(e.target.selectedOptions, option => option.value))}>
+        {missingTags.map(id => <option key={id} value={id}>取得できないタグ（{id}）</option>)}
+        {data.tags.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}</select></label>
       <Builds list={data.list} id={p?.build_id}/>
-      {[1,2,3,4,5,6].map((n,i) => <label key={n}>{n}等<select required name="rank" defaultValue={p?.rank_ids[i] ?? data.ranks.find(r => r.rank_name === n+"等")?.id ?? ""}>
-        <option value="">選択してください</option>{data.ranks.map(r => <option value={r.id} key={r.id}>{r.rank_name}</option>)}</select></label>)}
-      <button className="primary-button">{p ? "設定を保存" : "下書きを登録"}</button>
+      {[1,2,3,4,5,6].map((n,i) => <label key={n}>{n}等<select required name="rank" value={ranks[i]}
+        onChange={e => setRanks(ranks.map((id, index) => index === i ? e.target.value : id))}>
+        <option value="">選択してください</option>
+        {missingRank(ranks[i]) && <option value={ranks[i]}>取得できないランク</option>}{data.ranks.map(r => <option value={r.id} key={r.id}>{r.rank_name}</option>)}</select></label>)}
+      <button className="primary-button" disabled={incomplete}>{p ? "設定を保存" : "下書きを登録"}</button>
     </form>
   </section>;
 }

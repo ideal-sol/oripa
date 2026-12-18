@@ -54,7 +54,63 @@ final class V2GameRelease
         return $warnings;
     }
 
-    public function issues(object $parent): array
+    // Lock after the parent, schedule, build and ordered tiers. CSV import also takes
+    // banners before assets and ranks. Re-read status after waiting for other writers.
+    public function referenceIssues(object $parent, iterable $tiers, bool $lock): array
+    {
+        $issues = [];
+        $versions = collect($tiers)->pluck('version_id')->filter();
+        $prizes = DB::table('catalog_gacha_version_prizes as vp')
+            ->join('catalog_gacha_versions as v', 'v.id', '=', 'vp.gacha_version_id')
+            ->join('catalog_prizes as p', 'p.id', '=', 'vp.prize_id')
+            ->join('catalog_gacha_ranks as gr', 'gr.id', '=', 'vp.gacha_rank_id')
+            ->whereIn('v.id', $versions)->orderBy('vp.id')
+            ->get(['vp.id', 'v.price_points', 'p.external_id', 'vp.presentation_asset_id', 'gr.rank_master_id']);
+        $images = $prizes->pluck('presentation_asset_id')->unique();
+        $links = DB::table('content_version_assets as link')
+            ->join('content_versions as v', 'v.id', '=', 'link.content_version_id')
+            ->where('link.usage_type', 'image')->whereIn('link.presentation_asset_id', $images)
+            ->whereNotNull('v.banner_id')->get(['v.banner_id', 'link.presentation_asset_id']);
+        $read = fn ($query) => $query->orderBy('id')->when($lock, fn ($q) => $q->sharedLock())->get();
+        $banners = $read(DB::table('content_banners')->select('id', 'external_id', 'status', 'exchange_only')
+            ->whereIn('external_id', $prizes->pluck('external_id')->unique())->orWhereIn('id', $links->pluck('banner_id')->unique()));
+        $physical = $banners->where('status', '<>', 'archived')->keyBy('external_id');
+        $excluded = $banners->where('exchange_only', true);
+        $excludedIds = $excluded->keyBy('external_id');
+        $excludedImages = $links->whereIn('banner_id', $excluded->pluck('id')->all())->keyBy('presentation_asset_id');
+        $assets = $read(DB::table('catalog_presentation_assets')->select('id', 'public_id', 'media_type', 'is_public', 'archived_at')
+            ->where('public_id', $parent->presentation_asset_id)->orWhereIn('id', $images))
+            ->filter(fn ($a) => $a->media_type === 'image' && $a->is_public && ! $a->archived_at);
+        if (! $assets->contains('public_id', $parent->presentation_asset_id)) {
+            $issues['invalid_thumbnail'] = 'サムネイルに公開中の画像を指定してください。';
+        }
+        if ($parent->category_id && ! $read(DB::table('catalog_categories')->where('public_id', $parent->category_id))
+            ->whereNull('archived_at')->where('is_visible', true)->count()) {
+            $issues['invalid_category'] = '表示できるカテゴリを指定してください。';
+        }
+        $tags = DB::table('game_tags')->where('parent_id', $parent->id)->pluck('tag_id');
+        if ($read(DB::table('catalog_tags')->whereIn('public_id', $tags))
+            ->whereNull('archived_at')->where('is_visible', true)->count() !== $tags->count()) {
+            $issues['invalid_tags'] = '表示できるタグを指定してください。';
+        }
+        $ranks = $prizes->pluck('rank_master_id')->unique();
+        if ($read(DB::table('catalog_rank_masters')->whereIn('id', $ranks))
+            ->where('status', 'active')->count() !== $ranks->count()) {
+            $issues['invalid_rank'] = '景品のランクが無効です。';
+        }
+        $assets = $assets->keyBy('id');
+        foreach ($prizes as $prize) {
+            $key = $prize->external_id;
+            if (! $physical->has($key) || $excludedIds->has($key) || $excludedImages->has($prize->presentation_asset_id)
+                || ! $assets->has($prize->presentation_asset_id)) {
+                $issues['invalid_prize_'.$prize->id] = "{$prize->price_points}コイン 管理ID {$key} の画像と交換専用区分を確認してください。";
+            }
+        }
+
+        return $issues;
+    }
+
+    public function issues(object $parent, bool $lock = false): array
     {
         $issues = [];
         if ($parent->source_id !== $parent->current_id) {
@@ -94,7 +150,7 @@ final class V2GameRelease
             }
         }
 
-        return [...$issues, ...self::mismatches($parent->id)];
+        return [...$issues, ...array_values($this->referenceIssues($parent, $tiers, $lock)), ...self::mismatches($parent->id)];
     }
 
     private function reset(object $p): void
@@ -153,13 +209,14 @@ final class V2GameRelease
         }
         $this->build($build);
         $tiers = $this->lockTiers($p->id, $switch ? $p->current_id : null);
+        $issues = $switch ? $this->referenceIssues($p, $tiers, true) : $this->issues($p, true);
+        if ($issues) {
+            V2GameCatalog::conflict(reset($issues));
+        }
         $at = $input['scheduled_at'] ?? null;
         $now = DB::scalar('select clock_timestamp()');
         if (($at && CarbonImmutable::parse($at)->lte($now)) || ! $this->within($p, $at ?? $now)) {
             V2GameCatalog::conflict('公開期間内の日時を指定してください。予約は未来の日時に限ります。');
-        }
-        if (! $switch && ($issues = $this->issues($p))) {
-            V2GameCatalog::conflict($issues[0]);
         }
         $id = (string) Str::uuid7();
         DB::table('game_releases')->insert(['id' => $id, 'parent_id' => $p->id, 'build_id' => $build,

@@ -233,18 +233,18 @@ final class V2GameCatalog
         if ($input['build_id']) {
             $this->release->build($input['build_id']);
         }
-        self::masters($input['rank_ids']);
         if (! DB::table('catalog_presentation_assets')->where('public_id', $input['presentation_asset_id'])
             ->whereNull('archived_at')->where('media_type', 'image')->where('is_public', true)->sharedLock()->exists()) {
             self::invalid('サムネイル画像を確認してください。');
         }
         $tags = $input['tag_ids'];
-        foreach (['catalog_tags' => $tags, 'catalog_categories' => array_filter([$input['category_id']])] as $table => $refs) {
+        foreach (['catalog_categories' => array_filter([$input['category_id']]), 'catalog_tags' => $tags] as $table => $refs) {
             if (DB::table($table)->whereIn('public_id', $refs)->whereNull('archived_at')->where('is_visible', true)
-                ->sharedLock()->get()->count() !== count($refs)) {
+                ->orderBy('id')->sharedLock()->get()->count() !== count($refs)) {
                 self::invalid();
             }
         }
+        self::masters($input['rank_ids']);
         unset($input['tag_ids']);
         $input['rank_ids'] = json_encode($input['rank_ids']);
         if ($parent) {
