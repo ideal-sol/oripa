@@ -107,10 +107,10 @@ return new class extends Migration
             -- Writers take the corresponding exclusive lock, always external ID before image.
             -- Cap lock objects even with 20 x 200 unique prizes. Hash collisions only serialize
             -- writers, all business checks below compare the actual IDs.
-            CREATE FUNCTION game_lock_bucket(key text) RETURNS integer LANGUAGE sql IMMUTABLE STRICT AS $$
+            CREATE OR REPLACE FUNCTION game_lock_bucket(key text) RETURNS integer LANGUAGE sql IMMUTABLE STRICT AS $$
                 SELECT hashtext(key) & 1023
             $$;
-            CREATE FUNCTION game_card_conflicts(cards jsonb, protect boolean)
+            CREATE OR REPLACE FUNCTION game_card_conflicts(cards jsonb, protect boolean)
             RETURNS TABLE(external_key text, image bigint) LANGUAGE plpgsql AS $$
             BEGIN
                 IF protect THEN
@@ -135,7 +135,7 @@ return new class extends Migration
                    );
             END; $$;
 
-            CREATE FUNCTION game_live_prize(ext text, img bigint)
+            CREATE OR REPLACE FUNCTION game_live_prize(ext text, img bigint)
             RETURNS boolean LANGUAGE sql STABLE AS $$
                 SELECT EXISTS (
                     SELECT FROM game_parents g
@@ -150,7 +150,7 @@ return new class extends Migration
                 )
             $$;
 
-            CREATE FUNCTION game_guard_exchange_id() RETURNS trigger LANGUAGE plpgsql AS $$
+            CREATE OR REPLACE FUNCTION game_guard_exchange_id() RETURNS trigger LANGUAGE plpgsql AS $$
             BEGIN
                 PERFORM pg_advisory_xact_lock(12601,game_lock_bucket(NEW.external_id));
                 IF game_banner_used(NULL,NEW.external_id) THEN
@@ -165,7 +165,7 @@ return new class extends Migration
                 ON content_banners FOR EACH ROW WHEN (NEW.exchange_only AND NEW.external_id IS NOT NULL)
                 EXECUTE FUNCTION game_guard_exchange_id();
 
-            CREATE FUNCTION game_guard_banner() RETURNS trigger LANGUAGE plpgsql AS $$
+            CREATE OR REPLACE FUNCTION game_guard_banner() RETURNS trigger LANGUAGE plpgsql AS $$
             BEGIN
                 IF OLD.external_id IS NOT NULL AND OLD.status<>'archived' AND
                    (TG_OP='DELETE' OR NEW.external_id IS DISTINCT FROM OLD.external_id OR NEW.status='archived') THEN
@@ -190,12 +190,12 @@ return new class extends Migration
             CREATE TRIGGER game_identity_guard BEFORE DELETE OR UPDATE OF exchange_only,external_id,status
                 ON content_banners FOR EACH ROW EXECUTE FUNCTION game_guard_banner();
 
-            CREATE FUNCTION game_image_in_use(img bigint) RETURNS boolean LANGUAGE plpgsql AS $$
+            CREATE OR REPLACE FUNCTION game_image_in_use(img bigint) RETURNS boolean LANGUAGE plpgsql AS $$
             BEGIN
                 PERFORM pg_advisory_xact_lock(12602,game_lock_bucket(img::text));
                 RETURN game_live_prize(NULL,img);
             END; $$;
-            CREATE FUNCTION game_guard_image() RETURNS trigger LANGUAGE plpgsql AS $$
+            CREATE OR REPLACE FUNCTION game_guard_image() RETURNS trigger LANGUAGE plpgsql AS $$
             DECLARE excluded boolean;
             BEGIN
                 SELECT b.exchange_only INTO excluded FROM content_versions v
@@ -208,7 +208,7 @@ return new class extends Migration
             CREATE TRIGGER game_image_guard BEFORE INSERT OR UPDATE OF usage_type,presentation_asset_id,content_version_id
                 ON content_version_assets FOR EACH ROW WHEN (NEW.usage_type='image') EXECUTE FUNCTION game_guard_image();
 
-            CREATE FUNCTION game_rank_mapping_valid(ids jsonb, revisions jsonb)
+            CREATE OR REPLACE FUNCTION game_rank_mapping_valid(ids jsonb, revisions jsonb)
             RETURNS boolean LANGUAGE sql STABLE AS $$
                 SELECT jsonb_array_length(ids)=6 AND (revisions IS NULL OR jsonb_array_length(revisions)=6)
                     AND count(DISTINCT m.id)=6
@@ -217,7 +217,7 @@ return new class extends Migration
                 JOIN catalog_rank_master_revisions r ON r.rank_master_id=m.id AND r.id=
                     CASE WHEN revisions IS NULL THEN m.current_revision_id ELSE (revisions->>(a.pos::int-1))::bigint END
             $$;
-            CREATE FUNCTION game_guard_mapping() RETURNS trigger LANGUAGE plpgsql AS $$
+            CREATE OR REPLACE FUNCTION game_guard_mapping() RETURNS trigger LANGUAGE plpgsql AS $$
             DECLARE revisions jsonb;
             BEGIN
                 IF TG_TABLE_NAME<>'game_parents' THEN revisions:=NEW.rank_revisions; END IF;

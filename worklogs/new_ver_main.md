@@ -15602,3 +15602,5 @@ GAMEADMIN-20261218、Issueなし、R3、Strict Change、Application Runtime Acti
 開発中の関数定義の区切り誤りで隔離DBへの適用に失敗。SQLを修正し、空DBと000125までの合成データ入りDBで再検証。前進適用、制約違反時のロールバック、202表、Migration履歴、既存行と購入条件関数、バックアップ復元前後のスキーマが一致。ゲーム管理52件と専用DBでの2件が成功（計54件、2,325 assertions）。最終HEADの回帰と管理画面の検証、Required Checks、Strict Self-reviewはPRに記録。
 
 管理API・Public・Webhook契約、生成物、権限、認証、購入条件・チャージ権利、決済・会員抽選・発送の処理は今回変更なし。先方CSV未入手につき合成データで検証。共有DB・OLD Test・本番・配信・定期実行の反映なし。必要時は公開と予約実行を停止し、親停止または検証済み版に切り戻し、履歴を保ったままDBを前進修正する。Draftを維持し、Human再レビューと依頼者本人の明示的な正式Squash Merge GOを待つ。
+
+初回の修正HEAD 24a5ae670b7b131ef4e46ab1c3b39ce474aeace0 のPlatform CIでは、DB検証の4分割すべてが同じSQLSTATE 42723で失敗。テーブル再作成後に関数だけが残るため、2回目の適用時に game_lock_bucket の作成が重複した。同じ隔離DBでの migrate:fresh 連続実行で再現し、000126の追加関数9個を既存関数と同じ CREATE OR REPLACE FUNCTION に統一。関数の引数・処理・制約、CIと判定基準は変更なし。修正後の連続適用が成功し、最終HEADで各GateとSelf-reviewを再確認する。
