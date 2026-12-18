@@ -15476,6 +15476,14 @@ The first automatic run passed policy, quality and security. All four DB
 shards stopped at the existing amd64 BusyBox pin. Separate #806 restored
 the pin. The sync moves only this entry to keep both worklog records intact.
 
+Human review of #805 found that a 1.5 draw cap appeared unlimited even
+though saving failed. Reproduced in isolated Chromium and unit tests.
+The summary now uses the existing purchase validator for counts, amounts,
+unit prices and caps. Only an empty cap is unlimited. Verified 78 Admin
+tests, typecheck and scoped lint. Chromium confirmed the corrected label,
+partial correction, retained inputs and one successful save with mocked
+routes. No validation, submission, API or runtime changes. Draft only.
+
 ## CHARGE-TEST-20261217 | R3 | Strict Change | Application Runtime Activation: deferred
 
 Task CHARGETEST-20261217, Platform Codex, no Issue, dedicated feat/CHARGETEST-20261217 from

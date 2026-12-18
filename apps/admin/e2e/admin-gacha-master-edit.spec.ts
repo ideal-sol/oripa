@@ -68,11 +68,24 @@ for (const mode of ["create", "edit"]) {
     await expect(cap).toHaveValue("10");
     await page.screenshot({ path: testInfo.outputPath(`${mode}-corrected.png`), fullPage: true });
     if (mode === "edit") {
+      const summary = page.getByLabel("対象条件の要約");
+      await cap.fill("1.5");
+      await submit.click();
+      await expect(cap).toHaveValue("1.5");
+      await expect(page.getByText(/権利上限は1〜1,000,000回/u)).toBeVisible();
+      await expect(summary).toContainText("500円ごとに1回（上限の入力エラー）");
+      await summary.locator("..").screenshot({ path: testInfo.outputPath("cap-invalid.png") });
+      await cap.fill("");
+      await expect(summary).toContainText("500円ごとに1回（上限なし）");
+      await cap.press("-");
+      await expect(summary).toContainText("上限の入力エラー");
       await count.fill("0");
       await cap.fill("1000001");
       await submit.click();
+      await expect(summary).toContainText("上限の入力エラー");
       await expect(page.getByText(/権利上限は1〜1,000,000回/u)).toBeVisible();
       await cap.fill("10");
+      await expect(summary).toContainText("500円ごとに1回（上限10回）");
       await expect(page.getByText(/権利上限は1〜1,000,000回/u)).toHaveCount(0);
       await expect(page.getByText(/購入回数を「0回」に/u)).toBeVisible();
       await count.fill("1");
@@ -82,6 +95,7 @@ for (const mode of ["create", "edit"]) {
       await unit.fill("500");
       await unit.press("ControlOrMeta+a");
       await unit.press("-");
+      await expect(summary).toContainText("権利単価の入力エラー");
       await submit.click();
       await expect(page.getByText(/1回あたりの購入額は1円以上/u)).toBeVisible();
       await unit.fill("500");

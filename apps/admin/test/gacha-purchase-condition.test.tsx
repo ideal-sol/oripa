@@ -2,9 +2,38 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { AdminApiClient, purchaseIssues } from "@/lib/admin-api/client";
-import { purchaseMessage, validatePurchase, PurchaseCondition, type PurchaseFields } from "@/components/catalog/purchase-condition";
+import { purchaseConditionLabel, purchaseMessage, validatePurchase, PurchaseCondition, type PurchaseFields } from "@/components/catalog/purchase-condition";
 
 describe("Gacha purchase conditions", () => {
+  it("distinguishes an empty cap from invalid and bounded caps in the summary", () => {
+    const summary = (cap?: number | null) => purchaseConditionLabel({
+      purchase_right_unit_amount: 500, purchase_right_max_count: cap,
+    });
+    for (const cap of [null, undefined]) expect(summary(cap)).toContain("500円ごとに1回（上限なし）");
+    for (const cap of [1.5, NaN, 0, -1, 1000001]) {
+      expect(summary(cap)).toBe("購入回数指定なし／購入額指定なし／500円ごとに1回（上限の入力エラー）");
+    }
+    expect(summary(1)).toContain("500円ごとに1回（上限1回）");
+    expect(summary(1000000)).toContain("500円ごとに1回（上限1,000,000回）");
+  });
+
+  it("never summarizes invalid or incomplete numbers as valid purchase settings", () => {
+    for (const unit of [0, -1, 1.5, NaN, Number.MAX_SAFE_INTEGER + 1]) {
+      expect(purchaseConditionLabel({ purchase_right_unit_amount: unit })).toBe("購入回数指定なし／購入額指定なし／権利単価の入力エラー");
+    }
+    for (const mode of ["eq", "gte", "lt"] as const) {
+      const min = mode === "eq" ? 0 : 1;
+      for (const n of [min - 1, 1.5, NaN, null]) {
+        expect(purchaseConditionLabel({ purchase_count_mode: mode, purchase_count_value: n,
+          purchase_amount_mode: mode, purchase_amount_value: n })).toBe("購入回数の入力エラー／購入額の入力エラー");
+      }
+    }
+    expect(purchaseConditionLabel({ purchase_count_mode: "eq", purchase_count_value: 1000001,
+      purchase_amount_mode: "gte", purchase_amount_value: Number.MAX_SAFE_INTEGER + 1 })).toBe("購入回数の入力エラー／購入額の入力エラー");
+    expect(purchaseConditionLabel({ purchase_count_mode: "eq", purchase_count_value: 0,
+      purchase_amount_mode: "eq", purchase_amount_value: 0 })).toBe("購入回数0回／購入額0円");
+  });
+
   it("matches the API reasons and only checks contradictions between valid operands", () => {
     const rights = { purchase_right_unit_amount: 500 };
     const cases: [PurchaseFields, string[], boolean?, number[]?][] = [
@@ -109,5 +138,13 @@ describe("Gacha purchase conditions", () => {
     expect(screen.getByLabelText("購入回数")).toBeDisabled();
     expect(screen.getByLabelText("購入額")).toBeDisabled();
     expect(screen.getByLabelText("対象条件の要約")).toHaveTextContent("条件なし（すべてのユーザー）");
+  });
+
+  it("does not hide inconsistent fields behind the unrestricted summary", () => {
+    render(<PurchaseCondition value={{ purchase_count_mode: "none", purchase_count_value: 2, purchase_right_max_count: 0 }}
+      audience="all_users" rank={{}} onChange={vi.fn()} />);
+    const summary = screen.getByLabelText("対象条件の要約");
+    expect(summary).toHaveTextContent("購入回数の入力エラー");
+    expect(summary).toHaveTextContent("権利単価の入力エラー（上限の入力エラー）");
   });
 });

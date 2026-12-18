@@ -11,15 +11,25 @@ export type PurchaseFields = Pick<AdminGachaComposition,
 type Mode = NonNullable<PurchaseFields["purchase_count_mode"]>;
 
 export function purchaseConditionLabel(value: PurchaseFields | null | undefined): string {
-  return (["purchase_count", "purchase_amount"] as const).map((field) => {
+  // The summary only describes purchase fields, independently of gacha type and draw options.
+  const invalid = new Set(validatePurchase(value ?? {}, true, [1]).map(({ field }) => field));
+  const labels = (["purchase_count", "purchase_amount"] as const).map((field) => {
     const mode = value?.[`${field}_mode`] ?? "none";
     const title = field === "purchase_count" ? "購入回数" : "購入額";
+    if (invalid.has(`${field}_mode`) || invalid.has(`${field}_value`)) return `${title}の入力エラー`;
     if (mode === "none") return `${title}指定なし`;
     const n = value?.[`${field}_value`];
-    return `${title}${Number.isSafeInteger(n) ? n?.toLocaleString() : "未入力"}${field === "purchase_count" ? "回" : "円"}${mode === "gte" ? "以上" : mode === "lt" ? "未満" : ""}`;
-  }).concat(value?.purchase_right_unit_amount ? [
-    `${value.purchase_right_unit_amount.toLocaleString()}円ごとに1回（${Number.isSafeInteger(value.purchase_right_max_count) ? `上限${value.purchase_right_max_count?.toLocaleString()}回` : "上限なし"}）`,
-  ] : []).join("／");
+    return `${title}${n?.toLocaleString()}${field === "purchase_count" ? "回" : "円"}${mode === "gte" ? "以上" : mode === "lt" ? "未満" : ""}`;
+  });
+  const unit = value?.purchase_right_unit_amount;
+  const cap = value?.purchase_right_max_count;
+  if (unit != null || cap != null) {
+    const unitError = invalid.has("purchase_right_unit_amount");
+    const unitLabel = unitError ? "権利単価の入力エラー" : `${unit?.toLocaleString()}円ごとに1回`;
+    const capLabel = cap == null ? "上限なし" : invalid.has("purchase_right_max_count") ? "上限の入力エラー" : `上限${cap.toLocaleString()}回`;
+    labels.push(unitError && cap == null ? unitLabel : `${unitLabel}（${capLabel}）`);
+  }
+  return labels.join("／");
 }
 
 export const invalidForm = "入力内容に誤りがあります。各項目を確認してください。";
@@ -195,8 +205,9 @@ export function PurchaseCondition({ value, disabled = false, standard = true, on
   const messages = (items: PurchaseIssue[]) => items.map(({ reason }) =>
     <p key={reason} id={id + reason} tabIndex={-1} data-purchase-error role="alert" className="form-field-error">{purchaseMessage(reason, value)}</p>);
   const noConditions = audience === "all_users" && (rank.member_rank_mode ?? "none") === "none"
-    && (value.purchase_count_mode ?? "none") === "none" && (value.purchase_amount_mode ?? "none") === "none"
-    && value.purchase_right_unit_amount == null;
+    && (value.purchase_count_mode === undefined || value.purchase_count_mode === "none") && value.purchase_count_value == null
+    && (value.purchase_amount_mode === undefined || value.purchase_amount_mode === "none") && value.purchase_amount_value == null
+    && value.purchase_right_unit_amount == null && value.purchase_right_max_count == null;
   return <fieldset disabled={disabled}>
     <legend>購入条件</legend>
     {messages(group)}
