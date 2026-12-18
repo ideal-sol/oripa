@@ -183,7 +183,7 @@ final class V2GameCsv
             if ($item['grade_label'] !== null || $assets[$i][1] !== null) {
                 DB::table('catalog_gacha_version_prize_display')->insert(['gacha_version_prize_id' => $rid,
                     'grade_label' => $item['grade_label'], 'display_name' => $assets[$i][1], 'revision' => 1,
-                    'updated_by_admin_id' => $admin->id, 'updated_at' => now()]);
+                    'updated_by_admin_id' => $admin->id, 'updated_at' => DB::raw('clock_timestamp()')]);
             }
             DB::table('catalog_probability_entries')->insert(['probability_stage_id' => $stage, 'result_type' => 'prize',
                 'gacha_version_prize_id' => $rid, 'probability_ppm' => null, 'rate_units' => $rates[$i]['units'], 'sort_order' => $i + 1]);
