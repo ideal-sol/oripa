@@ -384,6 +384,21 @@ class OpenApiContractGateTest(unittest.TestCase):
             self.assertNotIn("current_password", legacy["required"])
             self.assertTrue(legacy["properties"]["current_password"]["deprecated"])
 
+    def test_game_management_does_not_introduce_reauthentication_inputs(self):
+        contract = json.loads((ROOT / "openapi/bundled/admin.openapi.json").read_text(encoding="utf-8"))
+        writes = [
+            op for path, methods in contract["paths"].items()
+            if path.startswith(("/catalog/game-gachas", "/catalog/game-registry"))
+            for method, op in methods.items() if method != "get"
+        ]
+        self.assertEqual(15, len(writes))
+        for op in writes:
+            with self.subTest(operation=op["operationId"]):
+                request = op["requestBody"]["content"]["application/json"]["schema"]
+                schema = contract["components"]["schemas"][request["$ref"].split("/")[-1]]
+                self.assertTrue({"password", "current_password", "totp", "webauthn"}.isdisjoint(schema["properties"]))
+                self.assertNotIn("x-fresh-mfa", op)
+
     def test_numeric_enum_widened_to_covering_range_passes(self):
         previous = {"type": "integer", "enum": [1, 5, 10, 100, 1000]}
         current = {"type": "integer", "minimum": 1, "maximum": 1000}

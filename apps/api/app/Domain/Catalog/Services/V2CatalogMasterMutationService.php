@@ -172,6 +172,9 @@ final class V2CatalogMasterMutationService
                     'sort_order' => $payload['sort_order'],
                     'is_visible' => $payload['is_visible'],
                 ];
+                if (! $changes['is_visible']) {
+                    $this->assertNoGameParentReference($definition['table'], $row->public_id);
+                }
                 if (
                     $definition['slug']
                     && $row->slug !== $changes['slug']
@@ -477,6 +480,7 @@ final class V2CatalogMasterMutationService
             function () use ($definition, $publicId, $payload): object {
                 $row = $this->find($definition['table'], $publicId, true);
                 $this->assertMutable($row, $payload['expected_revision']);
+                $this->assertNoGameParentReference($definition['table'], $row->public_id);
                 $this->assertNoPublishedReference($definition['table'], (int) $row->id);
                 DB::table($definition['table'])->where('id', $row->id)->update([
                     'is_visible' => false,
@@ -1123,6 +1127,9 @@ final class V2CatalogMasterMutationService
                         if ($current->media_type !== $payload['asset_type']) {
                             throw $this->validationException();
                         }
+                        if (! $payload['is_active']) {
+                            $this->assertNoGameParentReference('catalog_presentation_assets', $current->public_id);
+                        }
                         DB::table('catalog_presentation_assets')->where('id', $current->id)->update([
                             'alt_text' => $payload['title'],
                             'is_public' => $payload['is_active'],
@@ -1261,7 +1268,7 @@ final class V2CatalogMasterMutationService
                     ->lockForUpdate()
                     ->first();
                 if ($gachaRank === null) {
-                    if ($gacha->gacha_type !== 'standard' && $gacha->first_published_at !== null) {
+                    if (in_array($gacha->gacha_type, ['login_daily', 'signup_once'], true) && $gacha->first_published_at !== null) {
                         throw $this->immutableException();
                     }
                     if (($payload['expected_revision'] ?? 0) !== 0) {
@@ -1354,7 +1361,7 @@ final class V2CatalogMasterMutationService
             200,
             function () use ($gachaPublicId, $rankMasterPublicId, $payload): object {
                 $gacha = $this->find('catalog_gachas', $gachaPublicId, true);
-                if ($gacha->gacha_type !== 'standard' && $gacha->first_published_at !== null) {
+                if (in_array($gacha->gacha_type, ['login_daily', 'signup_once'], true) && $gacha->first_published_at !== null) {
                     throw $this->immutableException();
                 }
                 $master = $this->find('catalog_rank_masters', $rankMasterPublicId, true);
@@ -2283,7 +2290,7 @@ final class V2CatalogMasterMutationService
             ): object {
                 $gacha = $this->find('catalog_gachas', $gachaPublicId, true);
                 $version = $this->find('catalog_gacha_versions', $versionPublicId, true);
-                if ($gacha->gacha_type !== 'standard') {
+                if (in_array($gacha->gacha_type, ['login_daily', 'signup_once'], true)) {
                     throw $this->immutableException();
                 }
                 if (
@@ -3776,6 +3783,9 @@ final class V2CatalogMasterMutationService
             function () use ($publicId, $payload): object {
                 $row = $this->find('catalog_presentation_assets', $publicId, true);
                 $this->assertMutable($row, $payload['expected_revision']);
+                if (! $payload['is_public']) {
+                    $this->assertNoGameParentReference('catalog_presentation_assets', $row->public_id);
+                }
                 if ($row->is_default_rank_video && ! $payload['is_public']) {
                     throw $this->rankVideoDefaultConflict();
                 }
@@ -3829,6 +3839,9 @@ final class V2CatalogMasterMutationService
                 if ($table === 'catalog_presentation_assets' && $row->is_default_rank_video) {
                     throw $this->rankVideoDefaultConflict();
                 }
+                if ($table === 'catalog_presentation_assets') {
+                    $this->assertNoGameParentReference($table, $row->public_id);
+                }
                 $this->assertNoPublishedReference($table, (int) $row->id);
                 DB::table($table)->where('id', $row->id)->update([
                     $visibility => false,
@@ -3848,6 +3861,14 @@ final class V2CatalogMasterMutationService
      * @param (callable(mixed): array<string, mixed>)|null $mapper
      * @return array{data: array<string, mixed>, idempotent_replay: bool, status: int}
      */
+    public function gameMutation(V2AdminAuthorizationContext $context, Admin $admin, string $op, array $ids, array $input, string $key): array
+    {
+        return $this->execute($context, $admin, 'game_gacha', 'update', $key,
+            compact('op', 'ids', 'input'), 200,
+            fn () => app(V2GameCatalog::class)->write($op, $ids, $input, $admin),
+            false, fn (object $row): array => (array) $row);
+    }
+
     private function execute(
         V2AdminAuthorizationContext $context,
         Admin $admin,
@@ -4373,7 +4394,7 @@ final class V2CatalogMasterMutationService
             ->where('rank_master_id', $rankMasterId)
             ->whereNotNull('first_published_at')
             ->exists();
-        if ($hasPrize || $hasPublication) {
+        if ($hasPrize || $hasPublication || DB::scalar('SELECT game_rank_used(?,false)', [$rankMasterId])) {
             throw new V2CatalogException(
                 'CATALOG_RANK_IN_USE',
                 409,
@@ -5669,7 +5690,7 @@ final class V2CatalogMasterMutationService
         Admin $admin,
         string $idempotencyKey
     ): void {
-        if ($gacha->gacha_type !== 'standard') {
+        if (in_array($gacha->gacha_type, ['login_daily', 'signup_once'], true)) {
             throw $this->immutableException();
         }
         if (
@@ -6303,6 +6324,14 @@ final class V2CatalogMasterMutationService
         return false;
     }
 
+    private function assertNoGameParentReference(string $table, string $publicId): void
+    {
+        if (DB::scalar('SELECT game_parent_uses(?,?)', [$table, $publicId])) {
+            throw new V2CatalogException('CATALOG_PUBLISHED_REFERENCE_CONFLICT', 409,
+                'A current or scheduled game requires this resource.');
+        }
+    }
+
     private function assertNoPublishedReference(string $table, int $id): void
     {
         $query = match ($table) {
@@ -6596,7 +6625,7 @@ final class V2CatalogMasterMutationService
         int $expectedRevision
     ): array {
         $gacha = $this->find('catalog_gachas', $gachaPublicId, true);
-        if ($gacha->gacha_type !== 'standard') {
+        if (in_array($gacha->gacha_type, ['login_daily', 'signup_once'], true)) {
             throw new V2CatalogException('CATALOG_MUTATION_INVALID', 409, 'Login Gacha must be edited as a complete composition.');
         }
         $this->assertGachaAvailable($gacha);
@@ -6874,7 +6903,7 @@ final class V2CatalogMasterMutationService
         bool $lock
     ): object {
         $gacha = $this->find('catalog_gachas', $gachaPublicId, $lock);
-        if ($gacha->gacha_type !== 'standard') {
+        if (in_array($gacha->gacha_type, ['login_daily', 'signup_once'], true)) {
             throw new V2CatalogException('CATALOG_MUTATION_INVALID', 409, 'Login fixed rates must be edited with the complete composition.');
         }
         $this->assertGachaAvailable($gacha);
@@ -7792,7 +7821,7 @@ final class V2CatalogMasterMutationService
             ! is_string($version->title)
             || trim($version->title) === ''
             || ($gacha->gacha_type === 'standard' && ((int) $version->price_points <= 0 || (int) $version->total_count <= 0))
-            || ($gacha->gacha_type !== 'standard' && ((int) $version->price_points < 0 || $version->total_count !== null))
+            || (in_array($gacha->gacha_type, ['login_daily', 'signup_once'], true) && ((int) $version->price_points < 0 || $version->total_count !== null))
         ) {
             $block(
                 'GACHA_VERSION_VALUES_INVALID',
@@ -7827,7 +7856,7 @@ final class V2CatalogMasterMutationService
             $probability = null;
         }
 
-        if ($gacha->gacha_type !== 'standard') {
+        if (in_array($gacha->gacha_type, ['login_daily', 'signup_once'], true)) {
             try {
                 app(V2LoginProbabilityService::class)->prepare((int) $version->id);
             } catch (V2CatalogException) {
@@ -8135,7 +8164,7 @@ final class V2CatalogMasterMutationService
         if (
             $version !== null
             && (($gacha->gacha_type === 'standard' && ((int) $version->price_points <= 0 || (int) $version->total_count <= 0))
-                || ($gacha->gacha_type !== 'standard' && ((int) $version->price_points < 0 || $version->total_count !== null)))
+                || (in_array($gacha->gacha_type, ['login_daily', 'signup_once'], true) && ((int) $version->price_points < 0 || $version->total_count !== null)))
         ) {
             $block(
                 'GACHA_SALES_CONFIGURATION_INVALID',
@@ -8725,7 +8754,7 @@ final class V2CatalogMasterMutationService
             throw $this->gachaPublishPrizeException();
         }
         foreach ($canonicalGachaRanks->unique('id') as $rank) {
-            if ($gacha->gacha_type !== 'standard') {
+            if (in_array($gacha->gacha_type, ['login_daily', 'signup_once'], true)) {
                 DB::table('catalog_gacha_version_prizes')->where('gacha_version_id', $version->id)
                     ->where('gacha_rank_id', $rank->id)->update([
                         'published_rank_revision_id' => $rank->preferred_rank_revision_id ?? $rank->current_revision_id,
@@ -8805,7 +8834,7 @@ final class V2CatalogMasterMutationService
         }
         if ($remainingCount <= 0
             || ($gacha->gacha_type === 'standard' && $remainingCount > (int) $version->total_count)
-            || ($gacha->gacha_type !== 'standard' && ! $this->loginInventoryAvailable((int) $version->id))) {
+            || (in_array($gacha->gacha_type, ['login_daily', 'signup_once'], true) && ! $this->loginInventoryAvailable((int) $version->id))) {
             throw $this->gachaPublishInventoryException();
         }
         DB::table('catalog_gachas')->where('id', $gacha->id)->update([
@@ -9896,6 +9925,10 @@ final class V2CatalogMasterMutationService
     {
         $state = $exception->errorInfo[0] ?? null;
         $message = $exception->getMessage();
+        if ($state === 'P0001' && str_contains($message, 'Game prize cannot be exchange only')) {
+            return new V2CatalogException('CATALOG_PUBLISHED_REFERENCE_CONFLICT', 409,
+                'This external ID is already a physical game prize.');
+        }
         if ($state === '23505') {
             if (str_contains($message, 'catalog_rank_video_default_unique')) {
                 return $this->rankVideoDefaultConflict();

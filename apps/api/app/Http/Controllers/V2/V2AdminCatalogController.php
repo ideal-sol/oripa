@@ -6,6 +6,9 @@ use App\Domain\Catalog\Exceptions\V2CatalogException;
 use App\Domain\Catalog\Services\V2AdminCatalogReadService;
 use App\Domain\Catalog\Services\V2CatalogMasterMutationService;
 use App\Domain\Catalog\Services\V2GachaPurchaseCondition;
+use App\Domain\Catalog\Services\V2GameCatalog;
+use App\Domain\Identity\Enums\V2Permission;
+use Illuminate\Support\Facades\DB;
 use App\Domain\Identity\Contracts\V2AdminAuthorizationContext;
 use App\Domain\Identity\Exceptions\V2AuthenticationException;
 use App\Domain\Identity\Services\V2AdminFreshMfaAuthorizer;
@@ -22,6 +25,40 @@ final class V2AdminCatalogController
         private readonly V2CatalogMasterMutationService $mutations,
         private readonly V2AdminFreshMfaAuthorizer $authorizer
     ) {
+    }
+
+    public function game(Request $request): JsonResponse
+    {
+        $op = Str::afterLast($request->route()->getName(), '.game');
+        $ids = $request->route()->parameters();
+        $input = $request->json()->all();
+        $key = (string) $request->header('Idempotency-Key', '');
+        $callback = function ($context) use ($op, $ids, $input, $key): array {
+            $admin = $this->authorizer->authorizePermission($context, V2Permission::ManageCatalog);
+            $games = app(V2GameCatalog::class);
+            if (isset($ids['gacha_version_id'])) {
+                return DB::transaction(function () use ($games, $context, $op, $ids, $input, $key): array {
+                    $version = $games->version($ids);
+                    $tier = $ids['tier_id'];
+                    $id = $ids['gacha_version_id'];
+
+                    return match ($op) {
+                        'Prizes' => $games->prizes($version),
+                        'Display' => $this->mutations->updatePrizeDisplay($context, $tier, $id, $ids['prize_id'], $key, $input),
+                        'CorrectionPlan' => $this->mutations->previewPrizeDisplay($context, $tier, $id, $input),
+                        'Correct' => $this->mutations->applyPrizeDisplay($context, $tier, $id, $key, $input),
+                    };
+                });
+            }
+            if (in_array($op, ['List', 'Detail', 'Preflight', 'Preview'], true)) {
+                return DB::transaction(fn () => $games->read($op, $ids, $input));
+            }
+
+            return $this->mutations->gameMutation($context, $admin, $op, $ids, $input, $key);
+        };
+
+        return in_array($op, ['List', 'Detail', 'Preflight', 'Preview', 'Prizes', 'CorrectionPlan'], true)
+            ? $this->handle($request, $callback) : $this->mutation($request, $callback);
     }
 
     public function categories(Request $request): JsonResponse
@@ -1254,6 +1291,9 @@ final class V2AdminCatalogController
     {
         try {
             $context = $this->authorizer->context($request, $this->requestId($request));
+            if (V2GameCatalog::isTier($request->route('gachaId'))) {
+                throw new V2CatalogException('CATALOG_RESOURCE_NOT_FOUND', 404, 'Use game management.');
+            }
 
             return response()->json($callback($context), 200, [
                 'Cache-Control' => 'private, no-store',
@@ -1334,6 +1374,9 @@ final class V2AdminCatalogController
     {
         try {
             $context = $this->authorizer->context($request, $this->requestId($request));
+            if (V2GameCatalog::isTier($request->route('gachaId'))) {
+                throw new V2CatalogException('CATALOG_RESOURCE_NOT_FOUND', 404, 'Use game management.');
+            }
             $result = $callback($context);
             $status = $result['status'];
             unset($result['status']);

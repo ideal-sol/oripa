@@ -265,6 +265,7 @@ final class V2AdminCatalogReadService
             'state' => 'gacha.state',
         ];
         $query = DB::table('catalog_gachas as gacha')
+            ->where('gacha.gacha_type', '<>', 'game')
             ->leftJoin('catalog_categories as category', 'category.id', '=', 'gacha.category_id')
             ->select([
                 'gacha.*',
@@ -330,6 +331,7 @@ final class V2AdminCatalogReadService
     ): array {
         $this->authorize($context);
         $row = DB::table('catalog_gachas as gacha')
+            ->where('gacha.gacha_type', '<>', 'game')
             ->leftJoin('catalog_categories as category', 'category.id', '=', 'gacha.category_id')
             ->where(function (Builder $query) use ($publicId): void {
                 $query->where('gacha.public_code', $publicId);
@@ -1884,10 +1886,11 @@ final class V2AdminCatalogReadService
             ->join('catalog_gacha_ranks as gacha_rank', 'gacha_rank.id', '=', 'prize.gacha_rank_id')
             ->where('gacha_rank.rank_master_id', $row->id)
             ->exists();
+        $hasPrizeUsage = $hasPrizeUsage || DB::scalar('SELECT game_rank_used(?,false)', [$row->id]);
         $usedByPublishedGacha = DB::table('catalog_gacha_ranks')
             ->where('rank_master_id', $row->id)
             ->whereNotNull('first_published_at')
-            ->exists();
+            ->exists() || DB::scalar('SELECT game_rank_used(?,true)', [$row->id]);
 
         return [
             'id' => $row->public_id,

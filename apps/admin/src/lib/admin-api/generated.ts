@@ -1,5 +1,5 @@
 // Generated from openapi/bundled/admin.openapi.json.
-// Contract SHA-256: 2b2e0f1279fc6076b8d7aacbdf61568e4febdb7794a5f85277318b3f1f34d518
+// Contract SHA-256: 8ee8d10acb5874cf4b7562fdea51472be80ccb9262719ca713f2f4d551b06be5
 // Do not edit manually.
 
 export const ADMIN_API_BASE_PATH = "/admin/api/v2" as const;
@@ -3043,6 +3043,146 @@ export type LineBotCollection = { "items": Array<LineBot>; };
 export type LineBotInput = { "name": string; "channel_id": string; "channel_secret": string; };
 export type LineBotUpdate = { "name": string; "channel_id": string; "channel_secret"?: string; "expected_revision": number; };
 export type LineBotRevision = { "expected_revision": number; };
+export type GameProductInput = { "key": string; "name": string; };
+export type GameBuildInput = { "game_id": string; "version": string; "interface_versions": Array<number>; "memo": string | null; };
+export type GameBuild = { "game_id": string; "version": string; "interface_versions": Array<number>; "memo": string | null; "id": string; "path": string; "enabled": boolean; "revision": number; "created_at": string; "registered_by": string; };
+export type GameEnable = { "expected_revision": number; "enabled": boolean; };
+export type GameCreate = { "title": string; "description": string | null; "notices": string | null; "presentation_asset_id": string; "category_id": string | null; "tag_ids": Array<string>; "daily_limit": number; "publish_start_at": string; "publish_end_at": string | null; "build_id": string | null; "rank_ids": Array<string>; };
+export type GameEdit = { "expected_revision": number; "title": string; "description": string | null; "notices": string | null; "presentation_asset_id": string; "category_id": string | null; "tag_ids": Array<string>; "daily_limit": number; "publish_start_at": string; "publish_end_at": string | null; "build_id": string | null; "rank_ids": Array<string>; };
+export type GameRevision = { "expected_revision": number; };
+export type GameSummary = { "id": string; "title": string; "state": "draft" | "scheduled" | "live" | "paused" | "ended"; "revision": number; "current_id": string | null; "next_id": string | null; "scheduled_at": string | null; "processing": boolean; };
+export type GameTier = { "id": string; "price_points": number; "sort_order": number; "available": boolean; "version_id": string | null; "probability_id": string | null; "detail_id": string | null; "count": number; "return_percent": string | null; "ranks": Array<number>; };
+export type GameTierInput = { "expected_revision": number; "price_points": number; "sort_order": number; "available": boolean; };
+export type GameTierEdit = { "expected_revision": number; "sort_order": number; "available": boolean; };
+export type GameAction = { "expected_revision": number; "action": "reset" | "publish" | "schedule" | "switch" | "cancel" | "pause" | "resume" | "end"; "scheduled_at"?: string; "build_id"?: string; };
+export type GameResult = { "data": { "id": string; "revision": number; "warnings": Array<string>; }; "idempotent_replay": boolean; };
+export type GameCsv = { "file_name": string; "content_base64": string; "expected_revision": number; };
+export type GameCsvApply = { "file_name": string; "content_base64": string; "expected_revision": number; "plan_checksum": string; };
+export type GamePlan = { "plan_checksum": string; "rows": Array<{ "row": number; "external_id": string; "name": string; "grade_label": string | null; "exchange_points": number; "cost_price": number; "rank": number; "percentage": string; }>; "totals": Array<{ "rank": number; "count": number; "percentage": string; }>; "percentage": string; "return_percent": string; "return_exact": string; "warnings": Array<string>; "errors": Array<string>; "error_csv_base64": string | null; };
+export type GameList = { "parents": Array<GameSummary>; "games": Array<{ "id": string; "key": string; "name": string; }>; "builds": Array<GameBuild>; "events": Array<GameEvent>; };
+export type GameEvent = { "action": string; "created_at": string; "actor": string | null; "detail": string; };
+export type GameRelease = { "id": string; "build_id": string; "rank_ids": Array<string>; "tiers": Array<GameTier>; };
+export type GameDetail = { "id": string; "title": string; "state": "draft" | "scheduled" | "live" | "paused" | "ended"; "revision": number; "current_id": string | null; "next_id": string | null; "scheduled_at": string | null; "processing": boolean; "description": string | null; "notices": string | null; "presentation_asset_id": string; "category_id": string | null; "tag_ids": Array<string>; "daily_limit": number; "publish_start_at": string; "publish_end_at": string | null; "build_id": string | null; "rank_ids": Array<string>; "source_id": string | null; "tiers": Array<GameTier>; "issues": Array<string>; "releases": Array<GameRelease>; "events": Array<GameEvent>; };
+export type GamePrizes = { "prizes": Array<{ "id": string; "external_id": string; "registered_name": string; "display_name": string | null; "grade_label": string | null; "revision": number; "rank": number; "exchange_points": number; "cost_price": number; "percentage": string; }>; };
+export type AdminPrizeDisplayPatch = { "grade_label"?: string | null; "display_name"?: string | null; "expected_revision": number; };
+export type AdminPrizeDisplayResult = { "data": { "id": string; "grade_label": string | null; "display_name": string | null; "revision": number; }; "idempotent_replay": boolean; };
+export type AdminPrizeDisplayCsv = { "file_name": string; "content_base64": string; };
+export type AdminPrizeDisplayApply = { "file_name": string; "content_base64": string; "plan_checksum": string; };
+export type AdminPrizeDisplayValues = { "grade_label": string | null; "display_name": string | null; };
+export type AdminPrizeDisplayPlan = { "rows": Array<{ "id": string; "external_id": string; "registered_name": string; "revision": number; "before": AdminPrizeDisplayValues; "after": AdminPrizeDisplayValues; }>; "plan_checksum": string; };
+export type AdminPrizeDisplayApplied = { "data": { "id": string; "changed_count": number; }; "idempotent_replay": boolean; };
+export const GAME_ROUTES = {
+  "gameList": {
+    "method": "GET",
+    "path": "/catalog/game-gachas",
+    "write": false
+  },
+  "gameRegister": {
+    "method": "POST",
+    "path": "/catalog/game-registry/games",
+    "write": true
+  },
+  "gameBuild": {
+    "method": "POST",
+    "path": "/catalog/game-registry/builds",
+    "write": true
+  },
+  "gameEnable": {
+    "method": "PUT",
+    "path": "/catalog/game-registry/builds/{build_id}",
+    "write": true
+  },
+  "gameCreate": {
+    "method": "POST",
+    "path": "/catalog/game-gachas",
+    "write": true
+  },
+  "gameDetail": {
+    "method": "GET",
+    "path": "/catalog/game-gachas/{parent_id}",
+    "write": false
+  },
+  "gameEdit": {
+    "method": "PUT",
+    "path": "/catalog/game-gachas/{parent_id}",
+    "write": true
+  },
+  "gameAddTier": {
+    "method": "POST",
+    "path": "/catalog/game-gachas/{parent_id}/tiers",
+    "write": true
+  },
+  "gameEditTier": {
+    "method": "PUT",
+    "path": "/catalog/game-gachas/{parent_id}/tiers/{tier_id}",
+    "write": true
+  },
+  "gameRemoveTier": {
+    "method": "POST",
+    "path": "/catalog/game-gachas/{parent_id}/tiers/{tier_id}/remove",
+    "write": true
+  },
+  "gamePreview": {
+    "method": "POST",
+    "path": "/catalog/game-gachas/{parent_id}/tiers/{tier_id}/preview",
+    "write": false
+  },
+  "gameImport": {
+    "method": "POST",
+    "path": "/catalog/game-gachas/{parent_id}/tiers/{tier_id}/import",
+    "write": true
+  },
+  "gamePreflight": {
+    "method": "POST",
+    "path": "/catalog/game-gachas/{parent_id}/preflight",
+    "write": false
+  },
+  "gameAct": {
+    "method": "POST",
+    "path": "/catalog/game-gachas/{parent_id}/actions",
+    "write": true
+  },
+  "gamePrizes": {
+    "method": "GET",
+    "path": "/catalog/game-gachas/{parent_id}/tiers/{tier_id}/versions/{gacha_version_id}/prizes",
+    "write": false
+  },
+  "gameDisplay": {
+    "method": "PATCH",
+    "path": "/catalog/game-gachas/{parent_id}/tiers/{tier_id}/versions/{gacha_version_id}/prizes/{prize_id}/display",
+    "write": true
+  },
+  "gameCorrectionPlan": {
+    "method": "POST",
+    "path": "/catalog/game-gachas/{parent_id}/tiers/{tier_id}/versions/{gacha_version_id}/display-corrections/preview",
+    "write": false
+  },
+  "gameCorrect": {
+    "method": "POST",
+    "path": "/catalog/game-gachas/{parent_id}/tiers/{tier_id}/versions/{gacha_version_id}/display-corrections/apply",
+    "write": true
+  }
+} as const;
+export interface GameOperations {
+  gameList: { ids: {  }; input: undefined; output: GameList };
+  gameRegister: { ids: {  }; input: GameProductInput; output: GameResult };
+  gameBuild: { ids: {  }; input: GameBuildInput; output: GameResult };
+  gameEnable: { ids: { build_id: string }; input: GameEnable; output: GameResult };
+  gameCreate: { ids: {  }; input: GameCreate; output: GameResult };
+  gameDetail: { ids: { parent_id: string }; input: undefined; output: GameDetail };
+  gameEdit: { ids: { parent_id: string }; input: GameEdit; output: GameResult };
+  gameAddTier: { ids: { parent_id: string }; input: GameTierInput; output: GameResult };
+  gameEditTier: { ids: { parent_id: string; tier_id: string }; input: GameTierEdit; output: GameResult };
+  gameRemoveTier: { ids: { parent_id: string; tier_id: string }; input: GameRevision; output: GameResult };
+  gamePreview: { ids: { parent_id: string; tier_id: string }; input: GameCsv; output: GamePlan };
+  gameImport: { ids: { parent_id: string; tier_id: string }; input: GameCsvApply; output: GameResult };
+  gamePreflight: { ids: { parent_id: string }; input: GameRevision; output: GameDetail };
+  gameAct: { ids: { parent_id: string }; input: GameAction; output: GameResult };
+  gamePrizes: { ids: { parent_id: string; tier_id: string; gacha_version_id: string }; input: undefined; output: GamePrizes };
+  gameDisplay: { ids: { parent_id: string; tier_id: string; gacha_version_id: string; prize_id: string }; input: AdminPrizeDisplayPatch; output: AdminPrizeDisplayResult };
+  gameCorrectionPlan: { ids: { parent_id: string; tier_id: string; gacha_version_id: string }; input: AdminPrizeDisplayCsv; output: AdminPrizeDisplayPlan };
+  gameCorrect: { ids: { parent_id: string; tier_id: string; gacha_version_id: string }; input: AdminPrizeDisplayApply; output: AdminPrizeDisplayApplied };
+}
 
 export interface StatusResponse {
   status: string;

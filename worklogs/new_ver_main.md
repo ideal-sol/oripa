@@ -15520,3 +15520,97 @@ Verified the identical package step in the pinned amd64 Node image and
 confirmed installed versions for busybox, busybox-binsh and ssl_client.
 Record checks and review on the PR. No release or environment activation.
 Use a reviewed replacement pin if availability changes again.
+
+## 2026-12-18 GAMEADMIN-20261218 ゲームガチャ管理
+
+Issue none / R3 / Strict Change / Application Runtime Activation deferred
+Platform Codex / feat/GAMEADMIN-20261218 / isolated worktree / base 1001f12aa338f4a612fdcae4dcfdd35bb7da17c5
+
+管理者がゲームと版、親、段別の景品・表示訂正を管理し、1〜20段を一括で公開または予約できるようにしました。公開時に全段を再検査し、参照先を一度で切り替えます。管理権限は ManageCatalog。会員のゲーム抽選、Storefront、Public・Webhook契約、決済判定、配信基盤に変更はありません。
+
+- Admin API 2.0.0-alpha.51 に18操作を追加。gameList / gameRegister / gameBuild / gameEnable / gameCreate / gameDetail / gameEdit / gameAddTier / gameEditTier / gameRemoveTier / gamePreview / gameImport / gamePreflight / gameAct / gamePrizes / gameDisplay / gameCorrectionPlan / gameCorrect。既存の認証、CSRF、冪等性、監査、表示訂正を使用。ゲーム側は所属不一致を404 GAME_NOT_FOUND、形式違反を422 GAME_INVALID、版・公開・予約の競合を409 GAME_CONFLICTで拒否。CSVの行エラーはプレビューで確認でき、保存時は422。
+- V2CatalogReadService / V2LoginCatalogReadService は通常とログイン2種の絞り込みを維持。一覧の対象外で、UUID、コード、slugの該当詳細は404 CATALOG_NOT_FOUND。V2DrawService::create は通常・管理QA共に409 GACHA_NOT_DRAWABLE。V2QaPlanManagementService の対象から除外。
+- V2AdminCatalogReadService の通常一覧で段を非表示。V2AdminCatalogController::handle / mutation は段の単件操作を404 CATALOG_RESOURCE_NOT_FOUNDとする。履歴、コピー、版操作、単件公開・予約・取消・停止・再開・終了、確率選択・編集・検証・公開、ランク・動画、在庫、景品、通常CSV、単件・CSV表示訂正、購入権利照会・CSVを含む。QA保証は404 QA_GACHA_NOT_FOUND。V2GachaCompositionService::validate で game の作成は422 CATALOG_MUTATION_INVALID。
+- V2GachaCopyService::projection、構成・確率保存、V2CatalogMasterMutationService の動画設定・解除、景品編集、公開後表示、編集版選択、確率の親、公開・販売の事前確認と有効化ではログイン分岐を2種に限定。購入条件6項目は段に設定不可。V2GachaPurchaseRightReport は standard のみ。000125の購入条件、購入スナップショット、終了処理、TEST判定を維持。
+- 前進専用000126で10表追加。親UUIDとrevision、game_parent_idの所属、game_candidates、game_sets、game_releases・game_detailsの不変性と件数、game_schedulesの有効予約一意、game_products・game_buildsの不変キー、game_tags、game_eventsを管理。購入条件の関数を再定義しない。既存の種別、口数、在庫、ログイン所有・更新、確率の精度と公開、ランク固定・動画、抽選結果の制約はgameを明示的に扱う。通常・ログインの動画要件を維持。
+- game_parents.current_id を一度読み game_details.release_id で全段を取得。source_id は候補の作成元、次回は予約の release_id。明細UUIDから gacha_id・version_id・probability_id と版景品へ到達する。即時・予約確定時に版と確率版を published に固定し、切替時に同じ組の gacha_draw_states を作成または維持する。親の停止・終了、期間、available が利用可否を決める。将来の draw_requests は同じ状態と版・確率版、draw_results は同じ版景品、user_prizes はその結果を参照できる。会員の処理は未実装。
+- 1段・管理IDごとに景品を共有し、版景品の game_rank と published_rank_revision_id で動画なしの等級を固定。グレード・表示名は版別補正。確率は固定ステージと整数10^12単位、還元率はNUMERIC。販売前引当は0。V2CardInventoryService は引当だけから除き、保有・発送の集計を維持。
+- 予約取得は独立した短い SKIP LOCKED と取得別UUID。確定は親、予約、ゲーム版、段・版の順でロックし、成功・失敗とも取得トークンとDB現在時刻が期限未満であることを照合。期限切れの実行は失効も書かない。公開期間切れは有効な取得で判定。
+
+### 受入と検証
+
+1. 隔離PostgreSQLでGameAdminTestの通常14件661 assertions、別接続1件68 assertionsを実行。版条件、親所属、購入条件、確率、等級、明細のDB制約と失敗時の全体ロールバックを確認。
+2. 既存の単件ルートをルータから列挙し、直接HTTPで拒否を検証。通常・ログインの一覧と詳細、会員抽選、管理QAの共通抽選入口、表示訂正の所属、権限、CSRF、冪等性を確認。
+3. 通常・ログイン・ゲーム共存時の在庫一覧と棚卸スナップショットを別接続試験で比較し、引当が不変であることを確認。
+4. CSVの200・201件、容量、BOM、列、重複、画像参照、交換専用、精度、等級境界、グレード・表示訂正、同一景品の旧6等と新5等を確認。合成データの理論値97.999915566%と表示98.00%が一致。
+5. 兄弟段を含む不一致、警告つき下書き、古いプレビュー、両段の変更後の確定を確認。
+6. 段数0・1・20・21、全段準備中、9段の追加・除外と切替、旧明細、停止・再開・終了、処理途中の障害を確認。別接続の読取りで新旧が混ざらない。
+7. 予約後の編集、処理中の取消、再取得時の旧トークン、リース境界、公開期間との同時失効、想定改訂不一致、ワーカーコマンド、版の同時停止を検証。
+8. キー、版名、正の整数配列、相対パス、使用中・予約中の無効化拒否、版の切替・切り戻しを検証。
+9. 日次上限の0、負数拒否、公開後変更と公開改訂を越えた維持を確認。
+10. 親と版の操作記録、上限変更、予約失効、表示訂正を確認。
+11. 空DBと旧125適用済み・合成データありのDBで前進適用、再適用時に残件なし。202表の一覧、既存行と購入条件関数のチェックサムを照合。
+
+ローカル検証はOpenAPI 90件、bundle、Admin生成一致・typecheck・lint・build、DB検査103件、変更範囲・秘密情報検査を実施。Nodeはローカル22.22.3で22.24.0指定の警告あり。Admin単体は597件中592件が初回成功、時間切れ5件を含む4ファイル72件が単独再実行で成功。Chromiumでゲームの登録画面、CSV保存、競合の再取得、予約処理中の取消禁止、既存チャージ関連を確認。追加で実行した既存画面を含む45件中31件成功。景品登録2件のタイムアウトとランク画像幅12件の失敗は変更前の固定baseでも14件すべて同一で再現。対象外の既存課題として残し、判定基準は変更していない。
+
+PHPは初回メモリ不足後、隔離試験の上限を変更。関連477件の一括実行で458成功、専用環境等10スキップ、再適用エラー8件、性能失敗1件。DB関数の再作成を修正し、8件70 assertionsで成功。負荷を分離した1000口p95は1139.407msで既定基準を通過。専用DBでチャージの同時抽選17 assertions、ログインの並行処理86 assertions、抽選中の棚卸19 assertionsも個別に成功。通常・ログイン、権利集計・CSV、表示訂正、動画要件を検証。
+
+実データのCSVは未入手。入力、画像、試験利用者、権利は合成データ。ブラウザーは模擬API、Laravelは隔離DBで別々に検証。ゲームでの会員抽選、獲得後の交換・発送、実決済、実配信、後続の結合試験は対象外。共有DB、OLD Test、本番、定期実行、設定変更、リリースは未実施。
+
+初回HEADのquality-gateで、Adminの版と既存のリリース台帳の不一致を検出。既存のAdmin単独の追加変更と同じくalpha.51の互換追加に統一し、生成物を更新。リリース台帳、既発行の履歴、Public、Webhook、Storefront関連のパッケージは変更しない。リリース検証125件とvalidate-sourceが成功。Admin APIの追加操作に再認証を要求しないことも契約試験で確認。
+
+隔離DBで残る専用試験も個別実行し、G1・G2の購入条件、動画の更新と抽選、動画改訂の移行、景品CSV同時適用、会員ランクの競合、通常抽選の負荷試験が成功。合計55,000口の負荷試験で同一ガチャ10並列は14,161ms、失敗・未解消のデッドロック各0件。Chromiumの追加確認では390pxと1440pxでゲーム・版登録、親作成、段追加、CSV保存、表示訂正、予約・取消、即時公開、一時停止・再開・終了が成功。
+
+2回目のCIでDB時刻の検査が景品表示レコードの更新時刻を検出。ゲームCSV取込の当該1箇所を PostgreSQL の clock_timestamp() に統一し、DatabaseTimestampBindingTest 2件とゲーム管理15件が成功。Admin単体試験は最終の生成物で全597件が成功。
+
+3回目のCIでバックアップ復元後のスキーマ照合が失敗。PostgreSQL 17で再現し、差分は catalog_gacha_type_check の配列キャストの表記1行のみ。000126で比較対象を明示的にtextへ変換し、許可する4種と所属制約、CIの比較方法を維持。空DBと000125に合成データを入れたDBの両方で、pg_dumpとpg_restoreの前後のスキーマSHA-256、テーブル一覧、Migration履歴が一致。既存行・購入条件関数とゲーム管理15件、DB時刻2件も再検証して成功。
+
+### 運用と復旧
+
+共有環境への適用は保留。OLD Test は000125単独の統合条件があるため、000126との一括適用を前提にせず反映計画を別途検証する。運用承認後に画像ライブラリでゲームガチャのカテゴリと画像を既存機能で準備し、配信済みの版だけを登録する。API・AdminとDBの整合確認後、予約処理は php artisan v2:game-gachas:publish を定期実行する。今回は手動試験のみ。異常時は予約の実行と公開操作を止め、親を停止または検証済みの版に切り戻す。新しい履歴を保持し、DBの修正は前進のみ。
+
+ファイル単位の範囲、最終HEAD、CIとStrict Self-reviewの証跡はDraft PRに記録。今回の停止点はHumanレビュー待ち。Ready化・自動マージ・マージは行わない。
+
+### 2026-12-18 Draft PR #807 再レビュー対応
+
+GAMEADMIN-20261218、Issueなし、R3、Strict Change、Application Runtime Activation deferred。同じ専用作業ツリーとブランチを使用。修正前HEAD a7a31aec58120aaa2f62bf7ba6bfbe27758ad7d8。Task Policyは画像ライブラリの V2ContentContactAdminService.php だけを追加し、PR全体の37パスを指定。許可操作は変更なし。000126はこの未反映PR内でのみ追加された前進専用Migrationで、適用は使い捨てDBに限定。予約とMigration Allocation Lockを保持し、他ブランチ、作業ツリー、Open PRとの重複なし。main上の適用済みMigrationの変更なし。
+
+- ゲーム専用景品が交換専用に変更でき、棚卸から外れる状態を再現。確定明細の版景品から管理IDと画像の使用履歴を照合し、既存APIとDBで変更を拒否。下書き保存後の不整合は段と管理IDを表示し、予約と即時公開を阻止。現物の引当は0。交換専用品の集計除外は維持。
+- 下書き保存後に親の画像・カテゴリ・タグを無効にしても公開・予約できる状態を再現。親の表示条件と景品の現物区分を確認し、初回・予約・切替時に再検証。現在・一時停止・予約の参照を既存の管理経路とDBで保護。予約ワーカーは親、予約、ゲーム版、段・版の後にバナー、画像、カテゴリ、タグ、ランクを順序固定で取得。待機後のDB時刻と取得トークンを確認し、無効な参照では切替せず理由を記録。
+- 同一景品の6等から5等への変更後に新ランクを無効化でき、上限だけの更新にも失敗する状態を再現。版景品と確定明細の履歴により管理表示、無効化API、DB制約を一致させた。旧版のランク改訂、交換ポイント、通常・ログインの動画要件を維持。
+- ゲームCSVの名称不一致で警告が出ない状態を再現。通常CSVと同条件で行番号・管理ID付き CARD_NAME_MISMATCH を返す。名称警告では登録名・訂正名を変更せず、公開可否を段間のポイント差と区別。取込直前にライブラリ版の変化を検出。
+- 106件のマスタを並べ替えると保存済みカテゴリが空欄になる状態をChromiumで再現。3種類すべて既存の100件上限で次ページを取得。選択済みIDを保持し、欠落時の意図しない保存を防止。明示解除は維持。
+
+修正前のLaravel・隔離PostgreSQLで追加した6試験が失敗し、別途旧ソースで2件41 assertionsを使い分類変更・公開・棚卸・ランク無効化の影響を再現。修正後はGameAdminTestの通常23件と複数接続1件が成功。後者では公開と分類変更の両方の順序、同時更新を直列化するロック、期限をまたぐ待機、在庫一覧、棚卸スナップショットから既存CSV出力処理に渡した管理IDと引当0を確認。演出素材7件成功。空DBと000125適用済み合成データ入りDBの両方で前進適用・復元、スキーマ、202表、Migration履歴、既存行と購入条件関数を確認。
+
+Adminは型検査・lint・build成功。修正前Chromium 2件で警告の誤案内とカテゴリ消失を確認し、修正後は同じ画面試験2件と390px・1440pxの操作試験2件が成功。画面は模擬API、サーバー側は実際のLaravelルートと隔離DBを使用。先方CSVは未入手で合成データのみ。前回baseでも失敗した既存14件は今回の対象外。
+
+ローカルpolicy・quality検査成功。Admin単体の並行実行中に問い合わせ管理の既存試験で失敗があり、同じファイルを単独で再実行し15件すべて成功。並行実行の全体結果と再検証、影響範囲の回帰、固定HEADのRequired Checks 5件、Strict Self-reviewはPRに記録する。テストと検査の緩和なし。
+
+今回の修正でAdmin・Public・Webhook契約、生成物、認証・権限、購入条件、チャージ権利、抽選・決済・発送、配信設定は変更しない。共有DB・OLD Test・本番への適用、定期実行の有効化、正式リリースは行わない。復旧時は予約実行と公開操作を止め、親停止または検証済みの版への切替を行い、DBは前進修正。Draftを維持し、依頼者本人の明示的な正式Squash Merge GOを待つ。
+
+### 2026-12-18 Draft PR #807 再レビュー指摘 A・B・C
+
+GAMEADMIN-20261218、Issueなし、R3、Strict Change、Application Runtime Activation deferred。同一の専用Worktree、feat/GAMEADMIN-20261218、Draft PR #807を継続。修正前HEAD 8dbaaa1fec0fcf47a613a581e3b0db33f2c4e28a。Task Policyの37パスと許可操作は継続。Migration Allocation Lockと000126の番号予約を維持し、35ブランチ・20作業ツリー・24件のOpen PRとの番号競合なし。前進専用000126の共有適用はなく、今回も隔離環境だけで検証。
+
+- A　通常ガチャの未公開下書きに交換専用行が残り、画像ライブラリを現物に戻すとゲームの公開・予約が通る一方で、在庫一覧・棚卸出力から消える現象を再現。CSV、事前確認、確定、予約実行、明細のDB制約で、管理IDに紐づく全バナーと景品の区分、画像の使用履歴を照合。取込時は行番号と管理ID、保存後は段と管理IDで案内。通常の下書き・既存履歴は変更しない。確定後の交換専用行の追加・変更も拒否する。
+- B　別の交換専用バナーに同じ画像を登録・変更する場合、元のIDの変更・解除・アーカイブで予約が失効し、版切替もできなくなる現象を再現。使用中のID、区分の実効値と新規画像リンクを管理経路とDBで保護。初回予約、公開中、一時停止中、次回予約先だけでの使用について6操作ずつ検証。拒否後の予約実行は全段で1回、版の往復切替で段・景品版・確率版を保持。元から不整合のある予約では旧公開改訂を維持し、有効な取得だけが失効理由を記録。
+- C　未使用扱いだった1等の無効化により、上限変更とCSVプレビューが422になる現象を再現。編集中の設定・候補と確定済みの6枠、過去の版景品を区別して使用表示と無効化を統一。公開UUIDと内部ID、配置順とランク改訂の所属を確認。予約実行・版切替は確定した対応を参照し、編集中の変更から分離。
+
+隔離PostgreSQL 17のLaravel管理API、直接SQL、複数接続で検証。親・予約・ゲーム版・段・版のロック順を維持。未作成の交換専用行・画像リンクも管理ID、画像の順にトランザクション単位のロックで直列化し、待機後に実IDとDB時刻を再確認。競合時の旧公開改訂、現物の一覧・棚卸各1行と引当0、通常と共用時の引当3、交換専用の除外を確認。
+
+開発中の関数定義の区切り誤りで隔離DBへの適用に失敗。SQLを修正し、空DBと000125までの合成データ入りDBで再検証。前進適用、制約違反時のロールバック、202表、Migration履歴、既存行と購入条件関数、バックアップ復元前後のスキーマが一致。ゲーム管理52件と専用DBでの2件が成功（計54件、2,325 assertions）。最終HEADの回帰と管理画面の検証、Required Checks、Strict Self-reviewはPRに記録。
+
+管理API・Public・Webhook契約、生成物、権限、認証、購入条件・チャージ権利、決済・会員抽選・発送の処理は今回変更なし。先方CSV未入手につき合成データで検証。共有DB・OLD Test・本番・配信・定期実行の反映なし。必要時は公開と予約実行を停止し、親停止または検証済み版に切り戻し、履歴を保ったままDBを前進修正する。Draftを維持し、Human再レビューと依頼者本人の明示的な正式Squash Merge GOを待つ。
+
+初回の修正HEAD 24a5ae670b7b131ef4e46ab1c3b39ce474aeace0 のPlatform CIでは、DB検証の4分割すべてが同じSQLSTATE 42723で失敗。テーブル再作成後に関数だけが残るため、2回目の適用時に game_lock_bucket の作成が重複した。同じ隔離DBでの migrate:fresh 連続実行で再現し、000126の追加関数9個を既存関数と同じ CREATE OR REPLACE FUNCTION に統一。関数の引数・処理・制約、CIと判定基準は変更なし。修正後の連続適用が成功し、最終HEADで各GateとSelf-reviewを再確認する。
+
+### 2026-12-19 JST Draft PR #807 予約取消後の画像保護と候補版の保持
+
+GAMEADMIN-20261218、Issueなし、R3、Strict Change、Application Runtime Activation deferred。修正前HEAD ce6c805a71fbeefa026a6b52b1e5c3a2aec20ab1、base 1001f12aa338f4a612fdcae4dcfdd35bb7da17c5。同一の専用Worktreeと feat/GAMEADMIN-20261218、37パスのTask Policyを継続。35ブランチ・20作業ツリー・24件のOpen PRと照合。未共有の000126を予約とAllocation Lockを維持して修正し、新規番号は割り当てていない。
+
+- 画像　隔離PostgreSQL 17とLaravelの管理HTTPで初回予約取消後に現物画像Xを別IDの交換専用バナーへ登録すると201、変更は区分明示・省略とも200。Aは引当0の棚卸対象に残るが、再予約と即時公開は409。Bの現物化は409で、画像差し替えやアーカイブ後も旧リンクが競合した。管理サービスとDBトリガーが共有する画像判定で、従来の画像ロック取得後に確定済みの段と版景品を実IDで照合する。管理ID変更・アーカイブの有効参照条件と確定前の扱いは維持。
+- 候補版　Chromiumと模擬APIで停止中の選択がフォーム値から外れ、一覧欠落時も上限変更で版がnullになる現象を再現。詳細の版IDを保持し、停止中と未取得を区別して復旧手順を表示。選択を解決するまで保存ボタンと送信処理で止め、画像送信も開始しない。既存の版を解除するのは明示選択時のみ。版だけの切替は有効な版を必須とする。
+- 検証　初回・次回取消後の新規と変更2種は409で、親・版・画像リンク・成功監査・冪等記録は不変。CSV再取込なしで再予約し、全段が1回だけ切り替わることと即時公開を別々に確認。処理中、失効、差し替え、親終了、DBの直接書込み、競合両順、版停止・再有効化・解除を検査。隔離DBで空からの適用、000125の合成データからの前進、再適用、制約違反のロールバック、バックアップ復元を確認。202表の一覧、既存データと購入条件関数、復元前後のスキーマが一致。最終HEADの検証内訳、Required Checks、Strict Self-reviewはPRに記録。
+
+先方CSV原本は未入手。合成データを使用。今回の修正で契約・生成物、認証・権限・再認証、購入条件・権利、決済、会員抽選の変更なし。共有DB・OLD Test・本番への適用、配信、定期実行、依頼2以降は対象外。不整合時は公開と予約実行を止め、親停止か検証済み版への切り戻しを行い、確定履歴と旧リンクを保全して前進修正する。Draftを維持し、Human再レビューと依頼者本人の正式Squash Merge GOを待つ。

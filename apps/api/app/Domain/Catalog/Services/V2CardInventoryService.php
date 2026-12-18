@@ -175,7 +175,7 @@ final class V2CardInventoryService
                     CASE WHEN gacha.management_status IN ('draft', 'scheduled') THEN draft.id
                         ELSE gacha.published_version_id END AS version_id
                 FROM catalog_gachas gacha LEFT JOIN draft_versions draft ON draft.gacha_id = gacha.id
-                WHERE gacha.archived_at IS NULL
+                WHERE gacha.archived_at IS NULL AND gacha.gacha_type <> 'game'
                     AND gacha.management_status IN ('draft', 'scheduled', 'published', 'sales_paused')
             ), allocation AS (
                 SELECT relation.id, CASE WHEN inventory.id IS NOT NULL THEN inventory.available_quantity

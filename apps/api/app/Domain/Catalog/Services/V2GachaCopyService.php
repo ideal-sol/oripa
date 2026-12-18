@@ -14,7 +14,7 @@ final class V2GachaCopyService
         return DB::transaction(function () use ($identifier, $copy): array {
             $gacha = DB::table('catalog_gachas')->where(Str::isUuid($identifier) ? 'public_id' : 'public_code', $identifier)->sharedLock()->first();
             $fromUnpublished = $copy && ($gacha->management_status ?? null) === 'unpublished';
-            if ($gacha === null || $gacha->archived_at !== null
+            if ($gacha === null || $gacha->gacha_type === 'game' || $gacha->archived_at !== null
                 || (! $fromUnpublished
                     && ! in_array($gacha->management_status, $copy ? ['draft', 'published', 'sales_paused'] : ['draft', 'scheduled', 'published', 'sales_paused'], true))) {
                 throw new V2CatalogException('CATALOG_RESOURCE_NOT_FOUND', 404, 'The composition source is unavailable.');
@@ -33,7 +33,7 @@ final class V2GachaCopyService
                 ->get(['relation.*', 'prize.public_id as source_prize_public_id', 'prize.external_id', 'prize.display_name as current_name', 'prize.presentation_asset_id as current_asset_id']);
             $ranks = [];
             $prizes = [];
-            $probabilityId = $gacha->gacha_type === 'standard' ? null : DB::table('catalog_probability_versions')
+            $probabilityId = ! in_array($gacha->gacha_type, ['login_daily', 'signup_once'], true) ? null : DB::table('catalog_probability_versions')
                 ->where('gacha_version_id', $version->id)->whereNull('archived_at')->value('id');
             $rates = $probabilityId === null ? [] : app(V2LoginProbabilityService::class)->snapshot((int) $probabilityId, (int) $version->id)['rates'];
             foreach ($relations as $relation) {

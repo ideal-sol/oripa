@@ -3,6 +3,8 @@ import type { LineAutomatedCollection, LineAutomatedInput, LineAutomatedSetting,
 import type { AdminShippingMinimumPointSettingResponse, AdminShippingMinimumPointSettingUpdate, AdminShippingMinimumPointSettingMutationResult } from "./generated";
 import {
   ADMIN_API_BASE_PATH,
+  GAME_ROUTES,
+  type GameOperations,
   type AdminNotionStatus,
   type AdminNotionSyncRun,
   type AdminNotionSyncCollection,
@@ -476,6 +478,21 @@ export class AdminApiError extends Error {
 }
 
 export class AdminApiClient {
+  game<K extends keyof GameOperations>(
+    op: K, ids: GameOperations[K]["ids"], body: GameOperations[K]["input"], key?: string,
+  ): Promise<GameOperations[K]["output"]> {
+    const route = GAME_ROUTES[op];
+    const path = route.path.replace(/\{(\w+)\}/gu, (_, name: string) => {
+      const id = (ids as Record<string, string>)[name];
+      if (!id || !/^[0-9a-f-]{36}$/iu.test(id)) throw new Error("Invalid game resource ID");
+      return id;
+    });
+    if (!path.startsWith("/catalog/game-")) throw new Error("Invalid game resource");
+    return this.request(route.method, path as `/catalog/${string}`, {
+      body, idempotencyKey: route.write ? key ?? crypto.randomUUID() : undefined,
+    });
+  }
+
   getMemberRankSettings(signal?: AbortSignal): Promise<import("./generated").AdminMemberRankSettingsResponse> {
     return this.request("GET", "/settings/member-ranks", { signal });
   }

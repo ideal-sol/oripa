@@ -74,7 +74,7 @@ final class V2GachaPurchaseRightReport
             throw new V2ReportingException('EXPORT_FILTER_INVALID', 422, 'Invalid remaining filter.');
         }
         $row = DB::table('catalog_gachas as g')->join('catalog_gacha_versions as v', 'v.gacha_id', '=', 'g.id')
-            ->where(Str::isUuid($id) ? 'g.public_id' : 'g.public_code', $id)->whereNotNull('v.published_at')
+            ->where(Str::isUuid($id) ? 'g.public_id' : 'g.public_code', $id)->where('g.gacha_type', 'standard')->whereNotNull('v.published_at')
             ->whereNotNull('v.purchase_right_unit_amount')->orderByDesc('v.published_at')->orderByDesc('v.version_number')
             ->first(['g.id as gacha_internal_id', 'g.first_published_at', 'g.current_publish_end_at as publish_end_at',
                 'g.purchase_right_closed_at', 'v.purchase_right_unit_amount', 'v.purchase_right_max_count']);

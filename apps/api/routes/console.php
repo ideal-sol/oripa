@@ -136,3 +136,7 @@ Artisan::command('v2:prizes:auto-exchange-expired {--limit=1000}', function (): 
 if (config('v2_prize_shipping.seven_day_auto_convert_enabled') === true) {
     Schedule::command('v2:prizes:auto-exchange-expired')->everyFiveMinutes()->withoutOverlapping();
 }
+
+Artisan::command('v2:game-gachas:publish', function (): void {
+    app(\App\Domain\Catalog\Services\V2GameWorker::class)->run();
+});

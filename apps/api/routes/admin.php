@@ -303,6 +303,43 @@ Route::prefix('v2')
             ->whereUuid('catalogResourceId')->name('v2.admin.catalog.rank-effects.show');
         Route::put('/catalog/rank-effects/{catalogResourceId}', [V2AdminCatalogController::class, 'updateRankEffect'])
             ->whereUuid('catalogResourceId')->name('v2.admin.catalog.rank-effects.update');
+        Route::get('/catalog/game-gachas', [V2AdminCatalogController::class, 'game'])
+            ->name('v2.admin.catalog.gameList');
+        Route::post('/catalog/game-registry/games', [V2AdminCatalogController::class, 'game'])
+            ->name('v2.admin.catalog.gameRegister');
+        Route::post('/catalog/game-registry/builds', [V2AdminCatalogController::class, 'game'])
+            ->name('v2.admin.catalog.gameBuild');
+        Route::put('/catalog/game-registry/builds/{build_id}', [V2AdminCatalogController::class, 'game'])
+            ->whereUuid(['build_id'])->name('v2.admin.catalog.gameEnable');
+        Route::post('/catalog/game-gachas', [V2AdminCatalogController::class, 'game'])
+            ->name('v2.admin.catalog.gameCreate');
+        Route::get('/catalog/game-gachas/{parent_id}', [V2AdminCatalogController::class, 'game'])
+            ->whereUuid(['parent_id'])->name('v2.admin.catalog.gameDetail');
+        Route::put('/catalog/game-gachas/{parent_id}', [V2AdminCatalogController::class, 'game'])
+            ->whereUuid(['parent_id'])->name('v2.admin.catalog.gameEdit');
+        Route::post('/catalog/game-gachas/{parent_id}/tiers', [V2AdminCatalogController::class, 'game'])
+            ->whereUuid(['parent_id'])->name('v2.admin.catalog.gameAddTier');
+        Route::put('/catalog/game-gachas/{parent_id}/tiers/{tier_id}', [V2AdminCatalogController::class, 'game'])
+            ->whereUuid(['parent_id', 'tier_id'])->name('v2.admin.catalog.gameEditTier');
+        Route::post('/catalog/game-gachas/{parent_id}/tiers/{tier_id}/remove', [V2AdminCatalogController::class, 'game'])
+            ->whereUuid(['parent_id', 'tier_id'])->name('v2.admin.catalog.gameRemoveTier');
+        Route::post('/catalog/game-gachas/{parent_id}/tiers/{tier_id}/preview', [V2AdminCatalogController::class, 'game'])
+            ->whereUuid(['parent_id', 'tier_id'])->name('v2.admin.catalog.gamePreview');
+        Route::post('/catalog/game-gachas/{parent_id}/tiers/{tier_id}/import', [V2AdminCatalogController::class, 'game'])
+            ->whereUuid(['parent_id', 'tier_id'])->name('v2.admin.catalog.gameImport');
+        Route::post('/catalog/game-gachas/{parent_id}/preflight', [V2AdminCatalogController::class, 'game'])
+            ->whereUuid(['parent_id'])->name('v2.admin.catalog.gamePreflight');
+        Route::post('/catalog/game-gachas/{parent_id}/actions', [V2AdminCatalogController::class, 'game'])
+            ->whereUuid(['parent_id'])->name('v2.admin.catalog.gameAct');
+        Route::get('/catalog/game-gachas/{parent_id}/tiers/{tier_id}/versions/{gacha_version_id}/prizes', [V2AdminCatalogController::class, 'game'])
+            ->whereUuid(['parent_id', 'tier_id', 'gacha_version_id'])->name('v2.admin.catalog.gamePrizes');
+        Route::patch('/catalog/game-gachas/{parent_id}/tiers/{tier_id}/versions/{gacha_version_id}/prizes/{prize_id}/display', [V2AdminCatalogController::class, 'game'])
+            ->whereUuid(['parent_id', 'tier_id', 'gacha_version_id', 'prize_id'])->name('v2.admin.catalog.gameDisplay');
+        Route::post('/catalog/game-gachas/{parent_id}/tiers/{tier_id}/versions/{gacha_version_id}/display-corrections/preview', [V2AdminCatalogController::class, 'game'])
+            ->whereUuid(['parent_id', 'tier_id', 'gacha_version_id'])->name('v2.admin.catalog.gameCorrectionPlan');
+        Route::post('/catalog/game-gachas/{parent_id}/tiers/{tier_id}/versions/{gacha_version_id}/display-corrections/apply', [V2AdminCatalogController::class, 'game'])
+            ->whereUuid(['parent_id', 'tier_id', 'gacha_version_id'])->name('v2.admin.catalog.gameCorrect');
+
         Route::patch('/catalog/gachas/{gachaId}/versions/{versionId}/prizes/{prizeId}/display', [V2AdminCatalogController::class, 'updatePrizeDisplay'])
             ->where('gachaId', $v2GachaIdentifierPattern)->whereUuid('versionId')->whereUuid('prizeId')->name('v2.admin.catalog.updatePrizeDisplay');
         Route::post('/catalog/gachas/{gachaId}/versions/{versionId}/display-corrections/preview', [V2AdminCatalogController::class, 'previewPrizeDisplay'])

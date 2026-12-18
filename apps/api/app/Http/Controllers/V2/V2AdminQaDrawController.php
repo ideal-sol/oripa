@@ -362,7 +362,12 @@ final class V2AdminQaDrawController
 
     private function context(Request $request): V2AdminAuthorizationContext
     {
-        return $this->freshMfa->context($request, $this->requestId($request));
+        $context = $this->freshMfa->context($request, $this->requestId($request));
+        if (\App\Domain\Catalog\Services\V2GameCatalog::isTier($request->route('gachaId'))) {
+            throw new V2QaDrawException('QA_GACHA_NOT_FOUND', 404, 'The Gacha was not found.');
+        }
+
+        return $context;
     }
 
     private function handle(Request $request, callable $callback): JsonResponse
