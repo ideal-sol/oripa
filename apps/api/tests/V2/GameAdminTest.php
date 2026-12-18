@@ -356,6 +356,145 @@ final class GameAdminTest extends TestCase
         }
     }
 
+    private function bannerSnapshot(): array
+    {
+        $snapshot = [];
+        foreach (['content_banners', 'content_versions', 'content_version_assets', 'audit_logs', 'idempotency_records'] as $table) {
+            $rows = DB::table($table)->orderBy('id');
+            if ($table === 'audit_logs') {
+                $rows->where('outcome', 'success');
+            }
+            $snapshot[$table] = $rows->get()->map(fn ($row) => hash('sha256', serialize($row)))->all();
+        }
+
+        return $snapshot;
+    }
+
+    public static function cancelledImages(): iterable
+    {
+        foreach (['initial', 'next'] as $state) {
+            foreach (['create', 'replace', 'omitted', 'immediate'] as $op) {
+                yield "$state $op" => [$state, $op];
+            }
+        }
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('cancelledImages')]
+    public function test_cancelled_image_can_be_published_again(string $state, string $op): void
+    {
+        $this->importOther($this->add(2000));
+        if ($state === 'next') {
+            $this->act('publish');
+        }
+        $current = $this->detail()['current_id'];
+        $this->save($path = $this->add(1000));
+        $this->reserve();
+        $scheduled = $this->detail();
+        $this->act('cancel');
+        $before = $this->detail();
+        self::assertSame($current, $before['current_id']);
+        self::assertNull($before['next_id']);
+        self::assertSame($scheduled['tiers'], $before['tiers']);
+        self::assertSame(2, DB::table('game_details')->where('release_id', $scheduled['next_id'])->count());
+        $x = DB::table('catalog_presentation_assets')->where('public_id', $this->bannerInput['asset_id'])->value('id');
+        self::assertFalse(DB::scalar('SELECT game_live_prize(?,?)', ['CARD-001', $x]));
+        $revision = ['expected_revision' => $before['revision']];
+        $this->send($this->url.'/preflight', $revision)->assertOk()->assertJsonPath('issues', []);
+
+        $b = ['external_id' => 'ALT', 'exchange_only' => true] + $this->bannerInput;
+        $url = self::BANNERS;
+        $method = 'POST';
+        if (in_array($op, ['replace', 'omitted'], true)) {
+            $y = app(V2ContentContactAdminService::class)->uploadBannerAsset($this->context, $this->image(), (string) Str::uuid7());
+            self::assertNotSame($this->bannerInput['asset_id'], $y['id']);
+            $url .= '/'.$this->send($url, ['asset_id' => $y['id']] + $b)->assertCreated()->json('id');
+            $method = 'PUT';
+            if ($op === 'omitted') {
+                unset($b['exchange_only']);
+            }
+        }
+        $snapshot = $this->bannerSnapshot();
+        $this->send($url, $b, $method)->assertConflict()->assertJsonPath('code', 'BANNER_CLASSIFICATION_IMMUTABLE');
+        self::assertSame($snapshot, $this->bannerSnapshot());
+        self::assertSame($before, $this->detail());
+        $this->send($this->url.'/preflight', $revision)->assertOk()->assertJsonPath('issues', []);
+        $file = $this->file("管理ID,交換ポイント,確率,原価,グレード\nCARD-001,1199,100,1,ＰＳＡ１０");
+        $this->send($this->url.$path.'/preview', $revision + $file)->assertOk()->assertJsonPath('errors', []);
+        $this->revision = $before['revision'];
+        if ($op === 'immediate') {
+            $this->act('publish');
+        } else {
+            $this->reserve();
+            $retry = $this->detail();
+            self::assertSame($current, $retry['current_id']);
+            self::assertNotSame($scheduled['next_id'], $retry['next_id']);
+            $claim = $this->due();
+            $worker = app(V2GameWorker::class);
+            self::assertTrue($worker->complete($claim));
+            self::assertFalse($worker->complete($claim));
+            self::assertNull($worker->claim());
+            self::assertSame($retry['next_id'], $this->detail()['current_id']);
+            $states = DB::table('game_schedules')->pluck('status', 'release_id');
+            self::assertCount(2, $states);
+            self::assertSame('cancelled', $states[$scheduled['next_id']]);
+            self::assertSame('completed', $states[$retry['next_id']]);
+        }
+        $after = $this->detail();
+        self::assertSame('live', $after['state']);
+        $live = collect($after['releases'])->firstWhere('id', $after['current_id']);
+        self::assertCount(2, $live['tiers']);
+        self::assertSame(array_column($before['tiers'], 'version_id'), array_column($live['tiers'], 'version_id'));
+    }
+
+    public static function historicalImages(): iterable
+    {
+        foreach (['expired', 'replaced', 'ended', 'processing'] as $state) {
+            foreach (['create', 'replace', 'omitted'] as $op) {
+                yield "$state $op" => [$state, $op];
+            }
+        }
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('historicalImages')]
+    public function test_image_protection_follows_confirmed_details(string $state, string $op): void
+    {
+        $this->save($path = $this->add(1000));
+        if ($state === 'expired' || $state === 'processing') {
+            $this->reserve();
+            $claim = $this->due();
+            if ($state === 'expired') {
+                DB::table('game_parents')->update(['publish_end_at' => DB::raw('clock_timestamp()')]);
+                self::assertTrue(app(V2GameWorker::class)->complete($claim));
+            }
+            self::assertSame($state, DB::table('game_schedules')->value('status'));
+        } else {
+            $this->act('publish');
+            if ($state === 'ended') {
+                $this->act('end');
+            } else {
+                $this->mutate($path.'/remove', []);
+                $this->importOther($this->add(2000));
+                $this->act('publish');
+            }
+        }
+        $x = DB::table('catalog_presentation_assets')->where('public_id', $this->bannerInput['asset_id'])->value('id');
+        self::assertSame($state === 'processing', DB::scalar('SELECT game_live_prize(?,?)', ['CARD-001', $x]));
+        $this->bannerChange($op)->assertConflict()->assertJsonPath('code', 'BANNER_CLASSIFICATION_IMMUTABLE');
+    }
+
+    public function test_candidate_alone_does_not_reserve_the_image(): void
+    {
+        $this->save($path = $this->add(1000));
+        $this->bannerChange('create')->assertCreated();
+        $file = $this->file("管理ID,交換ポイント,確率,原価\nCARD-001,1199,100,1");
+        $plan = $this->send($this->url.$path.'/preview', ['expected_revision' => $this->revision] + $file)->assertOk()->json();
+        self::assertStringContainsString('CARD-001', $plan['errors'][0]);
+        $this->mutate($path.'/import', $file + ['plan_checksum' => $plan['plan_checksum']], 422);
+        $this->act('publish', 409);
+        $this->reserve(409);
+        self::assertSame(0, DB::table('game_details')->count());
+    }
+
     private function extraRank(string $name): string
     {
         return app(V2CatalogMasterMutationService::class)->createRankMaster($this->context, (string) Str::uuid7(), [
@@ -458,14 +597,20 @@ final class GameAdminTest extends TestCase
         $link = DB::table('content_version_assets as a')->join('content_versions as v', 'v.id', '=', 'a.content_version_id')
             ->join('content_banners as b', 'b.id', '=', 'v.banner_id')->where('b.external_id', 'ALT')->first(['a.*']);
         $image = DB::table('catalog_presentation_assets')->where('public_id', $this->bannerInput['asset_id'])->value('id');
-        $this->rejectedWrite(fn () => DB::table('content_version_assets')->insert([
+        $insert = fn () => DB::table('content_version_assets')->insert([
             'content_version_id' => $link->content_version_id, 'usage_type' => 'image',
             'presentation_asset_id' => $image, 'sort_order' => 1, 'created_at' => now(),
-        ]), 'Game requires this physical image');
+        ]);
+        $this->rejectedWrite($insert, 'Game requires this physical image');
         $release = (array) DB::table('game_releases')->firstOrFail();
         $release['id'] = (string) Str::uuid7();
         $release['rank_revisions'] = json_encode(array_reverse(json_decode($release['rank_revisions'])));
         $this->rejectedWrite(fn () => DB::table('game_releases')->insert($release), 'Invalid game rank mapping');
+        $this->act('cancel');
+        $this->rejectedWrite($insert, 'Game requires this physical image');
+        $this->rejectedWrite(fn () => DB::table('content_version_assets')->where('id', $link->id)
+            ->update(['presentation_asset_id' => $image]), 'Game requires this physical image');
+        $this->send(self::BANNERS, ['external_id' => 'PHYSICAL'] + $this->bannerInput)->assertCreated();
         // Changing B to physical and assigning X in the same mutation is safe.
         $this->classification(false, 'ALT', ['external_id' => 'ALT'] + $this->bannerInput)->assertOk();
     }
@@ -499,7 +644,7 @@ final class GameAdminTest extends TestCase
             'code' => 'copy_'.Str::random(12),
         ] + $copy);
         // Use a fresh card for each direction. No conflicting history is removed to prepare a case.
-        foreach (['prize', 'image', 'rename', 'archive'] as $op) {
+        foreach (['prize', 'image', 'rename', 'archive', 'publish-image'] as $op) {
             foreach ([false, true] as $gameFirst) {
                 $id = 'RACE-'.strtoupper($op).(int) $gameFirst;
                 $service = app(V2ContentContactAdminService::class);
@@ -521,20 +666,35 @@ final class GameAdminTest extends TestCase
                         return;
                     }
                     $response = match ($op) {
-                        'image' => $this->send(self::BANNERS, ['exchange_only' => true, 'external_id' => 'ALIAS-'.$id] + $input),
+                        'image', 'publish-image' => $this->send(self::BANNERS, ['exchange_only' => true, 'external_id' => 'ALIAS-'.$id] + $input),
                         'rename' => $this->send($url, ['external_id' => 'NEW-'.$id] + $input, 'PUT'),
                         'archive' => $this->send($url, [], 'DELETE'),
                     };
-                    $gameFirst ? $response->assertConflict() : $response->assertSuccessful();
+                    $gameFirst ? $response->assertConflict()->assertJsonPath('code', 'BANNER_CLASSIFICATION_IMMUTABLE')
+                        : $response->assertSuccessful();
                 };
                 $old = $this->detail()['current_id'];
+                if ($gameFirst && $op === 'publish-image') {
+                    $this->raceReference(fn () => $this->act('publish'), $change);
+                    self::assertNotSame($old, $this->detail()['current_id']);
+                    self::assertCount(2, $this->liveTiers());
+                    continue;
+                }
                 if ($gameFirst) {
                     $this->raceReference(fn () => $this->reserve(), $change);
                     self::assertNotNull($this->detail()['next_id']);
                     $this->act('cancel');
+                    if ($op === 'image') {
+                        $change();
+                    }
                 } else {
-                    $this->raceReference($change, fn () => $this->act('publish', 409));
-                    $this->reserve(409);
+                    if ($op === 'image') {
+                        $this->raceReference($change, fn () => $this->reserve(409));
+                        $this->act('publish', 409);
+                    } else {
+                        $this->raceReference($change, fn () => $this->act('publish', 409));
+                        $this->reserve(409);
+                    }
                     self::assertNull($this->detail()['next_id']);
                 }
                 self::assertSame($old, $this->detail()['current_id']);
@@ -791,6 +951,44 @@ final class GameAdminTest extends TestCase
         $this->act('resume', 409);
         self::assertSame('ended', $this->detail()['state']);
         DB::statement('SET CONSTRAINTS ALL IMMEDIATE');
+    }
+
+    public function test_stopped_candidate_requires_an_explicit_build_choice(): void
+    {
+        $this->save($this->add(1000));
+        $this->act('publish');
+        $this->reserve();
+        $before = $this->detail();
+        $v2 = $this->build('second');
+        $v3 = $this->build('third');
+        $edit = fn (?string $id, int $limit, int $status = 200) => $this->mutate('',
+            ['build_id' => $id, 'daily_limit' => $limit] + $this->settings, $status, 'PUT');
+        $toggle = fn (int $revision, bool $enabled) => $this->send(self::REG.'/builds/'.$v2,
+            ['expected_revision' => $revision, 'enabled' => $enabled], 'PUT')->assertOk();
+        $edit($v2, 5);
+        $toggle(1, false);
+        $stopped = $this->detail();
+        self::assertSame($v2, $stopped['build_id']);
+        self::assertSame(5, $stopped['daily_limit']);
+        self::assertSame('GAME_CONFLICT', $edit($v2, 12, 409)['code']);
+        self::assertSame($stopped, $this->detail());
+        $toggle(2, true);
+        $edit($v2, 12);
+        self::assertSame($v2, $this->detail()['build_id']);
+        self::assertSame(12, $this->detail()['daily_limit']);
+        $toggle(3, false);
+        foreach ([null, $v3] as $choice) {
+            $edit($choice, 12);
+            $after = $this->detail();
+            self::assertSame($choice, $after['build_id']);
+            foreach (['current_id', 'next_id', 'releases'] as $key) {
+                self::assertSame($before[$key], $after[$key]);
+            }
+        }
+        $this->act('cancel');
+        $this->act('switch', 422, ['build_id' => null]);
+        $this->act('switch', 409, ['build_id' => $v2]);
+        $this->act('switch', 200, ['build_id' => $v3]);
     }
 
     public function test_build_only_switch_and_rollback_and_limit(): void

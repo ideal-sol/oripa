@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
 const id = "0198a001-0000-7000-8000-000000000001";
 const tier = "0198a001-0000-7000-8000-000000000002";
@@ -162,4 +162,158 @@ test("second-page selections survive sorting, failed loads and explicit removal"
   await save.click();
   await expect(page.getByText("保存しました。")).toBeVisible();
   expect(writes[1]).toMatchObject({ category_id: null, tag_ids: [], rank_ids: ranks });
+});
+
+const v2 = "0198a001-0000-7000-8000-000000000012";
+const v3 = "0198a001-0000-7000-8000-000000000013";
+const thumbnail = { name: "test.png", mimeType: "image/png", buffer: Buffer.from("synthetic") };
+
+async function candidate(page: Page) {
+  const ranks = Array.from({ length: 6 }, (_, i) => ({ id: id.slice(0, -1) + (i+1), rank_name: (i+1) + "等" }));
+  const parent = { id, title: "候補版検証", state: "draft", revision: 1, tiers: [], events: [], issues: [],
+    build_id: null as string | null, daily_limit: 5, presentation_asset_id: tier, publish_start_at: "2026-01-01T00:00:00Z",
+    tag_ids: [], rank_ids: ranks.map(r => r.id), releases: [] };
+  const builds = [v2, v3].map((key, i) => ({ id: key, path: "game/V" + (i+2), interface_versions: [1],
+    enabled: true, revision: 1, created_at: parent.publish_start_at }));
+  const writes: { build_id: string | null; daily_limit: number; expected_revision?: number }[] = [];
+  const mock = { parent, builds, writes, uploads: 0, missing: false, failure: false };
+  await page.route(/\/admin\/api\/v2\/catalog\/.+$/u, async route => {
+    const req = route.request();
+    const path = new URL(req.url()).pathname;
+    const reply = (json: unknown, status = 200) => route.fulfill({ json, status });
+    if (req.method() === "GET") {
+      if (path.endsWith("/game-gachas")) return mock.failure ? reply({}, 503) :
+        reply({ parents: [parent], games: [], builds: mock.missing ? builds.slice(1) : builds, events: [] });
+      if (path.endsWith("/" + id)) return reply(parent);
+      return reply({ items: path.includes("rank") ? ranks : [], next_cursor: null });
+    }
+    const body = req.postDataJSON();
+    if (path.endsWith("/gacha-thumbnails")) {
+      mock.uploads++;
+      return reply({ data: { id: tier } }, 201);
+    }
+    if (path.endsWith("/builds/" + v2)) {
+      expect(body.expected_revision).toBe(builds[0].revision);
+      builds[0].enabled = body.enabled;
+      return reply({ data: { id: v2, revision: ++builds[0].revision, warnings: [] } });
+    }
+    expect(path.endsWith("/game-gachas") || path.endsWith("/game-gachas/" + id)).toBe(true);
+    writes.push(body);
+    if (body.build_id === v2 && !builds[0].enabled) return reply({ error: { code: "GAME_CONFLICT" } }, 409);
+    Object.assign(parent, { title: body.title, build_id: body.build_id, daily_limit: body.daily_limit });
+    return reply({ data: { id, revision: ++parent.revision, warnings: [] } });
+  });
+  const click = (name: string) => page.getByRole("button", { name, exact: true }).click();
+  const open = async () => {
+    await click("一覧を更新");
+    await click(parent.title);
+    await page.locator("summary").filter({ hasText: "基本情報と候補の設定" }).click();
+  };
+  const saved = () => expect(page.getByText("保存しました。")).toBeVisible();
+  const toggle = async () => {
+    await click("ゲームと版");
+    await page.getByText("game/V2", { exact: true }).locator("..").getByRole("button").click();
+    await saved();
+  };
+  const build = page.locator('details select[name="build"]');
+  const limit = page.locator('input[name="limit"]');
+  const save = page.getByRole("button", { name: "設定を保存" });
+  await page.goto("/catalog/game-gachas");
+  return { mock, click, open, toggle, build, limit, save, saved };
+}
+
+for (const [width, missing, recovery] of [[390, false, "enable"], [1440, true, "clear"],
+  [390, false, "clear"], [1440, false, "replace"], [390, true, "replace"]] as const) {
+  test("candidate build " + [width, missing, recovery].join(" "), async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    const { mock, open, toggle, build, limit, save, saved } = await candidate(page);
+    await open();
+    await build.selectOption(v2);
+    await save.click();
+    await saved();
+    await toggle();
+    mock.missing = missing;
+    await open();
+    await expect(build).toHaveValue(v2);
+    await expect(build.locator("option:checked")).toContainText(missing ? "未取得" : "game/V2（停止中）");
+    const guidance = page.getByRole("alert").filter({ hasText: "一覧を更新" });
+    await expect(guidance).toContainText("未指定");
+    await expect(guidance).toContainText(missing ? v2 : "停止中");
+    await expect(save).toBeDisabled();
+    await limit.fill("12");
+    await limit.press("Enter");
+    await page.locator('input[name="image"]').setInputFiles(thumbnail);
+    await limit.evaluate(input => (input as HTMLInputElement).form!.requestSubmit());
+    await expect(save).toBeDisabled();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    await open();
+    await expect(build).toHaveValue(v2);
+    await expect(limit).toHaveValue("5");
+    expect(mock.uploads).toBe(0);
+    expect(mock.writes).toMatchObject([{ build_id: v2, expected_revision: 1, daily_limit: 5 }]);
+    expect(mock.parent).toMatchObject({ build_id: v2, daily_limit: 5, revision: 2 });
+
+    const choice = recovery === "enable" ? v2 : recovery === "clear" ? "" : v3;
+    if (recovery === "enable") {
+      await toggle();
+      await open();
+    } else {
+      await build.selectOption(choice);
+    }
+    await expect(build).toHaveValue(choice);
+    await limit.fill("12");
+    await save.click();
+    await saved();
+    await open();
+    expect(mock.writes).toHaveLength(2);
+    expect(mock.writes[1]).toMatchObject({ build_id: choice || null, daily_limit: 12, expected_revision: 2 });
+    expect(mock.parent).toMatchObject({ build_id: choice || null, daily_limit: 12, revision: 3 });
+    await expect(build).toHaveValue(choice);
+    await expect(limit).toHaveValue("12");
+  });
+}
+
+test("candidate build stopped during editing and failed list refresh never clear the selection", async ({ page }) => {
+  const { mock, open, click, build, limit, save } = await candidate(page);
+  mock.parent.build_id = v2;
+  await open();
+  await expect(build).toHaveValue(v2);
+  mock.builds[0].enabled = false;
+  await limit.fill("12");
+  await save.click();
+  await expect(page.getByRole("alert").filter({ hasText: "更新できません" })).toBeVisible();
+  mock.failure = true;
+  await click("一覧を更新");
+  await expect(page.locator("#game-feedback").getByRole("alert")).toContainText("管理APIで処理できません");
+  await expect(save).toHaveCount(0);
+  mock.failure = false;
+  await open();
+  await expect(build).toHaveValue(v2);
+  await expect(limit).toHaveValue("5");
+  await expect(save).toBeDisabled();
+  expect(mock.writes).toMatchObject([{ build_id: v2, daily_limit: 12, expected_revision: 1 }]);
+  expect(mock.parent).toMatchObject({ build_id: v2, revision: 1 });
+});
+
+test("unassigned draft creation and edits allow null but switching requires an enabled build", async ({ page }) => {
+  const { mock, click, open, save, saved } = await candidate(page);
+  await click("新規作成");
+  await page.locator('input[name="title"]').fill("新規下書き");
+  await page.locator('input[name="image"]').setInputFiles(thumbnail);
+  await click("下書きを登録");
+  await saved();
+  await open();
+  await save.click();
+  await saved();
+  expect(mock.uploads).toBe(1);
+  expect(mock.writes).toMatchObject([{ build_id: null }, { build_id: null }]);
+  mock.builds[0].enabled = false;
+  Object.assign(mock.parent, { current_id: tier, source_id: tier, state: "live", releases: [{ id: tier, build_id: v3, tiers: [] }] });
+  await open();
+  const target = page.locator("form").filter({ hasText: "ゲーム版だけを切替" }).locator("select");
+  await expect(target).toHaveValue("");
+  expect(await target.evaluate(el => (el as HTMLSelectElement).checkValidity())).toBe(false);
+  await expect(target.locator('option[value="' + v2 + '"]')).toHaveCount(0);
+  await target.selectOption(v3);
+  expect(await target.evaluate(el => (el as HTMLSelectElement).checkValidity())).toBe(true);
 });

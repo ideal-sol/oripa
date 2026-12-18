@@ -191,14 +191,20 @@ function Registry({ list, save }: { list: GameList; save: Save }) {
   </>;
 }
 
-function Builds({ list, id, required }: { list: GameList; id?: string | null; required?: boolean }) {
-  return <label>ゲーム版<select name="build" required={required} defaultValue={id ?? ""}>
+function Builds({ list, id, onChange, required }: {
+  list: GameList; id?: string; onChange?: (id: string) => void; required?: boolean;
+}) {
+  return <label>ゲーム版<select name="build" required={required} value={id} onChange={e => onChange?.(e.target.value)}>
     <option value="">未指定</option>
+    {id && !list.builds.some(b => b.id === id) && <option value={id} disabled>未取得（{id}）</option>}
     {list.builds.filter(b => b.enabled || b.id === id).map(b => <option key={b.id} value={b.id} disabled={!b.enabled}>{b.path}{!b.enabled && "（停止中）"}</option>)}
   </select></label>;
 }
 
 function Settings({ data, p, save }: { data: Data; p?: GameDetail; save: Save }) {
+  const [build, setBuild] = useState(p?.build_id ?? "");
+  const selectedBuild = data.list.builds.find(b => b.id === build);
+  const unavailable = !!build && !selectedBuild?.enabled;
   const [category, setCategory] = useState(p?.category_id ?? "");
   const [tags, setTags] = useState(p?.tag_ids ?? []);
   const [ranks, setRanks] = useState(() => Array.from({ length: 6 }, (_, i) =>
@@ -210,16 +216,21 @@ function Settings({ data, p, save }: { data: Data; p?: GameDetail; save: Save })
   return <section><h2>{p ? "基本情報と候補の設定" : "新規作成"}</h2>
     <p>表示情報・公開期間・回数上限は保存時に更新されます。ゲーム版と等級の対応は一括公開で反映します。</p>
     {incomplete && <p role="alert">選択済みの項目を取得できません。一覧を更新して再取得するか、該当の選択を変更してください。</p>}
+    {unavailable && <p role="alert">
+      {selectedBuild ? `ゲーム版「${selectedBuild.path}」は停止中です。「ゲームと版」で使用可能にしてから`
+        : `選択中のゲーム版（${build}）は未取得です。`}「一覧を更新」を押してください。
+      別の使用可能な版を選ぶか、「未指定」を選んで解除すると保存できます。
+    </p>}
     <form onSubmit={e => {
       const f = value(e);
-      if (incomplete) return;
+      if (incomplete || unavailable) return;
       save(async () => {
         const file = f.get("image") as File;
         const asset = file.size ? (await uploadGachaThumbnail(client, file, crypto.randomUUID())).data.id : p!.presentation_asset_id;
         const body: GameCreate = { title: text(f,"title"), description: text(f,"description") || null, notices: text(f,"notices") || null,
           daily_limit: Number(text(f,"limit")), publish_start_at: iso(text(f,"start")), publish_end_at: text(f,"end") ? iso(text(f,"end")) : null,
           presentation_asset_id: asset, category_id: category || null, tag_ids: tags,
-          build_id: text(f,"build") || null, rank_ids: ranks };
+          build_id: build || null, rank_ids: ranks };
         return p ? client.game("gameEdit", { parent_id: p.id }, { ...body, expected_revision: p.revision }) : client.game("gameCreate", {}, body);
       }, true);
     }}>
@@ -237,12 +248,12 @@ function Settings({ data, p, save }: { data: Data; p?: GameDetail; save: Save })
         onChange={e => setTags(Array.from(e.target.selectedOptions, option => option.value))}>
         {missingTags.map(id => <option key={id} value={id}>取得できないタグ（{id}）</option>)}
         {data.tags.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}</select></label>
-      <Builds list={data.list} id={p?.build_id}/>
+      <Builds list={data.list} id={build} onChange={setBuild}/>
       {[1,2,3,4,5,6].map((n,i) => <label key={n}>{n}等<select required name="rank" value={ranks[i]}
         onChange={e => setRanks(ranks.map((id, index) => index === i ? e.target.value : id))}>
         <option value="">選択してください</option>
         {missingRank(ranks[i]) && <option value={ranks[i]}>取得できないランク</option>}{data.ranks.map(r => <option value={r.id} key={r.id}>{r.rank_name}</option>)}</select></label>)}
-      <button className="primary-button" disabled={incomplete}>{p ? "設定を保存" : "下書きを登録"}</button>
+      <button className="primary-button" disabled={incomplete || unavailable}>{p ? "設定を保存" : "下書きを登録"}</button>
     </form>
   </section>;
 }
@@ -251,7 +262,7 @@ function Changes({ p, builds }: { p: GameDetail; builds: GameList["builds"] }) {
   const source = p.releases.find(r => r.id === p.source_id);
   const current = p.releases.find(r => r.id === p.current_id);
   if (!current || p.source_id === p.current_id) return null;
-  const name = (id?: string) => builds.find(b => b.id === id)?.path ?? "なし";
+  const name = (id?: string) => builds.find(b => b.id === id)?.path ?? (id ? "未取得" : "なし");
   const tiers = [...new Set([...(source?.tiers ?? []), ...current.tiers, ...p.tiers].map(t => t.id))];
   const describe = (rows: GameTier[], id: string) => {
     const t = rows.find(t => t.id === id);
@@ -276,7 +287,7 @@ function Editor({ p, data, run, save, reload }: { p: GameDetail; data: Data; run
   const [selected, select] = useState<GameTier>();
   const id = { parent_id: p.id };
   const rev = { expected_revision: p.revision };
-  const build = (id: string | null) => data.list.builds.find(b => b.id === id)?.path ?? "未指定";
+  const build = (id: string | null) => data.list.builds.find(b => b.id === id)?.path ?? (id ? "未取得" : "未指定");
   const act = (action: GameAction["action"], args: Partial<GameAction> = {}) => {
     if (window.confirm(actions[action] + "を実行しますか？" + (action === "end" ? " 終了後は再開できません。" : ""))) {
       save(() => client.game("gameAct", id, { ...rev, action, ...args }));

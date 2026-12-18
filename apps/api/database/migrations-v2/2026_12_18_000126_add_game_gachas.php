@@ -193,7 +193,12 @@ return new class extends Migration
             CREATE OR REPLACE FUNCTION game_image_in_use(img bigint) RETURNS boolean LANGUAGE plpgsql AS $$
             BEGIN
                 PERFORM pg_advisory_xact_lock(12602,game_lock_bucket(img::text));
-                RETURN game_live_prize(NULL,img);
+                -- Even a cancelled release retains the physical image in its frozen prize version.
+                RETURN EXISTS (
+                    SELECT FROM game_details d
+                    JOIN catalog_gacha_version_prizes vp ON vp.gacha_version_id=d.version_id
+                    WHERE vp.presentation_asset_id=img
+                );
             END; $$;
             CREATE OR REPLACE FUNCTION game_guard_image() RETURNS trigger LANGUAGE plpgsql AS $$
             DECLARE excluded boolean;
