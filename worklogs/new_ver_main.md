@@ -15528,7 +15528,7 @@ Platform Codex / feat/GAMEADMIN-20261218 / isolated worktree / base 1001f12aa338
 
 管理者がゲームと版、親、段別の景品・表示訂正を管理し、1〜20段を一括で公開または予約できるようにしました。公開時に全段を再検査し、参照先を一度で切り替えます。管理権限は ManageCatalog。会員のゲーム抽選、Storefront、Public・Webhook契約、決済判定、配信基盤に変更はありません。
 
-- Admin API 2.0.0-alpha.52 に18操作を追加。gameList / gameRegister / gameBuild / gameEnable / gameCreate / gameDetail / gameEdit / gameAddTier / gameEditTier / gameRemoveTier / gamePreview / gameImport / gamePreflight / gameAct / gamePrizes / gameDisplay / gameCorrectionPlan / gameCorrect。既存の認証、CSRF、冪等性、監査、表示訂正を使用。ゲーム側は所属不一致を404 GAME_NOT_FOUND、形式違反を422 GAME_INVALID、版・公開・予約の競合を409 GAME_CONFLICTで拒否。CSVの行エラーはプレビューで確認でき、保存時は422。
+- Admin API 2.0.0-alpha.51 に18操作を追加。gameList / gameRegister / gameBuild / gameEnable / gameCreate / gameDetail / gameEdit / gameAddTier / gameEditTier / gameRemoveTier / gamePreview / gameImport / gamePreflight / gameAct / gamePrizes / gameDisplay / gameCorrectionPlan / gameCorrect。既存の認証、CSRF、冪等性、監査、表示訂正を使用。ゲーム側は所属不一致を404 GAME_NOT_FOUND、形式違反を422 GAME_INVALID、版・公開・予約の競合を409 GAME_CONFLICTで拒否。CSVの行エラーはプレビューで確認でき、保存時は422。
 - V2CatalogReadService / V2LoginCatalogReadService は通常とログイン2種の絞り込みを維持。一覧の対象外で、UUID、コード、slugの該当詳細は404 CATALOG_NOT_FOUND。V2DrawService::create は通常・管理QA共に409 GACHA_NOT_DRAWABLE。V2QaPlanManagementService の対象から除外。
 - V2AdminCatalogReadService の通常一覧で段を非表示。V2AdminCatalogController::handle / mutation は段の単件操作を404 CATALOG_RESOURCE_NOT_FOUNDとする。履歴、コピー、版操作、単件公開・予約・取消・停止・再開・終了、確率選択・編集・検証・公開、ランク・動画、在庫、景品、通常CSV、単件・CSV表示訂正、購入権利照会・CSVを含む。QA保証は404 QA_GACHA_NOT_FOUND。V2GachaCompositionService::validate で game の作成は422 CATALOG_MUTATION_INVALID。
 - V2GachaCopyService::projection、構成・確率保存、V2CatalogMasterMutationService の動画設定・解除、景品編集、公開後表示、編集版選択、確率の親、公開・販売の事前確認と有効化ではログイン分岐を2種に限定。購入条件6項目は段に設定不可。V2GachaPurchaseRightReport は standard のみ。000125の購入条件、購入スナップショット、終了処理、TEST判定を維持。
@@ -15551,11 +15551,15 @@ Platform Codex / feat/GAMEADMIN-20261218 / isolated worktree / base 1001f12aa338
 10. 親と版の操作記録、上限変更、予約失効、表示訂正を確認。
 11. 空DBと旧125適用済み・合成データありのDBで前進適用、再適用時に残件なし。202表の一覧、既存行と購入条件関数のチェックサムを照合。
 
-ローカル検証はOpenAPI 89件、bundle、Admin生成一致・typecheck・lint・build、DB検査103件、変更範囲・秘密情報検査を実施。Nodeはローカル22.22.3で22.24.0指定の警告あり。Admin単体は597件中592件が初回成功、時間切れ5件を含む4ファイル72件が単独再実行で成功。Chromiumでゲームの登録画面、CSV保存、競合の再取得、予約処理中の取消禁止、既存チャージ関連を確認。追加で実行した既存画面を含む45件中31件成功。景品登録2件のタイムアウトとランク画像幅12件の失敗は変更前の固定baseでも14件すべて同一で再現。対象外の既存課題として残し、判定基準は変更していない。
+ローカル検証はOpenAPI 90件、bundle、Admin生成一致・typecheck・lint・build、DB検査103件、変更範囲・秘密情報検査を実施。Nodeはローカル22.22.3で22.24.0指定の警告あり。Admin単体は597件中592件が初回成功、時間切れ5件を含む4ファイル72件が単独再実行で成功。Chromiumでゲームの登録画面、CSV保存、競合の再取得、予約処理中の取消禁止、既存チャージ関連を確認。追加で実行した既存画面を含む45件中31件成功。景品登録2件のタイムアウトとランク画像幅12件の失敗は変更前の固定baseでも14件すべて同一で再現。対象外の既存課題として残し、判定基準は変更していない。
 
 PHPは初回メモリ不足後、隔離試験の上限を変更。関連477件の一括実行で458成功、専用環境等10スキップ、再適用エラー8件、性能失敗1件。DB関数の再作成を修正し、8件70 assertionsで成功。負荷を分離した1000口p95は1139.407msで既定基準を通過。専用DBでチャージの同時抽選17 assertions、ログインの並行処理86 assertions、抽選中の棚卸19 assertionsも個別に成功。通常・ログイン、権利集計・CSV、表示訂正、動画要件を検証。
 
-実データのCSVは未入手。入力、画像、試験利用者、権利は合成データ。ブラウザーは模擬API、Laravelは隔離DBで別々に検証。ゲームでの会員抽選、獲得後の交換・発送、実決済、実配信、後続の結合試験は対象外。専用DBを要求する他機能の負荷試験・アップグレード試験等は一括実行の成功数に含めない。共有DB、OLD Test、本番、定期実行、設定変更、リリースは未実施。
+実データのCSVは未入手。入力、画像、試験利用者、権利は合成データ。ブラウザーは模擬API、Laravelは隔離DBで別々に検証。ゲームでの会員抽選、獲得後の交換・発送、実決済、実配信、後続の結合試験は対象外。共有DB、OLD Test、本番、定期実行、設定変更、リリースは未実施。
+
+初回HEADのquality-gateで、Adminの版と既存のリリース台帳の不一致を検出。既存のAdmin単独の追加変更と同じくalpha.51の互換追加に統一し、生成物を更新。リリース台帳、既発行の履歴、Public、Webhook、Storefront関連のパッケージは変更しない。リリース検証125件とvalidate-sourceが成功。Admin APIの追加操作に再認証を要求しないことも契約試験で確認。
+
+隔離DBで残る専用試験も個別実行し、G1・G2の購入条件、動画の更新と抽選、動画改訂の移行、景品CSV同時適用、会員ランクの競合、通常抽選の負荷試験が成功。合計55,000口の負荷試験で同一ガチャ10並列は14,161ms、失敗・未解消のデッドロック各0件。Chromiumの追加確認では390pxと1440pxでゲーム・版登録、親作成、段追加、CSV保存、表示訂正、予約・取消、即時公開、一時停止・再開・終了が成功。
 
 ### 運用と復旧
 
