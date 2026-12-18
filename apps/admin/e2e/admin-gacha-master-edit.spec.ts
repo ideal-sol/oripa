@@ -15,6 +15,132 @@ const testUserId = uuid("0");
 const assignmentId = "01910191-0191-7191-8191-019101910190";
 const csrf = "a".repeat(64);
 
+for (const mode of ["create", "edit"]) {
+  test(`charge validation before upload and one corrected save on ${mode}`, async ({ page }, testInfo) => {
+    await page.setViewportSize({ width: mode === "edit" ? 390 : 1440, height: 900 });
+    const uploads: string[] = [];
+    const saves: Record<string, unknown>[] = [];
+    await page.route("**/catalog/rank-effects*", (route) => json(route, { items: [], next_cursor: null }));
+    await page.route(`**/catalog/gachas/${gachaCode}/ranks`, (route) => json(route, { items: [] }));
+    await page.route("**/catalog/gacha-thumbnails", (route) => {
+      uploads.push(route.request().postDataJSON().file_name);
+      return json(route, { data: { id: uploadedAssetId }, idempotent_replay: false, request_id: uuid("9") }, 201);
+    });
+    await page.route(mode === "edit" ? `**/catalog/gachas/${gachaCode}` : "**/catalog/gachas/core", (route) => {
+      if (route.request().method() !== "GET") saves.push(route.request().postDataJSON());
+      return json(route, { data: { ...gacha(), first_published_at: null }, idempotent_replay: false, request_id: uuid("9") },
+        route.request().method() === "POST" ? 201 : 200);
+    });
+    await page.goto(mode === "create" ? "/catalog/gachas/new/standard" : `/gachas/${gachaCode}/edit`);
+    await page.getByLabel("ガチャタイトル").fill("検証用オリパ");
+    await page.getByRole("combobox", { name: "カテゴリ", exact: true }).selectOption(categoryId);
+    await page.getByLabel("開始日時（Asia/Tokyo）").fill("2026-12-18T09:00");
+    await page.getByLabel(/サムネイル画像/u).setInputFiles({
+      name: "charge.png", mimeType: "image/png",
+      buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=", "base64"),
+    });
+    const amount = page.getByRole("combobox", { name: "購入額", exact: true });
+    const count = page.getByLabel("購入回数の値");
+    const unit = page.getByLabel(/購入額ごとの引ける回数/u);
+    const cap = page.getByLabel(/権利上限（回）/u);
+    const submit = page.getByRole("button", { name: mode === "create" ? "下書きを登録" : "編集内容を保存" });
+    await page.getByRole("combobox", { name: "購入回数", exact: true }).selectOption("eq");
+    await count.fill("1");
+    await amount.selectOption("eq");
+    await page.getByLabel("購入額の値").fill("500");
+    await unit.fill("500");
+    await cap.fill("10");
+    const conflict = "「購入額」と「購入額ごとの引ける回数」は同時に設定できません。チャージオリパを設定する場合は、「購入額」を「指定なし」にしてください。";
+    await expect(page.getByText(conflict)).toHaveCount(1);
+    await submit.click();
+    await expect(amount).toBeFocused();
+    for (const input of [amount, unit]) {
+      await expect(input).toHaveAttribute("aria-invalid", "true");
+      await expect(input).toHaveAccessibleDescription(/同時に設定できません/u);
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.screenshot({ path: testInfo.outputPath(`${mode}-conflict.png`), fullPage: true });
+    await amount.selectOption("none");
+    await expect(page.getByText(conflict)).toHaveCount(0);
+    await expect(page.getByLabel("購入額の値")).toHaveCount(0);
+    await expect(count).toHaveValue("1");
+    await expect(unit).toHaveValue("500");
+    await expect(cap).toHaveValue("10");
+    await page.screenshot({ path: testInfo.outputPath(`${mode}-corrected.png`), fullPage: true });
+    if (mode === "edit") {
+      const summary = page.getByLabel("対象条件の要約");
+      await cap.fill("1.5");
+      await submit.click();
+      await expect(cap).toHaveValue("1.5");
+      await expect(page.getByText(/権利上限は1〜1,000,000回/u)).toBeVisible();
+      await expect(summary).toContainText("500円ごとに1回（上限の入力エラー）");
+      await summary.locator("..").screenshot({ path: testInfo.outputPath("cap-invalid.png") });
+      await cap.fill("");
+      await expect(summary).toContainText("500円ごとに1回（上限なし）");
+      await cap.press("-");
+      await expect(summary).toContainText("上限の入力エラー");
+      await count.fill("0");
+      await cap.fill("1000001");
+      await submit.click();
+      await expect(summary).toContainText("上限の入力エラー");
+      await expect(page.getByText(/権利上限は1〜1,000,000回/u)).toBeVisible();
+      await cap.fill("10");
+      await expect(summary).toContainText("500円ごとに1回（上限10回）");
+      await expect(page.getByText(/権利上限は1〜1,000,000回/u)).toHaveCount(0);
+      await expect(page.getByText(/購入回数を「0回」に/u)).toBeVisible();
+      await count.fill("1");
+      await unit.fill("1.5");
+      await submit.click();
+      await expect(page.getByText(/1回あたりの購入額は1円以上/u)).toBeVisible();
+      await unit.fill("500");
+      await unit.press("ControlOrMeta+a");
+      await unit.press("-");
+      await expect(summary).toContainText("権利単価の入力エラー");
+      await submit.click();
+      await expect(page.getByText(/1回あたりの購入額は1円以上/u)).toBeVisible();
+      await unit.fill("500");
+      await expect(cap).toHaveValue("10");
+    }
+    expect(uploads).toEqual([]);
+    expect(saves).toEqual([]);
+    await submit.click();
+    await expect(page).toHaveURL(`/catalog/gachas/${gachaCode}`);
+    expect(uploads).toEqual(["charge.png"]);
+    expect(saves).toEqual([expect.objectContaining({ purchase_count_mode: "eq", purchase_count_value: 1,
+      purchase_amount_mode: "none", purchase_amount_value: null, purchase_right_unit_amount: 500,
+      purchase_right_max_count: 10, title: "検証用オリパ", presentation_asset_id: uploadedAssetId })]);
+  });
+}
+
+test("charge validation maps only trusted problem reasons and clears the corrected field", async ({ page }) => {
+  let writes = 0;
+  await page.route("**/catalog/rank-effects*", (route) => json(route, { items: [], next_cursor: null }));
+  await page.route(`**/catalog/gachas/${gachaCode}/ranks`, (route) => json(route, { items: [] }));
+  await page.route(`**/catalog/gachas/${gachaCode}`, (route) => {
+    if (route.request().method() === "GET") return json(route, { data: { ...gacha(), first_published_at: null } });
+    writes++;
+    return route.fulfill({ status: 422, contentType: "application/problem+json", body: JSON.stringify({
+      status: 422, code: "CATALOG_MUTATION_INVALID", request_id: uuid("9"), retryable: false, title: "private detail",
+      errors: { purchase_right_max_count: [writes === 1 ? "CAP_INVALID" : "unexpected"] },
+    }) });
+  });
+  await page.goto(`/gachas/${gachaCode}/edit`);
+  await page.getByLabel(/購入額ごとの引ける回数/u).fill("500");
+  const cap = page.getByLabel(/権利上限（回）/u);
+  await cap.fill("10");
+  const submit = page.getByRole("button", { name: "編集内容を保存" });
+  await submit.click();
+  await expect(cap).toBeFocused();
+  await expect(page.getByText(/権利上限は1〜1,000,000回/u)).toHaveCount(1);
+  await cap.fill("9");
+  await expect(page.getByText(/権利上限は1〜1,000,000回/u)).toHaveCount(0);
+  expect(writes).toBe(1);
+  await submit.click();
+  await expect(page.getByText("入力内容に誤りがあります。各項目を確認してください。")).toHaveCount(1);
+  await expect(page.getByText(/private detail|unexpected|時間をおいて再度/u)).toHaveCount(0);
+  expect(writes).toBe(2);
+});
+
 for (const width of [1440, 390]) {
   test(`charge rights ${width}px settings and asynchronous CSV`, async ({ page }, testInfo) => {
     await page.setViewportSize({ width, height: 900 });

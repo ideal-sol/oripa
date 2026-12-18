@@ -15,36 +15,69 @@ final class V2GachaPurchaseCondition
     public static function validate(array $input): array
     {
         $result = [];
+        $errors = [];
         foreach (['purchase_count' => 1000000, 'purchase_amount' => 9007199254740991] as $field => $maximum) {
             $mode = array_key_exists($field.'_mode', $input) ? $input[$field.'_mode'] : 'none';
             $value = $input[$field.'_value'] ?? null;
-            if (! in_array($mode, ['none', 'eq', 'gte', 'lt'], true)
-                || ($mode === 'none' ? $value !== null
-                    : (! is_int($value) || $value < ($mode === 'eq' ? 0 : 1) || $value > $maximum))) {
-                throw new V2CatalogException('CATALOG_MUTATION_INVALID', 422, 'The purchase condition is invalid.');
+            $prefix = $field === 'purchase_count' ? 'COUNT' : 'AMOUNT';
+            if (! in_array($mode, ['none', 'eq', 'gte', 'lt'], true) || ($mode === 'none' && $value !== null)) {
+                $errors[$field.'_mode'][] = $prefix.'_MODE_INVALID';
+            } elseif ($mode !== 'none') {
+                if ($value === null || $value === '') {
+                    $errors[$field.'_value'][] = $prefix.'_REQUIRED';
+                } elseif (! is_int($value) || $value < ($mode === 'eq' ? 0 : 1) || $value > $maximum) {
+                    $errors[$field.'_value'][] = $prefix.'_INVALID';
+                }
             }
             $result[$field.'_mode'] = $mode;
             $result[$field.'_value'] = $value;
         }
-        foreach ([['purchase_count', 'purchase_amount'], ['purchase_amount', 'purchase_count']] as [$zero, $positive]) {
-            if ((($result[$zero.'_mode'] === 'eq' && $result[$zero.'_value'] === 0)
-                    || ($result[$zero.'_mode'] === 'lt' && $result[$zero.'_value'] === 1))
-                && in_array($result[$positive.'_mode'], ['eq', 'gte'], true) && $result[$positive.'_value'] >= 1) {
-                throw new V2CatalogException('CATALOG_MUTATION_INVALID', 422, 'The purchase conditions contradict each other.');
-            }
-        }
-
+        $title = $errors === [] ? 'The purchase right configuration is invalid.' : 'The purchase condition is invalid.';
         $unit = $input['purchase_right_unit_amount'] ?? null;
         $cap = $input['purchase_right_max_count'] ?? null;
         $counts = $input['allowed_draw_counts'] ?? [1, 5, 10];
-        if (($cap !== null && ($unit === null || ! is_int($cap) || $cap < 1 || $cap > 1000000))
-            || ($unit !== null && (! is_int($unit) || $unit < 1 || $unit > 9007199254740991
-                || ($input['gacha_type'] ?? 'standard') !== 'standard'
-                || $result['purchase_amount_mode'] !== 'none'
-                || ($result['purchase_count_mode'] === 'eq' && $result['purchase_count_value'] === 0)
-                || ($result['purchase_count_mode'] === 'lt' && $result['purchase_count_value'] === 1)
-                || ! is_array($counts) || ! in_array(1, $counts, true)))) {
-            throw new V2CatalogException('CATALOG_MUTATION_INVALID', 422, 'The purchase right configuration is invalid.');
+        $countValid = ! isset($errors['purchase_count_mode']) && ! isset($errors['purchase_count_value']);
+        $amountValid = ! isset($errors['purchase_amount_mode']) && ! isset($errors['purchase_amount_value']);
+        if ($countValid && $amountValid) {
+            foreach ([['purchase_count', 'purchase_amount'], ['purchase_amount', 'purchase_count']] as [$zero, $positive]) {
+                if ((($result[$zero.'_mode'] === 'eq' && $result[$zero.'_value'] === 0)
+                        || ($result[$zero.'_mode'] === 'lt' && $result[$zero.'_value'] === 1))
+                    && in_array($result[$positive.'_mode'], ['eq', 'gte'], true) && $result[$positive.'_value'] >= 1) {
+                    $errors[$zero.'_mode'][] = $zero === 'purchase_count' ? 'ZERO_COUNT_POSITIVE_AMOUNT' : 'ZERO_AMOUNT_POSITIVE_COUNT';
+                    $title = 'The purchase conditions contradict each other.';
+                }
+            }
+        }
+        if ($cap !== null && (! is_int($cap) || $cap < 1 || $cap > 1000000)) {
+            $errors['purchase_right_max_count'][] = 'CAP_INVALID';
+        }
+        if ($unit === null && $cap !== null) {
+            $errors['purchase_right_unit_amount'][] = 'UNIT_REQUIRED_FOR_CAP';
+        } elseif ($unit !== null) {
+            if (! is_int($unit) || $unit < 1) {
+                $errors['purchase_right_unit_amount'][] = 'UNIT_INVALID';
+            } elseif ($unit > 9007199254740991) {
+                $errors['purchase_right_unit_amount'][] = 'UNIT_TOO_LARGE';
+            } else {
+                if (($input['gacha_type'] ?? 'standard') !== 'standard') {
+                    $errors['gacha_type'][] = 'STANDARD_ONLY';
+                }
+                if ($amountValid && $result['purchase_amount_mode'] !== 'none') {
+                    $errors['purchase_amount_mode'][] = 'AMOUNT_WITH_RIGHTS';
+                }
+                if ($countValid && $result['purchase_count_mode'] === 'eq' && $result['purchase_count_value'] === 0) {
+                    $errors['purchase_count_mode'][] = 'COUNT_ZERO_WITH_RIGHTS';
+                }
+                if ($countValid && $result['purchase_count_mode'] === 'lt' && $result['purchase_count_value'] === 1) {
+                    $errors['purchase_count_mode'][] = 'COUNT_LT_ONE_WITH_RIGHTS';
+                }
+                if (! is_array($counts) || ! in_array(1, $counts, true)) {
+                    $errors['allowed_draw_counts'][] = 'SINGLE_DRAW_REQUIRED';
+                }
+            }
+        }
+        if ($errors !== []) {
+            throw new V2CatalogException('CATALOG_MUTATION_INVALID', 422, $title, ['errors' => $errors]);
         }
 
         return [...$result, 'purchase_right_unit_amount' => $unit, 'purchase_right_max_count' => $cap];

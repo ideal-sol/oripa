@@ -604,11 +604,39 @@ final class GachaPurchaseConditionTest extends TestCase
         }
     }
 
+    public function test_charge_rules_in_composition_and_numeric_boundaries(): void
+    {
+        foreach (['login_daily', 'signup_once'] as $type) {
+            try {
+                app(V2GachaCompositionService::class)->validate([...$this->rankGachaInput($type), 'purchase_right_unit_amount' => 1]);
+                self::fail('Only standard Gacha may have rights.');
+            } catch (V2CatalogException $error) {
+                self::assertSame(['gacha_type' => ['STANDARD_ONLY']], $error->details['errors']);
+            }
+        }
+        foreach (['purchase_count' => 1000000, 'purchase_amount' => 9007199254740991] as $field => $max) {
+            foreach (['eq', 'gte', 'lt'] as $mode) {
+                foreach ([$mode === 'eq' ? 0 : 1, $max - 1, $max] as $value) {
+                    $input = [$field.'_mode' => $mode, $field.'_value' => $value];
+                    self::assertSame($value, V2GachaPurchaseCondition::validate($input)[$field.'_value']);
+                }
+                foreach ([-1, 1.5, $max + 1] as $bad) {
+                    try {
+                        V2GachaPurchaseCondition::validate([$field.'_mode' => $mode, $field.'_value' => $bad]);
+                        self::fail('Invalid numeric condition accepted.');
+                    } catch (V2CatalogException $error) {
+                        self::assertArrayHasKey($field.'_value', $error->details['errors']);
+                    }
+                }
+            }
+        }
+    }
+
     public function test_withdrawing_all_stock_closes_charge_gacha_and_forbids_restock(): void
     {
         $gacha = $this->rankGacha(overrides: ['purchase_right_unit_amount' => 5000]);
         $context = $this->rankAdmin();
-        $changeQuantity = function (int $relationId, int $available) use ($gacha, $context): void {
+        $changeQuantity = function (int $relationId, int $available, ?int $total = null) use ($gacha, $context): void {
             $version = DB::table('catalog_gacha_versions')->where('id', $gacha->published_version_id)->sole();
             $relation = DB::table('catalog_gacha_version_prizes')->where('id', $relationId)->sole();
             $prize = DB::table('catalog_prizes')->where('id', $relation->prize_id)->sole();
@@ -618,7 +646,7 @@ final class GachaPurchaseConditionTest extends TestCase
             app(\App\Domain\Catalog\Services\V2CatalogMasterMutationService::class)->updateGachaRankPrize(
                 $context, $gacha->public_id, $version->public_id, $rank, $prize->public_id, (string) Str::uuid7(), [
                     'presentation_asset_id' => DB::table('catalog_presentation_assets')->where('id', $relation->presentation_asset_id)->value('public_id'),
-                    'name' => $relation->display_name, 'total_inventory' => (int) $inventory->total_quantity,
+                    'name' => $relation->display_name, 'total_inventory' => $total ?? (int) $inventory->total_quantity,
                     'available_inventory' => $available, 'exchange_points' => (int) $relation->exchange_points,
                     'cost_price' => (int) $relation->cost_price, 'is_active' => (bool) $relation->is_visible,
                     'expected_revision' => (int) $prize->revision, 'expected_version_revision' => (int) $version->revision,
@@ -629,7 +657,7 @@ final class GachaPurchaseConditionTest extends TestCase
         $master = DB::table('catalog_gachas')->where('id', $gacha->id);
         foreach ($ids as $id) {
             self::assertNull($master->value('purchase_right_closed_at'));
-            $changeQuantity($id, 0);
+            $changeQuantity($id, 0, $id === $ids->first() ? 99 : null);
         }
         $closedAt = $master->value('purchase_right_closed_at');
         self::assertNotNull($closedAt);
@@ -638,7 +666,18 @@ final class GachaPurchaseConditionTest extends TestCase
             self::fail('Restocking a closed charge Gacha succeeded.');
         } catch (V2CatalogException $e) {
             self::assertSame(409, $e->status);
+            self::assertSame(['available_inventory' => ['RESTOCK_CLOSED']], $e->details['errors']);
         }
+        try {
+            $changeQuantity($ids->first(), 0, 100);
+            self::fail('Increasing total inventory after closure succeeded.');
+        } catch (V2CatalogException $e) {
+            self::assertSame(409, $e->status);
+            self::assertSame(['total_inventory' => ['RESTOCK_CLOSED']], $e->details['errors']);
+        }
+        $inventory = DB::table('prize_inventories')->where('gacha_version_prize_id', $ids->first())->sole();
+        self::assertSame(0, (int) $inventory->available_quantity);
+        self::assertSame(99, (int) $inventory->total_quantity);
         self::assertSame($closedAt, $master->value('purchase_right_closed_at'));
         $this->rejectSql(fn () => $master->update(['purchase_right_closed_at' => null, 'revision' => DB::raw('revision + 1')]));
         $state = app(V2CatalogReadService::class)->presentationState($gacha->public_id, null);
@@ -687,10 +726,27 @@ final class GachaPurchaseConditionTest extends TestCase
         $catalog->pauseGachaSales($context, $gacha->public_id, (string) Str::uuid7(), [
             'expected_gacha_revision' => (int) $gacha->revision, 'reason_code' => 'operations_review',
         ]);
+        $core = $this->rankGachaInput();
+        unset($core['gacha_type'], $core['ranks'], $core['prizes'], $core['minimum_exchange_points'], $core['use_default_rank_video']);
+        $paused = (clone $master)->sole();
+        try {
+            $catalog->updateGacha($context, $gacha->public_id, (string) Str::uuid7(), [
+                ...$core, 'purchase_right_unit_amount' => 11, 'expected_revision' => (int) $paused->revision,
+                'expected_version_revision' => (int) DB::table('catalog_gacha_versions')->where('id', $paused->published_version_id)->value('revision'),
+            ]);
+            self::fail('Paused purchase conditions changed.');
+        } catch (V2CatalogException $error) {
+            self::assertSame(409, $error->status);
+            self::assertSame(['purchase_right_unit_amount' => ['PURCHASE_CONDITIONS_LOCKED']], $error->details['errors']);
+        }
+        self::assertEquals($paused, (clone $master)->sole());
         $master->update(['current_publish_end_at' => DB::raw("date_trunc('second', statement_timestamp())"),
             'revision' => DB::raw('revision + 1')]);
         $ended = (clone $master)->sole();
         self::assertNull($ended->purchase_right_closed_at);
+        foreach ([null, '2030-01-01T00:00:00Z'] as $newEnd) {
+            $this->assertEndLocked($ended, $newEnd);
+        }
         try {
             $catalog->resumeGachaSales($context, $gacha->public_id, (string) Str::uuid7(), ['expected_gacha_revision' => (int) $ended->revision]);
             self::fail('Expired charge Gacha resumed.');
@@ -791,6 +847,7 @@ final class GachaPurchaseConditionTest extends TestCase
         $payment = $this->settleRankPayment($user, 500, providerAt: $start->addSecond()->toIso8601String(), commercial: $commercial);
         app(\App\Domain\Draw\Services\V2DrawService::class)->create($user, $gacha->public_id, 5, 'rights-partial-request', (string) Str::uuid7());
         $draw = DB::table('draw_requests')->where('user_id', $user->id)->sole();
+        $this->assertEndLocked(DB::table('catalog_gachas')->where('id', $gacha->id)->sole(), '2030-01-01T00:00:00Z');
         self::assertSame(5, (int) $draw->requested_count);
         self::assertSame(count($prizes), (int) $draw->executed_count);
         $closed = DB::table('catalog_gachas')->where('id', $gacha->id)->value('purchase_right_closed_at');
@@ -806,6 +863,28 @@ final class GachaPurchaseConditionTest extends TestCase
         self::assertSame((string) count($prizes), $state['purchase_right']['used_count']);
         self::assertSame('0', $state['purchase_right']['remaining_count']);
         self::assertSame((string) ((count($prizes) + 1) * 100), $state['purchase_right']['amount_to_next']);
+    }
+
+    private function assertEndLocked(object $ended, ?string $newEnd): void
+    {
+        $core = $this->rankGachaInput();
+        unset($core['gacha_type'], $core['ranks'], $core['prizes'], $core['minimum_exchange_points'], $core['use_default_rank_video']);
+        $version = DB::table('catalog_gacha_versions')->where('id', $ended->published_version_id)->sole();
+        try {
+            app(\App\Domain\Catalog\Services\V2CatalogMasterMutationService::class)->updateGacha(
+                $this->rankAdmin(), $ended->public_id, (string) Str::uuid7(), [
+                    ...$core, ...V2GachaPurchaseCondition::values($version), 'total_count' => (int) $version->total_count,
+                    'allowed_draw_counts' => json_decode($version->allowed_draw_counts, true, flags: JSON_THROW_ON_ERROR),
+                    'expected_revision' => (int) $ended->revision, 'publish_end_at' => $newEnd,
+                    'expected_version_revision' => (int) $version->revision,
+                ]
+            );
+            self::fail('Closed charge Gacha end changed.');
+        } catch (V2CatalogException $error) {
+            self::assertSame(409, $error->status, $error->getMessage());
+            self::assertSame(['publish_end_at' => ['END_TIME_LOCKED']], $error->details['errors']);
+        }
+        self::assertEquals($ended, DB::table('catalog_gachas')->where('id', $ended->id)->sole());
     }
 
     private function rejectSql(callable $mutation): void

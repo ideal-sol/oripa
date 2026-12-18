@@ -101,6 +101,57 @@ final class AdminGachaMasterEditTest extends TestCase
             ->assertOk()->assertJsonPath('data.public_code', $created['public_code']);
     }
 
+    public function test_charge_conflict_has_an_actionable_problem_before_create(): void
+    {
+        $token = $this->createAdminSession();
+        $input = [...$this->coreInput(self::ASSET_ID),
+            'purchase_count_mode' => 'eq', 'purchase_count_value' => 1,
+            'purchase_amount_mode' => 'eq', 'purchase_amount_value' => 500,
+            'purchase_right_unit_amount' => 500, 'purchase_right_max_count' => 10];
+        $response = $this->mutate($token, 'POST', '/admin/api/v2/catalog/gachas/core', $input, 'charge-conflict');
+        $response->assertUnprocessable()->assertJsonPath('code', 'CATALOG_MUTATION_INVALID')
+            ->assertHeader('Content-Type', 'application/problem+json')
+            ->assertHeader('Cache-Control', 'no-store, private')
+            ->assertJsonPath('retryable', false)->assertJsonPath('request_id', $response->headers->get('X-Request-Id'))
+            ->assertJsonPath('errors', ['purchase_amount_mode' => ['AMOUNT_WITH_RIGHTS']]);
+    }
+
+    public function test_purchase_field_problems_preserve_status_and_reject_before_writes(): void
+    {
+        $token = $this->createAdminSession();
+        $before = DB::table('catalog_gachas')->count();
+        $rights = ['purchase_right_unit_amount' => 500];
+        $zero = ['purchase_count_mode' => 'eq', 'purchase_count_value' => 0];
+        $positive = ['purchase_amount_mode' => 'gte', 'purchase_amount_value' => 1];
+        $cases = [
+            [[...$rights, ...$zero, 'purchase_right_max_count' => 1000001],
+                ['purchase_right_max_count' => ['CAP_INVALID'], 'purchase_count_mode' => ['COUNT_ZERO_WITH_RIGHTS']]],
+            [[...$rights, 'purchase_count_mode' => 'lt', 'purchase_count_value' => 1], ['purchase_count_mode' => ['COUNT_LT_ONE_WITH_RIGHTS']]],
+            [['purchase_right_unit_amount' => 0], ['purchase_right_unit_amount' => ['UNIT_INVALID']]],
+            [['purchase_right_unit_amount' => 1.5], ['purchase_right_unit_amount' => ['UNIT_INVALID']]],
+            [['purchase_right_unit_amount' => 9007199254740992], ['purchase_right_unit_amount' => ['UNIT_TOO_LARGE']]],
+            [['purchase_right_max_count' => 1], ['purchase_right_unit_amount' => ['UNIT_REQUIRED_FOR_CAP']]],
+            [[...$rights, 'allowed_draw_counts' => [5]], ['allowed_draw_counts' => ['SINGLE_DRAW_REQUIRED']]],
+            [['purchase_count_mode' => 'eq', 'purchase_amount_mode' => 'lt'],
+                ['purchase_count_value' => ['COUNT_REQUIRED'], 'purchase_amount_value' => ['AMOUNT_REQUIRED']]],
+            [['purchase_count_mode' => 'gte', 'purchase_count_value' => 0, 'purchase_amount_mode' => 'lt', 'purchase_amount_value' => 0],
+                ['purchase_count_value' => ['COUNT_INVALID'], 'purchase_amount_value' => ['AMOUNT_INVALID']]],
+            [[...$zero, ...$positive], ['purchase_count_mode' => ['ZERO_COUNT_POSITIVE_AMOUNT']]],
+            [['purchase_count_mode' => 'eq', 'purchase_count_value' => 1, 'purchase_amount_mode' => 'lt', 'purchase_amount_value' => 1],
+                ['purchase_amount_mode' => ['ZERO_AMOUNT_POSITIVE_COUNT']]],
+            [['purchase_count_mode' => 'unknown', 'purchase_amount_mode' => 'none', 'purchase_amount_value' => 0],
+                ['purchase_count_mode' => ['COUNT_MODE_INVALID'], 'purchase_amount_mode' => ['AMOUNT_MODE_INVALID']]],
+        ];
+        foreach ($cases as $index => [$changes, $expected]) {
+            Auth::forgetGuards();
+            $response = $this->mutate($token, 'POST', '/admin/api/v2/catalog/gachas/core',
+                [...$this->coreInput(self::ASSET_ID), ...$changes], 'charge-problem-'.$index);
+            $response->assertUnprocessable()->assertJsonPath('code', 'CATALOG_MUTATION_INVALID');
+            self::assertEquals($expected, $response->json('errors'));
+        }
+        self::assertSame($before, DB::table('catalog_gachas')->count());
+    }
+
     public function test_purchase_conditions_round_trip_audit_and_reject_published_changes(): void
     {
         $token = $this->createAdminSession();
@@ -134,7 +185,8 @@ final class AdminGachaMasterEditTest extends TestCase
         $this->mutate($token, 'PUT', '/admin/api/v2/catalog/gachas/'.self::PUBLISHED_GACHA_CODE,
             [...$this->publishedCoreInput($version), ...$conditions, 'expected_revision' => (int) $gacha->revision,
                 'expected_version_revision' => (int) $version->revision], 'g1-core-published')
-            ->assertConflict()->assertJsonPath('code', 'CATALOG_GACHA_POST_PUBLISH_FIELD_IMMUTABLE');
+            ->assertConflict()->assertJsonPath('code', 'CATALOG_GACHA_POST_PUBLISH_FIELD_IMMUTABLE')
+            ->assertJsonPath('errors.purchase_count_mode', ['PURCHASE_CONDITIONS_LOCKED']);
     }
 
     public function test_standard_core_initializes_real_rank_videos_only_when_a_default_exists(): void
@@ -307,7 +359,7 @@ final class AdminGachaMasterEditTest extends TestCase
                 'expected_version_revision' => (int) $version->revision,
             ],
             'mig061r-invalid-total'
-        )->assertConflict()->assertJsonPath(
+        )->assertJsonMissingPath('errors')->assertConflict()->assertJsonPath(
             'code',
             'CATALOG_GACHA_POST_PUBLISH_FIELD_IMMUTABLE'
         );

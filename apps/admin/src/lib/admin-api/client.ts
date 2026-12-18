@@ -407,6 +407,50 @@ export interface PrizeDisplayPlan {
   rows: { id: string; external_id: string; registered_name: string; before: PrizeDisplayValues; after: PrizeDisplayValues }[];
 }
 
+const invalidPurchaseReasons = {
+  purchase_count_mode: ["COUNT_MODE_INVALID", "COUNT_ZERO_WITH_RIGHTS", "COUNT_LT_ONE_WITH_RIGHTS", "ZERO_COUNT_POSITIVE_AMOUNT"],
+  purchase_amount_mode: ["AMOUNT_MODE_INVALID", "AMOUNT_WITH_RIGHTS", "ZERO_AMOUNT_POSITIVE_COUNT"],
+  purchase_count_value: ["COUNT_REQUIRED", "COUNT_INVALID"],
+  purchase_amount_value: ["AMOUNT_REQUIRED", "AMOUNT_INVALID"],
+  purchase_right_unit_amount: ["UNIT_INVALID", "UNIT_TOO_LARGE", "UNIT_REQUIRED_FOR_CAP"],
+  purchase_right_max_count: ["CAP_INVALID"],
+  allowed_draw_counts: ["SINGLE_DRAW_REQUIRED"],
+  gacha_type: ["STANDARD_ONLY"],
+} as const;
+
+const lockedPurchaseReasons = {
+  purchase_count_mode: ["PURCHASE_CONDITIONS_LOCKED"],
+  purchase_amount_mode: ["PURCHASE_CONDITIONS_LOCKED"],
+  purchase_count_value: ["PURCHASE_CONDITIONS_LOCKED"],
+  purchase_amount_value: ["PURCHASE_CONDITIONS_LOCKED"],
+  purchase_right_unit_amount: ["PURCHASE_CONDITIONS_LOCKED"],
+  purchase_right_max_count: ["PURCHASE_CONDITIONS_LOCKED"],
+  publish_end_at: ["END_TIME_LOCKED"],
+  total_inventory: ["RESTOCK_CLOSED"],
+  available_inventory: ["RESTOCK_CLOSED"],
+} as const;
+
+export type PurchaseField = keyof typeof invalidPurchaseReasons | keyof typeof lockedPurchaseReasons;
+export type PurchaseReason = (typeof invalidPurchaseReasons)[keyof typeof invalidPurchaseReasons][number] | (typeof lockedPurchaseReasons)[keyof typeof lockedPurchaseReasons][number];
+export type PurchaseIssue = { field: PurchaseField; reason: PurchaseReason };
+
+export function purchaseIssues(status: number, code: string | undefined, errors: unknown): PurchaseIssue[] {
+  const rules = status === 422 && code === "CATALOG_MUTATION_INVALID" ? invalidPurchaseReasons
+    : status === 409 && code === "CATALOG_GACHA_POST_PUBLISH_FIELD_IMMUTABLE" ? lockedPurchaseReasons : null;
+  if (!rules || !errors || typeof errors !== "object" || Array.isArray(errors)) return [];
+  const issues: PurchaseIssue[] = [];
+  for (const [field, allowed] of Object.entries(rules)) {
+    const values = (errors as Record<string, unknown>)[field];
+    if (!Array.isArray(values) || !values.every((value) => typeof value === "string")) continue;
+    for (const reason of allowed) {
+      if (values.includes(reason) && !issues.some((issue) => issue.reason === reason)) {
+        issues.push({ field: field as PurchaseField, reason });
+      }
+    }
+  }
+  return issues;
+}
+
 export class AdminApiError extends Error {
   constructor(
     readonly status: number,
@@ -416,6 +460,7 @@ export class AdminApiError extends Error {
     readonly retryable: boolean,
     readonly csvValidation: AdminPrizeImportValidation | null = null,
     readonly errorCsv: string | null = null,
+    readonly purchaseIssues: PurchaseIssue[] = [],
   ) {
     super(publicErrorMessage(status, code));
     this.name = "AdminApiError";
@@ -3756,10 +3801,11 @@ async function toAdminApiError(
   response: Response,
   requestId: string,
 ): Promise<AdminApiError> {
-  let problem: ProblemDetails & { error_csv_base64?: string } & Partial<Pick<AdminPrizeImportValidation, "errors" | "error_count">> = {};
+  let problem: ProblemDetails & { error_csv_base64?: string; errors?: unknown; error_count?: number } = {};
   const contentType = response.headers.get("Content-Type") ?? "";
   if (contentType.includes("application/problem+json") || contentType.includes("application/json")) {
-    problem = (await response.json().catch(() => ({}))) as typeof problem;
+    const data: unknown = await response.json().catch(() => null);
+    if (data && typeof data === "object" && !Array.isArray(data)) problem = data as typeof problem;
   }
   const retryHeader = response.headers.get("Retry-After");
   const retryAfter =
@@ -3775,6 +3821,7 @@ async function toAdminApiError(
       ? { code: "CSV_VALIDATION_FAILED", errors: problem.errors, error_count: problem.error_count }
       : null,
     problem.code === "CSV_VALIDATION_FAILED" && typeof problem.error_csv_base64 === "string" ? problem.error_csv_base64 : null,
+    purchaseIssues(response.status, problem.code, problem.errors),
   );
 }
 

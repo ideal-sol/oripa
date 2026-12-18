@@ -15446,6 +15446,44 @@ The isolated AMD64 candidate had zero fixable HIGH or CRITICAL findings.
 Official images, fresh receipts and the fenced release require post-merge
 verification. No migration, host adoption or runtime activation in this change.
 
+## CHARGEVAL-20261218 | R3 | Strict Change | Application Runtime Activation: deferred
+
+Platform Codex, no Issue, dedicated fix/CHARGEVAL-20261218 from
+f84d7ea97ea00a3d05bd36431c64bb63158ec045. Inventory rejection paths warrant
+Strict checks. Human requests Draft only and no Fast Preview.
+
+Reproduced the generic retry message in isolated Chromium and missing
+ProblemDetails.errors in the Admin API. Preserve validation and transaction
+order. Report allowlisted field reasons for invalid combinations, integer
+limits, locked purchase conditions, closed deadlines and restocking. Admin
+checks before upload, retains edits, links related fields to one Japanese
+message, and handles older responses and CSV errors separately.
+
+Isolated PostgreSQL covered all 18 reasons, immutable history, stock protection
+and the #804 TEST and commercial regression cases. Admin unit tests and
+Chromium with synthetic API routes covered creation, editing, server feedback,
+partial correction, focus, summaries, published locks, dialogs and CSV.
+The 1 purchase / JPY 500 cumulative / JPY 500 per draw / cap 10 example
+made zero uploads and saves until the cumulative amount was cleared. Both
+forms then uploaded and saved once. No schema, contract or dependency change.
+
+Record final HEAD, CI and Strict review in the PR. After separate approval
+deploy API and Admin together via Formal, recheck the example and rejection
+messages, and retain the prior pair for rollback. No shared runtime changes,
+Storefront update, migration or payment operation in this task.
+
+The first automatic run passed policy, quality and security. All four DB
+shards stopped at the existing amd64 BusyBox pin. Separate #806 restored
+the pin. The sync moves only this entry to keep both worklog records intact.
+
+Human review of #805 found that a 1.5 draw cap appeared unlimited even
+though saving failed. Reproduced in isolated Chromium and unit tests.
+The summary now uses the existing purchase validator for counts, amounts,
+unit prices and caps. Only an empty cap is unlimited. Verified 78 Admin
+tests, typecheck and scoped lint. Chromium confirmed the corrected label,
+partial correction, retained inputs and one successful save with mocked
+routes. No validation, submission, API or runtime changes. Draft only.
+
 ## CHARGE-TEST-20261217 | R3 | Strict Change | Application Runtime Activation: deferred
 
 Task CHARGETEST-20261217, Platform Codex, no Issue, dedicated feat/CHARGETEST-20261217 from

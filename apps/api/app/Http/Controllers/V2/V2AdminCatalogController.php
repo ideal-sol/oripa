@@ -5,6 +5,7 @@ namespace App\Http\Controllers\V2;
 use App\Domain\Catalog\Exceptions\V2CatalogException;
 use App\Domain\Catalog\Services\V2AdminCatalogReadService;
 use App\Domain\Catalog\Services\V2CatalogMasterMutationService;
+use App\Domain\Catalog\Services\V2GachaPurchaseCondition;
 use App\Domain\Identity\Contracts\V2AdminAuthorizationContext;
 use App\Domain\Identity\Exceptions\V2AuthenticationException;
 use App\Domain\Identity\Services\V2AdminFreshMfaAuthorizer;
@@ -1282,6 +1283,46 @@ final class V2AdminCatalogController
         }
     }
 
+    private function purchaseErrors(V2CatalogException $exception): array
+    {
+        $errors = $exception->details['errors'] ?? null;
+        if (! is_array($errors)) {
+            return [];
+        }
+        $allowed = match ([$exception->status, $exception->errorCode]) {
+            [422, 'CATALOG_MUTATION_INVALID'] => [
+                'purchase_count_mode' => ['COUNT_MODE_INVALID', 'COUNT_ZERO_WITH_RIGHTS', 'COUNT_LT_ONE_WITH_RIGHTS', 'ZERO_COUNT_POSITIVE_AMOUNT'],
+                'purchase_amount_mode' => ['AMOUNT_MODE_INVALID', 'AMOUNT_WITH_RIGHTS', 'ZERO_AMOUNT_POSITIVE_COUNT'],
+                'purchase_count_value' => ['COUNT_REQUIRED', 'COUNT_INVALID'],
+                'purchase_amount_value' => ['AMOUNT_REQUIRED', 'AMOUNT_INVALID'],
+                'purchase_right_unit_amount' => ['UNIT_INVALID', 'UNIT_TOO_LARGE', 'UNIT_REQUIRED_FOR_CAP'],
+                'purchase_right_max_count' => ['CAP_INVALID'],
+                'allowed_draw_counts' => ['SINGLE_DRAW_REQUIRED'],
+                'gacha_type' => ['STANDARD_ONLY'],
+            ],
+            [409, 'CATALOG_GACHA_POST_PUBLISH_FIELD_IMMUTABLE'] => [
+                ...array_fill_keys(V2GachaPurchaseCondition::FIELDS, ['PURCHASE_CONDITIONS_LOCKED']),
+                'publish_end_at' => ['END_TIME_LOCKED'],
+                'total_inventory' => ['RESTOCK_CLOSED'],
+                'available_inventory' => ['RESTOCK_CLOSED'],
+            ],
+            default => [],
+        };
+        $safe = [];
+        foreach ($allowed as $field => $reasons) {
+            $values = $errors[$field] ?? null;
+            if (is_array($values) && array_is_list($values)) {
+                foreach ($reasons as $reason) {
+                    if (in_array($reason, $values, true)) {
+                        $safe[$field][] = $reason;
+                    }
+                }
+            }
+        }
+
+        return $safe === [] ? [] : ['errors' => $safe];
+    }
+
     /**
      * @param callable(V2AdminAuthorizationContext): array{
      *   data: array<string, mixed>,
@@ -1317,6 +1358,7 @@ final class V2AdminCatalogController
                 'request_id' => $requestId,
                 'retryable' => false,
                 ...array_intersect_key($exception->details, ['error_csv_base64' => true, 'error_count' => true]),
+                ...$this->purchaseErrors($exception),
             ], $exception->status, [
                 'Content-Type' => 'application/problem+json',
                 'Cache-Control' => 'private, no-store',
