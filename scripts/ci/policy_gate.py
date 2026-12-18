@@ -920,7 +920,6 @@ MIG_061Q_ADMIN_SKELETON_FILES = {
 }
 MIG_061R_ADMIN_SKELETON_FILES = {
     "apps/admin/e2e/admin-gacha-master-edit.spec.ts",
-    "apps/admin/e2e/game-gachas.spec.ts",
     "apps/admin/src/app/gachas/[gachaPublicCode]/edit/page.tsx",
 }
 MIG_061S_ADMIN_SKELETON_FILES = {
@@ -1050,15 +1049,19 @@ AGENCY_001_ADMIN_SKELETON_FILES = {
     "apps/admin/src/components/agencies/agency-workspace.tsx",
     "apps/admin/test/agency-management.test.tsx",
 }
+GAME_ADMIN_20261218_FILES = {
+    "apps/admin/e2e/game-gachas.spec.ts",
+    "apps/admin/src/app/catalog/game-gachas/page.tsx",
+    "apps/admin/src/components/catalog/game-prizes.tsx",
+    "apps/admin/src/components/catalog/game-workspace.tsx",
+    "apps/admin/src/components/catalog/game.module.css",
+}
+
 LOGIN_GACHA_20261001_ADMIN_SKELETON_FILES = {
     "apps/admin/e2e/admin-login-gacha.spec.ts",
     "apps/admin/src/app/catalog/gachas/new/login/page.tsx",
     "apps/admin/src/app/catalog/gachas/new/signup/page.tsx",
     "apps/admin/src/app/catalog/gachas/new/standard/page.tsx",
-    "apps/admin/src/app/catalog/game-gachas/page.tsx",
-    "apps/admin/src/components/catalog/game-prizes.tsx",
-    "apps/admin/src/components/catalog/game-workspace.tsx",
-    "apps/admin/src/components/catalog/game.module.css",
     "apps/admin/src/components/catalog/login-gacha-workspace.tsx",
     "apps/admin/src/lib/catalog/login-gacha.ts",
     "apps/admin/test/login-gacha.test.tsx",
@@ -1112,6 +1115,7 @@ ADMIN_SKELETON_FILES = {
     "apps/admin/test/agency-aggregation.test.tsx",
     "apps/admin/e2e/agency-aggregation.spec.ts",
     *AGENCY_001_ADMIN_SKELETON_FILES,
+    *GAME_ADMIN_20261218_FILES,
     *LOGIN_GACHA_20261001_ADMIN_SKELETON_FILES,
     "apps/admin/AGENTS.md",
     "apps/admin/README.md",
