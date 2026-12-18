@@ -1995,7 +1995,7 @@ class PolicyGateTest(unittest.TestCase):
             dockerfile = (ROOT / "apps" / app / "Dockerfile").read_text(encoding="utf-8")
             with self.subTest(app=app):
                 self.assertIn('case "$(apk --print-arch)" in', dockerfile)
-                self.assertIn("x86_64) busybox_version=1.37.0-r34 ;;", dockerfile)
+                self.assertIn("x86_64) busybox_version=1.37.0-r35 ;;", dockerfile)
                 self.assertIn("aarch64) busybox_version=1.37.0-r32 ;;", dockerfile)
                 self.assertIn("*) exit 1 ;;", dockerfile)
                 for package in ("busybox", "busybox-binsh", "ssl_client"):
