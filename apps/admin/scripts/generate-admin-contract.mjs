@@ -12,6 +12,24 @@ const source = await readFile(contractPath, "utf8");
 const contract = JSON.parse(source);
 
 const operations = {
+  gameList: ["get","/catalog/game-gachas"],
+  gameRegister: ["post","/catalog/game-registry/games"],
+  gameBuild: ["post","/catalog/game-registry/builds"],
+  gameEnable: ["put","/catalog/game-registry/builds/{build_id}"],
+  gameCreate: ["post","/catalog/game-gachas"],
+  gameDetail: ["get","/catalog/game-gachas/{parent_id}"],
+  gameEdit: ["put","/catalog/game-gachas/{parent_id}"],
+  gameAddTier: ["post","/catalog/game-gachas/{parent_id}/tiers"],
+  gameEditTier: ["put","/catalog/game-gachas/{parent_id}/tiers/{tier_id}"],
+  gameRemoveTier: ["post","/catalog/game-gachas/{parent_id}/tiers/{tier_id}/remove"],
+  gamePreview: ["post","/catalog/game-gachas/{parent_id}/tiers/{tier_id}/preview"],
+  gameImport: ["post","/catalog/game-gachas/{parent_id}/tiers/{tier_id}/import"],
+  gamePreflight: ["post","/catalog/game-gachas/{parent_id}/preflight"],
+  gameAct: ["post","/catalog/game-gachas/{parent_id}/actions"],
+  gamePrizes: ["get","/catalog/game-gachas/{parent_id}/tiers/{tier_id}/versions/{gacha_version_id}/prizes"],
+  gameDisplay: ["patch","/catalog/game-gachas/{parent_id}/tiers/{tier_id}/versions/{gacha_version_id}/prizes/{prize_id}/display"],
+  gameCorrectionPlan: ["post","/catalog/game-gachas/{parent_id}/tiers/{tier_id}/versions/{gacha_version_id}/display-corrections/preview"],
+  gameCorrect: ["post","/catalog/game-gachas/{parent_id}/tiers/{tier_id}/versions/{gacha_version_id}/display-corrections/apply"],
   listAdminLineChat: ["get", "/line-chat"],
   listAdminLineChatMedia: ["get", "/line-chat/media"],
   getAdminLineChat: ["get", "/line-chat/{conversationId}"],
@@ -877,6 +895,21 @@ function lineType(schema) {
   return schema.type === "integer" || schema.type === "number" ? "number" : schema.type;
 }
 const lineTypes = [...Object.keys(schemas).filter((name) => name.startsWith("LineChat")),"LineDeliverySummary","LineDeliverySegment","LineDeliveryPacing","LineDeliveryMessage","LineDeliveryInput","LineDeliveryPreviewInput","LineDeliveryPreview","LineDeliveryCounts","LineDeliveryRow","LineDeliveryBatch","LineDeliveryDetail","LineDeliveryList","LineDeliveryRevision","LineDeliveryResend","LineDeliveryResult","LineDeliveryDefaults","LineDeliveryDefaultsInput","LineQuotaPeriod","LineQuotaState","LineQuotaBaseline","LineQuotaHalt","LineMediaFile","LineMediaIntentInput","LineMediaUpload","LineMediaIntent","LineMediaAsset","LineAutomatedMessage","LineAutomatedSetting","LineAutomatedInput","LineAutomatedCollection","LineLoginSetting","LineLoginSettingInput","LineBot","LineBotCollection","LineBotInput","LineBotUpdate","LineBotRevision"].map((name) => "export type " + name + " = " + lineType(contract.components.schemas[name]) + ";").join("\n");
+
+const gameTypes = Object.keys(schemas).filter(name => name.startsWith("Game") || name.startsWith("AdminPrizeDisplay"))
+  .map(name => "export type " + name + " = " + lineType(schemas[name]) + ";").join("\n");
+
+const gameRoutes = {};
+const gameSignatures = [];
+for (const [id, [method, path]] of Object.entries(operations)) {
+  if (!id.startsWith("game")) continue;
+  const op = contract.paths[path][method];
+  gameRoutes[id] = { method: method.toUpperCase(), path, write: op["x-idempotency"] === "required" };
+  const input = op.requestBody ? lineType(op.requestBody.content["application/json"].schema) : "undefined";
+  const output = lineType(op.responses["200"].content["application/json"].schema);
+  const params = Array.from(path.matchAll(/\{(\w+)\}/g), m => m[1] + ": string").join("; ");
+  gameSignatures.push("  " + id + ": { ids: { " + params + " }; input: " + input + "; output: " + output + " };");
+}
 
 const generated = `// Generated from openapi/bundled/admin.openapi.json.
 // Contract SHA-256: ${sha256}
@@ -3758,6 +3791,11 @@ export type AdminCatalogVisibility = "all" | "visible" | "hidden";
 export type AdminCatalogDirection = "asc" | "desc";
 
 ${lineTypes}
+${gameTypes}
+export const GAME_ROUTES = ${JSON.stringify(gameRoutes, null, 2)} as const;
+export interface GameOperations {
+${gameSignatures.join("\n")}
+}
 
 export interface StatusResponse {
   status: string;

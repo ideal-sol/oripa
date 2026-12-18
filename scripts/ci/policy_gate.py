@@ -329,6 +329,7 @@ V2_IDENTITY_REQUIRED_FILES = {
     "apps/api/database/migrations-v2/2026_12_14_000123_add_grade_label_to_draw_results.php",
     "apps/api/database/migrations-v2/2026_12_15_000124_add_current_gacha_effect_series.php",
     "apps/api/database/migrations-v2/2026_12_15_000125_add_gacha_purchase_rights.php",
+    "apps/api/database/migrations-v2/2026_12_18_000126_add_game_gachas.php",
     "apps/api/database/migrations-v2/2026_10_11_000082_create_v2_banner_imports.php",
     "apps/api/database/migrations-v2/2026_10_12_000083_add_v2_signup_sms_gate.php",
     "apps/api/database/migrations-v2/2026_10_13_000084_create_v2_banner_asset_operations.php",
@@ -919,6 +920,7 @@ MIG_061Q_ADMIN_SKELETON_FILES = {
 }
 MIG_061R_ADMIN_SKELETON_FILES = {
     "apps/admin/e2e/admin-gacha-master-edit.spec.ts",
+    "apps/admin/e2e/game-gachas.spec.ts",
     "apps/admin/src/app/gachas/[gachaPublicCode]/edit/page.tsx",
 }
 MIG_061S_ADMIN_SKELETON_FILES = {
@@ -1053,6 +1055,10 @@ LOGIN_GACHA_20261001_ADMIN_SKELETON_FILES = {
     "apps/admin/src/app/catalog/gachas/new/login/page.tsx",
     "apps/admin/src/app/catalog/gachas/new/signup/page.tsx",
     "apps/admin/src/app/catalog/gachas/new/standard/page.tsx",
+    "apps/admin/src/app/catalog/game-gachas/page.tsx",
+    "apps/admin/src/components/catalog/game-prizes.tsx",
+    "apps/admin/src/components/catalog/game-workspace.tsx",
+    "apps/admin/src/components/catalog/game.module.css",
     "apps/admin/src/components/catalog/login-gacha-workspace.tsx",
     "apps/admin/src/lib/catalog/login-gacha.ts",
     "apps/admin/test/login-gacha.test.tsx",
@@ -2422,6 +2428,7 @@ def validate_admin_skeleton(repository: Path, paths: Iterable[str]) -> None:
     prize_import_path = (
         "apps/admin/src/components/catalog/catalog-prize-import.tsx"
     )
+    game_prize_path = "apps/admin/src/components/catalog/game-prizes.tsx"
     catalog_cost_sources = {
         relative: (repository / relative).read_text(
             encoding="utf-8", errors="replace"
@@ -2433,9 +2440,19 @@ def validate_admin_skeleton(repository: Path, paths: Iterable[str]) -> None:
     if any(
         "cost_price" in source
         for relative, source in catalog_cost_sources.items()
-        if relative not in {rank_prize_path, profit_simulation_path, login_composition_path, prize_import_path}
+        if relative not in {rank_prize_path, profit_simulation_path, login_composition_path, prize_import_path, game_prize_path}
     ):
         raise PolicyFailure("apps/admin: Catalog read UI exposes prohibited cost_price")
+    game_prize_source = catalog_cost_sources.get(game_prize_path, "")
+    game_page = (repository / "apps/admin/src/app/catalog/game-gachas/page.tsx").read_text(encoding="utf-8")
+    if (
+        game_prize_source.count("cost_price") != 2
+        or "<td>{r.cost_price}</td>" not in game_prize_source
+        or "原価 {p.cost_price}" not in game_prize_source
+        or '<ProtectedAdminRoute permission="catalog.manage">' not in game_page
+        or '<GameWorkspace />' not in game_page
+    ):
+        raise PolicyFailure("apps/admin: Game CSV and Prize cost require scoped catalog management")
     prize_import_source = catalog_cost_sources.get(prize_import_path, "")
     if prize_import_source.count("cost_price") != 1 or 'cost_price: "原価"' not in prize_import_source:
         raise PolicyFailure("apps/admin: Prize import cost must remain exactly scoped")
@@ -3306,6 +3323,7 @@ def validate_v2_identity_boundary(repository: Path, paths: Iterable[str]) -> Non
         "2026_12_14_000123_add_grade_label_to_draw_results.php",
         "2026_12_15_000124_add_current_gacha_effect_series.php",
         "2026_12_15_000125_add_gacha_purchase_rights.php",
+        "2026_12_18_000126_add_game_gachas.php",
     ]
     if migration_files != expected_migrations:
         raise PolicyFailure("V2 Identity migration set is not exact")
@@ -4844,6 +4862,22 @@ def validate_v2_catalog_boundary(repository: Path, paths: Iterable[str]) -> None
         "/catalog/gacha-thumbnails": {"post"},
         "/catalog/gachas": {"get", "post"},
         "/catalog/gachas/core": {"post"},
+        "/catalog/game-gachas": {"get", "post"},
+        "/catalog/game-registry/games": {"post"},
+        "/catalog/game-registry/builds": {"post"},
+        "/catalog/game-registry/builds/{build_id}": {"put"},
+        "/catalog/game-gachas/{parent_id}": {"get", "put"},
+        "/catalog/game-gachas/{parent_id}/tiers": {"post"},
+        "/catalog/game-gachas/{parent_id}/tiers/{tier_id}": {"put"},
+        "/catalog/game-gachas/{parent_id}/tiers/{tier_id}/remove": {"post"},
+        "/catalog/game-gachas/{parent_id}/tiers/{tier_id}/preview": {"post"},
+        "/catalog/game-gachas/{parent_id}/tiers/{tier_id}/import": {"post"},
+        "/catalog/game-gachas/{parent_id}/preflight": {"post"},
+        "/catalog/game-gachas/{parent_id}/actions": {"post"},
+        "/catalog/game-gachas/{parent_id}/tiers/{tier_id}/versions/{gacha_version_id}/prizes": {"get"},
+        "/catalog/game-gachas/{parent_id}/tiers/{tier_id}/versions/{gacha_version_id}/prizes/{prize_id}/display": {"patch"},
+        "/catalog/game-gachas/{parent_id}/tiers/{tier_id}/versions/{gacha_version_id}/display-corrections/preview": {"post"},
+        "/catalog/game-gachas/{parent_id}/tiers/{tier_id}/versions/{gacha_version_id}/display-corrections/apply": {"post"},
         "/catalog/gacha-compositions": {"post"},
         "/catalog/gachas/{gacha_id}/composition": {"get", "put"},
         "/catalog/gachas/{gacha_id}/copy": {"get"},
@@ -4941,25 +4975,30 @@ def validate_v2_catalog_boundary(repository: Path, paths: Iterable[str]) -> None
     if actual_admin_catalog_methods != allowed_admin_catalog_methods:
         raise PolicyFailure("V2 Admin Catalog contract contains prohibited mutation")
     display_path = "/catalog/gachas/{gacha_id}/versions/{gacha_version_id}/prizes/{prize_id}/display"
-    display_patch = admin_bundle["paths"][display_path]["patch"]
-    display_schema = admin_bundle["components"]["schemas"].get("AdminPrizeDisplayPatch", {})
-    if (
-        display_patch.get("operationId") != "updateAdminPrizeDisplay"
-        or display_patch.get("security") != [{"adminSession": []}]
-        or display_patch.get("requestBody", {}).get("content", {}).get("application/json", {}).get("schema")
-        != {"$ref": "#/components/schemas/AdminPrizeDisplayPatch"}
-        or display_schema.get("additionalProperties") is not False
-        or display_schema.get("required") != ["expected_revision"]
-        or set(display_schema.get("properties", {})) != {"grade_label", "display_name", "expected_revision"}
-    ):
-        raise PolicyFailure("V2 Admin Catalog prize display patch exceeds its approved scope")
+    display_paths = {
+        display_path: "updateAdminPrizeDisplay",
+        "/catalog/game-gachas/{parent_id}/tiers/{tier_id}/versions/{gacha_version_id}/prizes/{prize_id}/display": "gameDisplay",
+    }
+    for approved_path, operation_id in display_paths.items():
+        display_patch = admin_bundle["paths"][approved_path]["patch"]
+        display_schema = admin_bundle["components"]["schemas"].get("AdminPrizeDisplayPatch", {})
+        if (
+            display_patch.get("operationId") != operation_id
+            or display_patch.get("security") != [{"adminSession": []}]
+            or display_patch.get("requestBody", {}).get("content", {}).get("application/json", {}).get("schema")
+            != {"$ref": "#/components/schemas/AdminPrizeDisplayPatch"}
+            or display_schema.get("additionalProperties") is not False
+            or display_schema.get("required") != ["expected_revision"]
+            or set(display_schema.get("properties", {})) != {"grade_label", "display_name", "expected_revision"}
+        ):
+            raise PolicyFailure("V2 Admin Catalog prize display patch exceeds its approved scope")
     admin_catalog_contract = json.dumps(
         {
             "paths": {
                 path: {
                     ("approved_draft_prize_removal" if method == "delete"
                      and path == "/catalog/gachas/{gacha_id}/versions/{gacha_version_id}/prizes/{prize_id}"
-                     else "version_prize_display" if method == "patch" and path == display_path
+                     else "version_prize_display" if method == "patch" and path in display_paths
                      else method): operation
                     for method, operation in value.items()
                 }

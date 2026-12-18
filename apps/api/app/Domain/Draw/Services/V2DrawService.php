@@ -133,6 +133,9 @@ final class V2DrawService
                         'The requested Gacha is not available.'
                     );
                 }
+                if ($gacha->gacha_type === 'game') {
+                    throw new V2DrawException('GACHA_NOT_DRAWABLE', 409, 'This Gacha is unavailable.');
+                }
                 $state = GachaDrawState::query()
                     ->where('id', $gacha->active_draw_state_id)
                     ->where('gacha_id', $gacha->id)

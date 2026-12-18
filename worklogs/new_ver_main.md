@@ -15520,3 +15520,45 @@ Verified the identical package step in the pinned amd64 Node image and
 confirmed installed versions for busybox, busybox-binsh and ssl_client.
 Record checks and review on the PR. No release or environment activation.
 Use a reviewed replacement pin if availability changes again.
+
+## 2026-12-18 GAMEADMIN-20261218 ゲームガチャ管理
+
+Issue none / R3 / Strict Change / Application Runtime Activation deferred
+Platform Codex / feat/GAMEADMIN-20261218 / isolated worktree / base 1001f12aa338f4a612fdcae4dcfdd35bb7da17c5
+
+管理者がゲームと版、親、段別の景品・表示訂正を管理し、1〜20段を一括で公開または予約できるようにしました。公開時に全段を再検査し、参照先を一度で切り替えます。管理権限は ManageCatalog。会員のゲーム抽選、Storefront、Public・Webhook契約、決済判定、配信基盤に変更はありません。
+
+- Admin API 2.0.0-alpha.52 に18操作を追加。gameList / gameRegister / gameBuild / gameEnable / gameCreate / gameDetail / gameEdit / gameAddTier / gameEditTier / gameRemoveTier / gamePreview / gameImport / gamePreflight / gameAct / gamePrizes / gameDisplay / gameCorrectionPlan / gameCorrect。既存の認証、CSRF、冪等性、監査、表示訂正を使用。ゲーム側は所属不一致を404 GAME_NOT_FOUND、形式違反を422 GAME_INVALID、版・公開・予約の競合を409 GAME_CONFLICTで拒否。CSVの行エラーはプレビューで確認でき、保存時は422。
+- V2CatalogReadService / V2LoginCatalogReadService は通常とログイン2種の絞り込みを維持。一覧の対象外で、UUID、コード、slugの該当詳細は404 CATALOG_NOT_FOUND。V2DrawService::create は通常・管理QA共に409 GACHA_NOT_DRAWABLE。V2QaPlanManagementService の対象から除外。
+- V2AdminCatalogReadService の通常一覧で段を非表示。V2AdminCatalogController::handle / mutation は段の単件操作を404 CATALOG_RESOURCE_NOT_FOUNDとする。履歴、コピー、版操作、単件公開・予約・取消・停止・再開・終了、確率選択・編集・検証・公開、ランク・動画、在庫、景品、通常CSV、単件・CSV表示訂正、購入権利照会・CSVを含む。QA保証は404 QA_GACHA_NOT_FOUND。V2GachaCompositionService::validate で game の作成は422 CATALOG_MUTATION_INVALID。
+- V2GachaCopyService::projection、構成・確率保存、V2CatalogMasterMutationService の動画設定・解除、景品編集、公開後表示、編集版選択、確率の親、公開・販売の事前確認と有効化ではログイン分岐を2種に限定。購入条件6項目は段に設定不可。V2GachaPurchaseRightReport は standard のみ。000125の購入条件、購入スナップショット、終了処理、TEST判定を維持。
+- 前進専用000126で10表追加。親UUIDとrevision、game_parent_idの所属、game_candidates、game_sets、game_releases・game_detailsの不変性と件数、game_schedulesの有効予約一意、game_products・game_buildsの不変キー、game_tags、game_eventsを管理。購入条件の関数を再定義しない。既存の種別、口数、在庫、ログイン所有・更新、確率の精度と公開、ランク固定・動画、抽選結果の制約はgameを明示的に扱う。通常・ログインの動画要件を維持。
+- game_parents.current_id を一度読み game_details.release_id で全段を取得。source_id は候補の作成元、次回は予約の release_id。明細UUIDから gacha_id・version_id・probability_id と版景品へ到達する。即時・予約確定時に版と確率版を published に固定し、切替時に同じ組の gacha_draw_states を作成または維持する。親の停止・終了、期間、available が利用可否を決める。将来の draw_requests は同じ状態と版・確率版、draw_results は同じ版景品、user_prizes はその結果を参照できる。会員の処理は未実装。
+- 1段・管理IDごとに景品を共有し、版景品の game_rank と published_rank_revision_id で動画なしの等級を固定。グレード・表示名は版別補正。確率は固定ステージと整数10^12単位、還元率はNUMERIC。販売前引当は0。V2CardInventoryService は引当だけから除き、保有・発送の集計を維持。
+- 予約取得は独立した短い SKIP LOCKED と取得別UUID。確定は親、予約、ゲーム版、段・版の順でロックし、成功・失敗とも取得トークンとDB現在時刻が期限未満であることを照合。期限切れの実行は失効も書かない。公開期間切れは有効な取得で判定。
+
+### 受入と検証
+
+1. 隔離PostgreSQLでGameAdminTestの通常14件661 assertions、別接続1件68 assertionsを実行。版条件、親所属、購入条件、確率、等級、明細のDB制約と失敗時の全体ロールバックを確認。
+2. 既存の単件ルートをルータから列挙し、直接HTTPで拒否を検証。通常・ログインの一覧と詳細、会員抽選、管理QAの共通抽選入口、表示訂正の所属、権限、CSRF、冪等性を確認。
+3. 通常・ログイン・ゲーム共存時の在庫一覧と棚卸スナップショットを別接続試験で比較し、引当が不変であることを確認。
+4. CSVの200・201件、容量、BOM、列、重複、画像参照、交換専用、精度、等級境界、グレード・表示訂正、同一景品の旧6等と新5等を確認。合成データの理論値97.999915566%と表示98.00%が一致。
+5. 兄弟段を含む不一致、警告つき下書き、古いプレビュー、両段の変更後の確定を確認。
+6. 段数0・1・20・21、全段準備中、9段の追加・除外と切替、旧明細、停止・再開・終了、処理途中の障害を確認。別接続の読取りで新旧が混ざらない。
+7. 予約後の編集、処理中の取消、再取得時の旧トークン、リース境界、公開期間との同時失効、想定改訂不一致、ワーカーコマンド、版の同時停止を検証。
+8. キー、版名、正の整数配列、相対パス、使用中・予約中の無効化拒否、版の切替・切り戻しを検証。
+9. 日次上限の0、負数拒否、公開後変更と公開改訂を越えた維持を確認。
+10. 親と版の操作記録、上限変更、予約失効、表示訂正を確認。
+11. 空DBと旧125適用済み・合成データありのDBで前進適用、再適用時に残件なし。202表の一覧、既存行と購入条件関数のチェックサムを照合。
+
+ローカル検証はOpenAPI 89件、bundle、Admin生成一致・typecheck・lint・build、DB検査103件、変更範囲・秘密情報検査を実施。Nodeはローカル22.22.3で22.24.0指定の警告あり。Admin単体は597件中592件が初回成功、時間切れ5件を含む4ファイル72件が単独再実行で成功。Chromiumでゲームの登録画面、CSV保存、競合の再取得、予約処理中の取消禁止、既存チャージ関連を確認。追加で実行した既存画面を含む45件中31件成功。景品登録2件のタイムアウトとランク画像幅12件の失敗は変更前の固定baseでも14件すべて同一で再現。対象外の既存課題として残し、判定基準は変更していない。
+
+PHPは初回メモリ不足後、隔離試験の上限を変更。関連477件の一括実行で458成功、専用環境等10スキップ、再適用エラー8件、性能失敗1件。DB関数の再作成を修正し、8件70 assertionsで成功。負荷を分離した1000口p95は1139.407msで既定基準を通過。専用DBでチャージの同時抽選17 assertions、ログインの並行処理86 assertions、抽選中の棚卸19 assertionsも個別に成功。通常・ログイン、権利集計・CSV、表示訂正、動画要件を検証。
+
+実データのCSVは未入手。入力、画像、試験利用者、権利は合成データ。ブラウザーは模擬API、Laravelは隔離DBで別々に検証。ゲームでの会員抽選、獲得後の交換・発送、実決済、実配信、後続の結合試験は対象外。専用DBを要求する他機能の負荷試験・アップグレード試験等は一括実行の成功数に含めない。共有DB、OLD Test、本番、定期実行、設定変更、リリースは未実施。
+
+### 運用と復旧
+
+共有環境への適用は保留。OLD Test は000125単独の統合条件があるため、000126との一括適用を前提にせず反映計画を別途検証する。運用承認後に画像ライブラリでゲームガチャのカテゴリと画像を既存機能で準備し、配信済みの版だけを登録する。API・AdminとDBの整合確認後、予約処理は php artisan v2:game-gachas:publish を定期実行する。今回は手動試験のみ。異常時は予約の実行と公開操作を止め、親を停止または検証済みの版に切り戻す。新しい履歴を保持し、DBの修正は前進のみ。
+
+ファイル単位の範囲、最終HEAD、CIとStrict Self-reviewの証跡はDraft PRに記録。今回の停止点はHumanレビュー待ち。Ready化・自動マージ・マージは行わない。

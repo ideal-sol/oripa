@@ -103,7 +103,7 @@ final class V2GachaCompositionService
                 throw $this->invalid();
             }
         }
-        $login = $input['gacha_type'] !== 'standard';
+        $login = in_array($input['gacha_type'], ['login_daily', 'signup_once'], true);
         if ($login) {
             if ($input['category_id'] !== null || $input['tag_ids'] !== [] || $input['total_count'] !== null
                 || $input['allowed_draw_counts'] !== [1]
@@ -265,11 +265,11 @@ final class V2GachaCompositionService
                 'total_quantity' => $prizeInput['initial_inventory'], 'available_quantity' => $prizeInput['initial_inventory'],
                 'awarded_count' => 0, 'withdrawn_quantity' => 0, 'lock_version' => 0, 'created_at' => $now, 'updated_at' => $now,
             ]);
-            if ($payload['gacha_type'] !== 'standard') {
+            if (in_array($payload['gacha_type'], ['login_daily', 'signup_once'], true)) {
                 $rates[$relationId] = V2FixedPercentage::parse($prizeInput['percentage']);
             }
         }
-        if ($payload['gacha_type'] !== 'standard') {
+        if (in_array($payload['gacha_type'], ['login_daily', 'signup_once'], true)) {
             $this->probabilities->save($versionId, $rates);
             DB::select('SELECT v2_login_validate_composition(?)', [$versionId]);
         }

@@ -1,0 +1,226 @@
+<?php
+
+namespace App\Domain\Catalog\Services;
+
+use Carbon\CarbonImmutable;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+
+final class V2GameRelease
+{
+    public function pending(string $id, bool $lock = false): ?object
+    {
+        return DB::table('game_schedules')->where('parent_id', $id)->whereIn('status', ['scheduled', 'processing'])
+            ->when($lock, fn ($q) => $q->lockForUpdate())->first();
+    }
+
+    public function build(string $id): void
+    {
+        if (! DB::table('game_builds')->where('id', $id)->lockForUpdate()->first()?->enabled) {
+            V2GameCatalog::conflict('使用できるゲーム版を指定してください。');
+        }
+    }
+
+    public function within(object $parent, string $time): bool
+    {
+        $at = CarbonImmutable::parse($time);
+
+        return $at->gte($parent->publish_start_at) && (! $parent->publish_end_at || $at->lt($parent->publish_end_at));
+    }
+
+    public static function mismatches(string $parent, ?int $except = null, ?int $price = null, array $rows = []): array
+    {
+        $seen = $warnings = [];
+        $check = function ($price, $row, $id, $points) use (&$seen, &$warnings) {
+            $place = "{$price}コイン {$row}行目";
+            if (isset($seen[$id]) && $points !== $seen[$id][1]) {
+                [$other, $amount] = $seen[$id];
+                $warnings[] = "{$id} の交換ポイントが異なります。{$other} は {$amount}、{$place} は {$points}";
+            }
+            $seen[$id] ??= [$place, $points];
+        };
+        $existing = DB::table('game_candidates as c')
+            ->join('catalog_gacha_version_prizes as r', 'r.gacha_version_id', '=', 'c.version_id')
+            ->join('catalog_prizes as p', 'p.id', '=', 'r.prize_id')->where('c.parent_id', $parent)
+            ->when($except, fn ($q) => $q->where('c.gacha_id', '<>', $except))->orderBy('c.gacha_id')->orderBy('r.id')
+            ->get(['c.price_points', 'r.game_csv_row', 'p.external_id', 'r.exchange_points']);
+        foreach ($existing as $row) {
+            $check($row->price_points, $row->game_csv_row, $row->external_id, $row->exchange_points);
+        }
+        foreach ($rows as $row) {
+            $check($price, $row['row'], $row['external_id'], $row['exchange_points']);
+        }
+
+        return $warnings;
+    }
+
+    public function issues(object $parent): array
+    {
+        $issues = [];
+        if ($parent->source_id !== $parent->current_id) {
+            $issues[] = '作成元と現在の公開改訂が異なります。履歴を比較し、候補を作り直してください。';
+        }
+        if (! DB::table('game_builds')->where('id', $parent->build_id)->where('enabled', true)->exists()) {
+            $issues[] = '使用できるゲーム版を指定してください。';
+        }
+        $tiers = DB::table('game_candidates as t')->leftJoin('game_sets as s', 't.version_id', '=', 's.version_id')
+            ->where('t.parent_id', $parent->id)->orderBy('t.gacha_id')->get();
+        if ($tiers->count() < 1 || $tiers->count() > 20) {
+            $issues[] = '公開する段は1〜20段です。';
+        }
+        if ($tiers->duplicates('price_points')->isNotEmpty()) {
+            $issues[] = '消費コインの重複を解消してください。';
+        }
+        foreach ($tiers as $t) {
+            if (! $t->version_id) {
+                $issues[] = $t->price_points.'コインの景品が未登録です。';
+                continue;
+            }
+            if ($t->rank_ids !== $parent->rank_ids || $t->rank_revisions !== $tiers->first()->rank_revisions) {
+                $issues[] = $t->price_points.'コインの等級対応をそろえてください。';
+            }
+            $check = DB::selectOne(<<<'SQL'
+                SELECT count(*) n, count(distinct r.id) prizes, sum(e.rate_units) units,
+                    bool_and(e.rate_units > 0 AND e.result_type='prize' AND r.game_rank IS NOT NULL
+                        AND a.is_public AND a.archived_at IS NULL AND a.media_type='image') valid
+                FROM catalog_probability_stages s JOIN catalog_probability_entries e ON e.probability_stage_id=s.id
+                JOIN catalog_gacha_version_prizes r ON r.id=e.gacha_version_prize_id
+                JOIN catalog_presentation_assets a ON a.id=r.presentation_asset_id
+                WHERE s.probability_version_id=? AND r.gacha_version_id=? AND s.code='__game_fixed_v1'
+                SQL, [$t->probability_id, $t->version_id]);
+            if ($check->n !== $t->prize_count || $check->prizes !== $check->n || ! $check->valid
+                || (int) $check->units !== V2FixedPercentage::SCALE) {
+                $issues[] = $t->price_points.'コインの景品・画像・確率を確認してください。';
+            }
+        }
+
+        return [...$issues, ...self::mismatches($parent->id)];
+    }
+
+    private function reset(object $p): void
+    {
+        $r = DB::table('game_releases')->where('id', $p->current_id)->first();
+        DB::table('game_candidates')->where('parent_id', $p->id)->delete();
+        if ($r) {
+            $columns = ['parent_id', 'gacha_id', 'version_id', 'price_points', 'sort_order', 'available'];
+            DB::table('game_candidates')->insertUsing($columns,
+                DB::table('game_details')->where('release_id', $r->id)->select($columns));
+        }
+        DB::table('game_parents')->where('id', $p->id)->update(['source_id' => $p->current_id,
+            'build_id' => $r->build_id ?? $p->build_id, 'rank_ids' => $r->rank_ids ?? $p->rank_ids]);
+    }
+
+    public function act(object $p, string $action, array $input): string
+    {
+        $schedule = $this->pending($p->id, true);
+        $parent = DB::table('game_parents')->where('id', $p->id);
+        if ($action === 'reset') {
+            $this->reset($p);
+
+            return $p->current_id ?? '';
+        }
+        if ($action === 'pause' || $action === 'resume') {
+            if (! $p->current_id || $p->paused === ($action === 'pause')) {
+                V2GameCatalog::conflict();
+            }
+            $parent->update(['paused' => $action === 'pause']);
+
+            return $p->current_id;
+        }
+        if ($action === 'end' || $action === 'cancel') {
+            if ($action === 'cancel' && $schedule?->status !== 'scheduled') {
+                V2GameCatalog::conflict('処理中または取消できない予約です。');
+            }
+            if ($schedule) {
+                $this->finish($schedule, 'cancelled', $action);
+            }
+            if ($action === 'end') {
+                $parent->update(['ended' => true]);
+            }
+
+            return $schedule->release_id ?? $p->current_id ?? '';
+        }
+        if (! in_array($action, ['publish', 'schedule', 'switch'], true)) {
+            V2GameCatalog::invalid();
+        }
+        if ($schedule) {
+            V2GameCatalog::conflict('先に予約を取り消してください。');
+        }
+        $switch = $action === 'switch';
+        $build = $switch ? $input['build_id'] : $p->build_id;
+        if (! $build || ($switch && ! $p->current_id)) {
+            V2GameCatalog::conflict();
+        }
+        $this->build($build);
+        $tiers = $this->lockTiers($p->id, $switch ? $p->current_id : null);
+        $at = $input['scheduled_at'] ?? null;
+        $now = DB::scalar('select clock_timestamp()');
+        if (($at && CarbonImmutable::parse($at)->lte($now)) || ! $this->within($p, $at ?? $now)) {
+            V2GameCatalog::conflict('公開期間内の日時を指定してください。予約は未来の日時に限ります。');
+        }
+        if (! $switch && ($issues = $this->issues($p))) {
+            V2GameCatalog::conflict($issues[0]);
+        }
+        $id = (string) Str::uuid7();
+        DB::table('game_releases')->insert(['id' => $id, 'parent_id' => $p->id, 'build_id' => $build,
+            'rank_ids' => $tiers[0]->rank_ids, 'rank_revisions' => $tiers[0]->rank_revisions, 'tier_count' => count($tiers)]);
+        foreach ($tiers as $tier) {
+            if ($tier->status === 'draft') {
+                DB::table('catalog_probability_versions')->where('id', $tier->probability_id)
+                    ->update(['status' => 'published', 'revision' => DB::raw('revision+1')]);
+                DB::table('catalog_gacha_versions')->where('id', $tier->version_id)->update(['status' => 'published',
+                    'published_probability_version_id' => $tier->probability_id, 'revision' => DB::raw('revision+1')]);
+            }
+            DB::table('game_details')->insert(['id' => Str::uuid7(), 'parent_id' => $p->id, 'release_id' => $id,
+                'gacha_id' => $tier->gacha_id, 'version_id' => $tier->version_id, 'probability_id' => $tier->probability_id,
+                'price_points' => $tier->price_points, 'sort_order' => $tier->sort_order, 'available' => $tier->available]);
+        }
+        if ($at) {
+            DB::table('game_schedules')->insert(['id' => Str::uuid7(), 'parent_id' => $p->id, 'release_id' => $id,
+                'expected_id' => $p->current_id, 'scheduled_at' => $at, 'status' => 'scheduled']);
+        } else {
+            $this->activate($p, $id, ! $switch);
+        }
+
+        return $id.' '.$build.' '.($at ?? '');
+    }
+
+    // Parent and schedule precede build, then old and new tiers in one stable order.
+    public function lockTiers(string $parent, ?string $release): array
+    {
+        DB::table('catalog_gachas')->where('game_parent_id', $parent)->orderBy('id')->lockForUpdate()->get(['id']);
+
+        return DB::table($release ? 'game_details as t' : 'game_candidates as t')
+            ->where($release ? 't.release_id' : 't.parent_id', $release ?? $parent)
+            ->join('game_sets as s', 's.version_id', '=', 't.version_id')
+            ->join('catalog_gacha_versions as v', 'v.id', '=', 's.version_id')
+            ->join('catalog_probability_versions as b', 'b.id', '=', 's.probability_id')
+            ->orderBy('t.gacha_id')->lock('FOR UPDATE OF v,b')->get(['t.*', 's.probability_id', 's.rank_ids', 's.rank_revisions', 'v.status'])->all();
+    }
+
+    public function activate(object $parent, string $release, bool $advance = false): void
+    {
+        $details = DB::table('game_details')->where('release_id', $release)->orderBy('gacha_id')->get();
+        $open = DB::table('gacha_draw_states')->whereIn('gacha_id',
+            DB::table('catalog_gachas')->where('game_parent_id', $parent->id)->select('id'))
+            ->whereIn('status', ['selling', 'paused'])->lockForUpdate()->pluck('gacha_version_id');
+        DB::table('gacha_draw_states')->whereIn('gacha_version_id', $open->diff($details->pluck('version_id')))
+            ->update(['status' => 'closed', 'closed_at' => DB::raw('clock_timestamp()'), 'close_reason' => 'superseded']);
+        foreach ($details as $t) {
+            if (! $open->contains($t->version_id)) {
+                DB::table('gacha_draw_states')->insert(['gacha_id' => $t->gacha_id, 'gacha_version_id' => $t->version_id,
+                    'probability_version_id' => $t->probability_id, 'total_count' => null, 'started_at' => DB::raw('clock_timestamp()'),
+                    'status' => 'selling']);
+            }
+        }
+        DB::table('game_parents')->where('id', $parent->id)->update(['current_id' => $release]
+            + ($advance ? ['source_id' => $release] : []));
+    }
+
+    public function finish(object $schedule, string $status, ?string $reason): void
+    {
+        DB::table('game_schedules')->where('id', $schedule->id)->update([
+            'status' => $status, 'reason' => $reason, 'claim_token' => null, 'lease_expires_at' => null,
+        ]);
+    }
+}

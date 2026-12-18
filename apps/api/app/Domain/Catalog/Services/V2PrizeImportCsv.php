@@ -8,7 +8,7 @@ final class V2PrizeImportCsv
 {
     public const HEADERS = ['管理ID', 'ランク', '枚数', '交換ポイント', '原価', '発送のみ', '表示順', 'カード名', 'グレード'];
 
-    public function parse(array $input, bool $apply, bool $display = false): array
+    public function parse(array $input, bool $apply, bool $display = false, bool $game = false): array
     {
         $required = ['file_name', 'content_base64', ...($display ? [] : ['expected_version_revision']), ...($apply ? ['plan_checksum'] : [])];
         if (array_diff($required, array_keys($input)) !== [] || array_diff(array_keys($input), $required) !== []
@@ -28,8 +28,15 @@ final class V2PrizeImportCsv
         $records = $this->records($content);
         $headers = array_shift($records)['values'] ?? [];
         $allowed = $display ? ['管理ID', 'グレード', 'カード名'] : self::HEADERS;
+        if ($game) {
+            $allowed = ['管理ID', '確率', '交換ポイント', '原価', '表示順', 'カード名', 'グレード'];
+            if (count($records) > 200 || array_diff($headers, $allowed) !== []
+                || array_diff(array_slice($allowed, 0, 4), $headers) !== []) {
+                $this->invalid('ゲーム用の列と200行の上限を確認してください。', 1);
+            }
+        }
         if (($display && (count($headers) < 2 || array_diff($headers, $allowed) !== []))
-            || array_diff($display ? ['管理ID'] : array_slice(self::HEADERS, 0, 5), $headers) !== [] || count($headers) !== count(array_unique($headers, SORT_STRING))) {
+            || (! $game && array_diff($display ? ['管理ID'] : array_slice(self::HEADERS, 0, 5), $headers) !== []) || count($headers) !== count(array_unique($headers, SORT_STRING))) {
             $this->invalid('必須見出しが不足しているか、見出しが重複しています。', 1);
         }
         $rows = [];

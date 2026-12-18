@@ -1142,7 +1142,7 @@ final class V2QaPlanManagementService
                 'The Gacha was not found.'
             );
         }
-        $query = DB::table('catalog_gachas')->where(
+        $query = DB::table('catalog_gachas')->where('gacha_type', '<>', 'game')->where(
             $isCode ? 'public_code' : 'public_id',
             $identifier
         );

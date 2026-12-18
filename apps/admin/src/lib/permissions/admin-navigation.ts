@@ -18,6 +18,7 @@ export type AdminRouteId =
   | "users-history"
   | "users-tags"
   | "gachas"
+  | "game-gachas"
   | "gachas-create"
   | "gachas-simulation"
   | "categories"
@@ -118,6 +119,7 @@ const ADMIN_ROUTE_ITEMS = validateRoutes([
   route("users-tags", "会員タグ", "/users/tags", "user.tag.read", "users", "available"),
   route("users-history", "ランク変動", "/users/history", null, "users", "available", "none", true),
   route("gachas", "一覧", "/catalog/gachas", "catalog.read", "gacha", "available"),
+  route("game-gachas", "ゲームガチャ", "/catalog/game-gachas", "catalog.manage", "gacha", "available"),
   route("gachas-create", "登録", "/catalog/gachas/new", "catalog.manage", "gacha", "scaffold"),
   route("gachas-simulation", "シミュレーション", "/catalog/gachas/simulation", null, "gacha", "scaffold", "none", true),
   route("categories", "カテゴリ", "/catalog/categories", "catalog.read", "catalog"),
@@ -166,6 +168,7 @@ export const ADMIN_NAVIGATION: readonly AdminNavigationNode[] = validateNavigati
   group("gacha", "ガチャ", "gacha", [
     "gachas",
     "gachas-create",
+    "game-gachas",
     "gachas-simulation",
     "categories",
     "tags",

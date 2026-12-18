@@ -1,0 +1,25 @@
+.game { min-width: 0; overflow-wrap: anywhere; }
+.body { display: grid; gap: 18px; min-width: 0; padding: 0; border: 0; margin: 0; }
+.body > * { min-width: 0; border: 1px solid var(--line); border-radius: 14px; padding: clamp(14px, 2vw, 24px); background: var(--surface); }
+.body h2 { margin: 0; font-size: 19px; }
+.body p, .body small { color: var(--muted); line-height: 1.65; font-size: 14px; }
+.body p[role="alert"] { color: var(--danger); }
+.body form, .line { display: flex; flex-wrap: wrap; gap: 12px; padding: 12px 0; align-items: center; }
+.body form { align-items: flex-end; }
+.body form + form, .line + .line, .body section > details { border-top: 1px solid var(--line); }
+.body form > p { flex-basis: 100%; }
+.body label { display: grid; gap: 6px; font-size: 14px; font-weight: 500; flex: 1 1 260px; min-width: 0; }
+.body label:has(input[type="checkbox"]) { display: flex; align-items: center; min-height: 42px; }
+.body input:not([type="checkbox"]), .body textarea, .body select {
+  padding: 9px 12px; border-radius: 8px; border: 1px solid #cbd2dd; min-height: 42px; width: 100%; min-width: 0; font: inherit; color: var(--ink);
+}
+.game button { background: var(--surface); border: 1px solid #cbd2dd; color: var(--ink); min-height: 42px; padding: 9px 16px; border-radius: 8px; font-weight: 600; cursor: pointer; }
+.game form button, .game nav button:nth-child(2) { background: var(--forest); color: white; border-color: var(--forest); }
+.game button:hover:not(:disabled) { border-color: var(--forest); box-shadow: 0 0 0 2px var(--forest-soft); }
+.game button:disabled { cursor: not-allowed; opacity: .55; }
+.game summary { cursor: pointer; font-weight: 600; padding: 12px 0; }
+.game a { text-decoration: underline; color: var(--forest-dark); }
+.scroll { max-height: 400px; overflow: auto; margin: 16px 0; }
+.scroll table { min-width: 100%; font-size: 14px; white-space: nowrap; }
+.scroll th, .scroll td { text-align: left; padding: 10px; border-bottom: 1px solid var(--line); }
+.scroll th { background: var(--surface-muted); position: sticky; top: 0; }

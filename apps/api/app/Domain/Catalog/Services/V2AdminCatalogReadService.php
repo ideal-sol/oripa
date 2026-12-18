@@ -265,6 +265,7 @@ final class V2AdminCatalogReadService
             'state' => 'gacha.state',
         ];
         $query = DB::table('catalog_gachas as gacha')
+            ->where('gacha.gacha_type', '<>', 'game')
             ->leftJoin('catalog_categories as category', 'category.id', '=', 'gacha.category_id')
             ->select([
                 'gacha.*',
@@ -330,6 +331,7 @@ final class V2AdminCatalogReadService
     ): array {
         $this->authorize($context);
         $row = DB::table('catalog_gachas as gacha')
+            ->where('gacha.gacha_type', '<>', 'game')
             ->leftJoin('catalog_categories as category', 'category.id', '=', 'gacha.category_id')
             ->where(function (Builder $query) use ($publicId): void {
                 $query->where('gacha.public_code', $publicId);
