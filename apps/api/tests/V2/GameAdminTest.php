@@ -20,6 +20,7 @@ use Tests\TestCase;
 
 final class GameAdminTest extends TestCase
 {
+    use GameCatalogCases;
     use GameRoundsCases;
     use GameConcurrencyCases;
 

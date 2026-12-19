@@ -13,7 +13,7 @@ import {
 import {
   createServerStorefrontClient,
 } from "@oripa/storefront-client/server";
-import { createStorefrontMemberRankClient, createStorefrontPaymentClient } from "@oripa/storefront-client";
+import { createStorefrontCatalogClient, createStorefrontDrawClient, createStorefrontMemberRankClient, createStorefrontPaymentClient } from "@oripa/storefront-client";
 import { PAYMENT_FOUNDATION_FIXTURES } from "../dist/payment-foundation.js";
 import {
   SiteManifestValidationError,
@@ -76,6 +76,7 @@ import {
   assertPublicRequestBoundary,
   assertResponseMetadata,
   assertServerSafeRequest,
+  PUBLIC_GAME_CATALOG_FIXTURES,
   PUBLIC_GAME_FIXTURES,
   createMockFetch,
 } from "../dist/index.js";
@@ -125,6 +126,31 @@ test("Testkit VersionとClient bundle metadataを一致させる", async () => {
     packageManifest.dependencies["@oripa/storefront-client"],
     `workspace:${packageManifest.version}`,
   );
+});
+
+test("game catalog and member history use the packaged read clients", async () => {
+  const mock = createMockFetch();
+  const client = createBrowserStorefrontClient({
+    base_url: "/api/v2", site_version: "1.0.0", default_timeout_ms: 1000, fetch: mock.fetch,
+  });
+  const catalog = createStorefrontCatalogClient(client);
+  const { page, detail, ended, lineup, hidden, history } = PUBLIC_GAME_CATALOG_FIXTURES;
+  const id = page.items[0].id;
+  const url = "/api/v2/game-gachas/" + id;
+  mock.enqueueJson({method: "GET", url: "/api/v2/game-gachas"}, {body: page});
+  assert.deepEqual((await catalog.listGameGachas()).data, page);
+  for (const body of [detail, ended]) {
+    mock.enqueueJson({method: "GET", url}, {body});
+    assert.deepEqual((await catalog.getGameGacha(id)).data, body);
+  }
+  const rev = detail.publicationRevisionId;
+  for (const body of [lineup, hidden]) {
+    mock.enqueueJson({method: "GET", url: url + "/lineups?betCoin=1000&publicationRevisionId=" + rev}, {body});
+    assert.deepEqual((await catalog.getGameLineup(id, 1000, rev)).data, body);
+  }
+  mock.enqueueJson({method: "GET", url: "/api/v2/me/game-draws"}, {body: history});
+  assert.deepEqual((await createStorefrontDrawClient(client).listGameDraws()).data, history);
+  mock.assertExhausted();
 });
 
 test("game recovery preserves typed stages, optional balances and uncertain responses", async () => {
@@ -1065,9 +1091,9 @@ test("Advertising fixtures keep validity minimal and new registration candidates
   assert.deepEqual(Object.keys(fixtures.external_new_user).sort(), ["authenticated", "provider", "purpose", "return_path", "user"]);
 });
 
-test("Public OpenAPIは3.1.1かつStripe決済を含むOperation 107件である", () => {
+test("Public OpenAPIは3.1.1かつStripe決済を含むOperation 111件である", () => {
   assert.equal(PUBLIC_CONTRACT_FIXTURE.openapi, "3.1.1");
-  assert.equal(PUBLIC_CONTRACT_FIXTURE.operation_count, 107);
+  assert.equal(PUBLIC_CONTRACT_FIXTURE.operation_count, 111);
   assert.ok(PUBLIC_CONTRACT_FIXTURE.operation_ids.includes("listPaymentMethods"));
   assert.ok(PUBLIC_CONTRACT_FIXTURE.operation_ids.includes("recordPaymentClientEvent"));
   assert.deepEqual(PUBLIC_CONTRACT_FIXTURE.operation_ids, [
@@ -1109,6 +1135,8 @@ test("Public OpenAPIは3.1.1かつStripe決済を含むOperation 107件である
     "getGacha",
     "getGachaBySlug",
     "getGachaPresentation",
+    "getGameGacha",
+    "getGameLineup",
     "getLineFriendState",
     "getLoginGacha",
     "getMyMemberRank",
@@ -1133,6 +1161,8 @@ test("Public OpenAPIは3.1.1かつStripe決済を含むOperation 107件である
     "listGachaCategories",
     "listGachaTags",
     "listGachas",
+    "listGameDraws",
+    "listGameGachas",
     "listLoginGachas",
     "listMemberRanks",
     "listMyPayments",
@@ -1355,6 +1385,7 @@ test("実Networkを使わず固定Export Surfaceだけを公開する", async ()
     "PUBLIC_FULFILLMENT_PROBLEM_FIXTURES",
     "PUBLIC_GACHA_CATALOG_DISPLAY_FIXTURES",
     "PUBLIC_GACHA_PRESENTATION_FIXTURE",
+    "PUBLIC_GAME_CATALOG_FIXTURES",
     "PUBLIC_GAME_FIXTURES",
     "PUBLIC_IDENTITY_RECOVERY_FIXTURE",
     "PUBLIC_LINE_FRIEND_STATE_FIXTURES",

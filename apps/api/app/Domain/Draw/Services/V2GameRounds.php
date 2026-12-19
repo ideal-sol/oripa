@@ -98,11 +98,7 @@ final class V2GameRounds
                 if ($op === 'balance') {
                     return $out;
                 }
-                // Period boundaries are materialized once under the same parent lock as publication.
-                if (DB::scalar('SELECT game_state(p,?) FROM game_parents p WHERE id=?', [$at->toISOString(), $id]) !== $p->public_state) {
-                    DB::table('game_parents')->where('id', $id)->update(['public_state' => DB::raw('public_state')]);
-                    $p = $query->first();
-                }
+                $p = \App\Domain\Catalog\Services\V2GameRead::observe($p, $at);
                 $recovery = $p->public_state === 'ended';
                 $buildId = ($recovery ? $p->recovery_id : null) ?? DB::table('game_releases')->where('id', $p->current_id)->value('build_id');
                 $build = DB::table('game_builds as b')->join('game_products as g', 'g.id', '=', 'b.game_id')
@@ -219,6 +215,8 @@ final class V2GameRounds
                 ->where('d.release_id', $parent->current_id)->where('d.price_points', $input['betCoin'])
                 ->where('d.available', true)->lockForUpdate()->first(['d.*', 'g.public_id as tier']);
             if ($detail) {
+                $version = DB::table('catalog_gacha_versions')->where('id', $detail->version_id)
+                    ->where('gacha_id', $detail->gacha_id)->where('status', 'published')->sharedLock()->firstOrFail();
                 $state = GachaDrawState::query()->where('gacha_id', $detail->gacha_id)
                     ->where('gacha_version_id', $detail->version_id)->where('probability_version_id', $detail->probability_id)
                     ->where('status', 'selling')->lockForUpdate()->first();
@@ -266,7 +264,7 @@ final class V2GameRounds
                 isset($modes['fixed']) && ! V2GameSelection::published($parent->current_id)
                     ->where('d.id', $detail->id)->where('p.public_id', $modes['fixed']->prize_id)->exists() => 'BET_UNAVAILABLE',
                 isset($modes['sms_off']) || ! $this->sms->isVerified($user) => 'SMS_REQUIRED',
-                ! $this->eligibility->eligibleForGame($user, $parent, $at) => 'NOT_ELIGIBLE',
+                ($snapshot = $this->eligibility->gameSnapshot($user, $parent, $version, $at)) === null => 'NOT_ELIGIBLE',
                 $this->points->wallet($user, $at)['total_points'] < $detail->price_points => 'INSUFFICIENT_BALANCE',
                 default => null,
             };
@@ -275,7 +273,7 @@ final class V2GameRounds
 
                 return self::error($reason, $input, $this->balance($user, $at, true));
             }
-            $round = $this->draws->awardGame($user, $key, $detail, $state, $at, $modes['fixed'] ?? null, isset($modes['short_storage']));
+            $round = $this->draws->awardGame($user, $key, $detail, $state, $at, $modes['fixed'] ?? null, isset($modes['short_storage']), $snapshot);
             $this->finalize($key, 'won', $at, null, $round->id);
             DB::table('game_rounds')->insert((array) $round);
             DB::table('game_recovery')->insert(['round_id' => $round->id]);

@@ -31,6 +31,133 @@ x-oripa-breaking-change:
 servers:
   - url: /api/v2
 paths:
+  /game-gachas:
+    get:
+      operationId: listGameGachas
+      summary: 公開ゲーム一覧
+      description: 匿名。カテゴリslugで絞り込み、sortOrder、idの昇順。次ページは同条件とnextCursorで取得し、idで重複排除。条件・並びが変われば先頭から取得。不正入力は422。
+      security: []
+      parameters:
+      - $ref: '#/components/parameters/CatalogLimit'
+      - $ref: '#/components/parameters/CatalogCursor'
+      - $ref: '#/components/parameters/CategorySlug'
+      responses:
+        '200':
+          description: 公開ゲーム一覧
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GameCatalogPage'
+        '422':
+          $ref: '#/components/responses/Problem'
+        default:
+          $ref: '#/components/responses/Problem'
+      x-idempotency: safe
+      x-rate-limit: none
+      x-cache-policy: no-store
+      x-stability: alpha
+  /game-gachas/{id}:
+    get:
+      operationId: getGameGacha
+      summary: 公開ゲーム詳細
+      description: 匿名。未公開は404、公開後の期間外は終了案内のみ。同一親でsessionとstateVersionを比較し古い側を再取得。同番号で状態・改訂が異なる場合は記録して両方再取得。
+      security: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: 公開ゲーム詳細
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GameCatalogDetail'
+        '404':
+          $ref: '#/components/responses/Problem'
+        default:
+          $ref: '#/components/responses/Problem'
+      x-idempotency: safe
+      x-rate-limit: none
+      x-cache-policy: no-store
+      x-stability: alpha
+  /game-gachas/{id}/lineups:
+    get:
+      operationId: getGameLineup
+      summary: 公開改訂の段別排出リスト
+      description: 匿名。未公開・終了・該当段なしは404。不正入力は422。改訂不一致は409 GAME_REVISION_CHANGED、詳細から再取得。非表示ならvisibleのみ。表示順、同順位は登録順で最大200枚を一括取得。
+      security: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: betCoin
+        in: query
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 2147483647
+      - name: publicationRevisionId
+        in: query
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: 公開改訂の段別排出リスト
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GameLineup'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+        '422':
+          $ref: '#/components/responses/Problem'
+        default:
+          $ref: '#/components/responses/Problem'
+      x-idempotency: safe
+      x-rate-limit: none
+      x-cache-policy: no-store
+      x-stability: alpha
+  /me/game-draws:
+    get:
+      operationId: listGameDraws
+      summary: 本人のゲーム抽選履歴
+      description: 本人専用。成立日時、roundIdの降順。nextCursorで続きを取得。通常結果への遷移は不可。景品名は現在の表示、グレードと交換ポイントは成立時。未認証401、権限不足403、不正入力422。
+      security:
+      - userSession: []
+      parameters:
+      - $ref: '#/components/parameters/CatalogLimit'
+      - $ref: '#/components/parameters/CatalogCursor'
+      responses:
+        '200':
+          description: 本人のゲーム抽選履歴
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GameHistoryPage'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '422':
+          $ref: '#/components/responses/Problem'
+        default:
+          $ref: '#/components/responses/Problem'
+      x-idempotency: safe
+      x-rate-limit: none
+      x-cache-policy: no-store
+      x-stability: alpha
   /game-gachas/{id}/session:
     get:
       operationId: gameSession
@@ -3245,6 +3372,336 @@ components:
           $ref: '#/components/schemas/GameRanks'
         available:
           type: boolean
+    GameActualReturn:
+      type: object
+      additionalProperties: false
+      required:
+      - startAt
+      - endExclusive
+      - count
+      - consumedCoin
+      - exchangePoints
+      - percent
+      - displayPercent
+      - unit
+      properties:
+        startAt:
+          type: string
+          format: date-time
+        endExclusive:
+          type: string
+          format: date-time
+        count:
+          type: string
+          pattern: ^[0-9]+$
+        consumedCoin:
+          type: string
+          pattern: ^[0-9]+$
+        exchangePoints:
+          type: string
+          pattern: ^[0-9]+$
+        percent:
+          type:
+          - string
+          - 'null'
+          pattern: ^[0-9]+[.][0-9]{18}$
+        displayPercent:
+          type:
+          - string
+          - 'null'
+          pattern: ^[0-9]+[.][0-9]$
+        unit:
+          type: string
+          enum:
+          - '%'
+      description: 直前の日本時間7日間（当日を除く）。件数・合計は十進文字列。率は両合計から計算し小数18桁、表示値は元の分数から小数1桁に四捨五入。0件のみ両方null。
+    GameCatalogCard:
+      type: object
+      additionalProperties: false
+      required:
+      - id
+      - title
+      - thumbnail
+      - minBetCoin
+      - maxBetCoin
+      - category
+      - tags
+      - publicState
+      - sortOrder
+      properties:
+        id:
+          type: string
+          format: uuid
+        title:
+          type: string
+        thumbnail:
+          $ref: '#/components/schemas/NullablePresentationAsset'
+        minBetCoin:
+          type: integer
+          minimum: 1
+          maximum: 2147483647
+        maxBetCoin:
+          type: integer
+          minimum: 1
+          maximum: 2147483647
+        category:
+          oneOf:
+          - $ref: '#/components/schemas/GachaCategory'
+          - type: 'null'
+        tags:
+          type: array
+          items:
+            $ref: '#/components/schemas/GachaTag'
+        publicState:
+          type: string
+          enum:
+          - selling
+          - paused
+        sortOrder:
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+    GameCatalogPage:
+      type: object
+      additionalProperties: false
+      required:
+      - items
+      - nextCursor
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/GameCatalogCard'
+        nextCursor:
+          type:
+          - string
+          - 'null'
+    GameCatalogBet:
+      type: object
+      additionalProperties: false
+      required:
+      - betCoin
+      - available
+      - showLineup
+      - actualReturn
+      properties:
+        betCoin:
+          type: integer
+          minimum: 1
+          maximum: 2147483647
+        available:
+          type: boolean
+        showLineup:
+          type: boolean
+        actualReturn:
+          $ref: '#/components/schemas/GameActualReturn'
+    GameLiveDetail:
+      type: object
+      additionalProperties: false
+      required:
+      - title
+      - thumbnail
+      - publicationRevisionId
+      - stateVersion
+      - publicState
+      - description
+      - notices
+      - howToPlay
+      - importantNotes
+      - publishStartAt
+      - publishEndAt
+      - bets
+      properties:
+        title:
+          type: string
+        thumbnail:
+          $ref: '#/components/schemas/NullablePresentationAsset'
+        publicationRevisionId:
+          type: string
+          format: uuid
+        stateVersion:
+          type: integer
+          minimum: 1
+          maximum: 9007199254740991
+        publicState:
+          type: string
+          enum:
+          - selling
+          - paused
+        description:
+          type:
+          - string
+          - 'null'
+        notices:
+          type:
+          - string
+          - 'null'
+        howToPlay:
+          type:
+          - string
+          - 'null'
+        importantNotes:
+          type:
+          - string
+          - 'null'
+        publishStartAt:
+          type: string
+          format: date-time
+        publishEndAt:
+          type:
+          - string
+          - 'null'
+          format: date-time
+        bets:
+          type: array
+          items:
+            $ref: '#/components/schemas/GameCatalogBet'
+          minItems: 1
+          maxItems: 20
+    GameEndedDetail:
+      type: object
+      additionalProperties: false
+      required:
+      - title
+      - thumbnail
+      - publicationRevisionId
+      - stateVersion
+      - publicState
+      properties:
+        title:
+          type: string
+        thumbnail:
+          $ref: '#/components/schemas/NullablePresentationAsset'
+        publicationRevisionId:
+          type: string
+          format: uuid
+        stateVersion:
+          type: integer
+          minimum: 1
+          maximum: 9007199254740991
+        publicState:
+          type: string
+          enum:
+          - ended
+    GameCatalogDetail:
+      oneOf:
+      - $ref: '#/components/schemas/GameLiveDetail'
+      - $ref: '#/components/schemas/GameEndedDetail'
+    GameLineupPrize:
+      type: object
+      additionalProperties: false
+      required:
+      - name
+      - gradeLabel
+      - rank
+      - exchangePoints
+      - image
+      properties:
+        name:
+          type: string
+        gradeLabel:
+          type:
+          - string
+          - 'null'
+        rank:
+          type: integer
+          minimum: 1
+          maximum: 6
+        exchangePoints:
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+        image:
+          $ref: '#/components/schemas/NullablePresentationAsset'
+    GameLineup:
+      oneOf:
+      - type: object
+        additionalProperties: false
+        required:
+        - visible
+        properties:
+          visible:
+            type: boolean
+            enum:
+            - false
+      - type: object
+        additionalProperties: false
+        required:
+        - visible
+        - publicationRevisionId
+        - betCoin
+        - prizes
+        properties:
+          visible:
+            type: boolean
+            enum:
+            - true
+          publicationRevisionId:
+            type: string
+            format: uuid
+          betCoin:
+            type: integer
+            minimum: 1
+            maximum: 2147483647
+          prizes:
+            type: array
+            items:
+              $ref: '#/components/schemas/GameLineupPrize'
+            maxItems: 200
+    GameHistoryItem:
+      type: object
+      additionalProperties: false
+      required:
+      - type
+      - roundId
+      - title
+      - betCoin
+      - occurredAt
+      - name
+      - gradeLabel
+      - exchangePoints
+      properties:
+        type:
+          type: string
+          enum:
+          - game
+        roundId:
+          type: string
+          format: uuid
+        title:
+          type: string
+        betCoin:
+          type: integer
+          minimum: 1
+          maximum: 2147483647
+        occurredAt:
+          type: string
+          format: date-time
+        name:
+          type: string
+        gradeLabel:
+          type:
+          - string
+          - 'null'
+        exchangePoints:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+    GameHistoryPage:
+      type: object
+      additionalProperties: false
+      required:
+      - items
+      - nextCursor
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/GameHistoryItem'
+        nextCursor:
+          type:
+          - string
+          - 'null'
     GameSession:
       type: object
       additionalProperties: false

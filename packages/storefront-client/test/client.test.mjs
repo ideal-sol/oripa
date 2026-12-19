@@ -247,6 +247,20 @@ test("advertising validity and optional identity candidates preserve exact input
   assert.equal(Object.hasOwn(calls.at(-1).body, "advertising_code"), false);
 });
 
+test("game reads preserve paging, amount and publication without a player key", async () => {
+  const paths = [];
+  const transport = { request: async ({ path }) => paths.push(path) };
+  const catalog = createStorefrontCatalogClient(transport);
+  await catalog.listGameGachas({ limit: 2, cursor: "opaque-parent", category: "sample" });
+  await catalog.getGameGacha("parent");
+  await catalog.getGameLineup("parent", 10, "revision");
+  await createStorefrontDrawClient(transport).listGameDraws({ cursor: "opaque-round" });
+  assert.deepEqual(paths, ["/game-gachas?limit=2&cursor=opaque-parent&category=sample", "/game-gachas/parent",
+    "/game-gachas/parent/lineups?betCoin=10&publicationRevisionId=revision", "/me/game-draws?cursor=opaque-round"]);
+  assert.throws(() => catalog.getGameLineup("parent", 1.5, "revision"), TypeError);
+  assert.throws(() => catalog.getGameGacha("../parent"), TypeError);
+});
+
 test("game transport never repeats a request or puts playerKey in a URL", async () => {
   const calls = [];
   const game = createBrowserGameClient({
@@ -795,7 +809,7 @@ test("Package公開面はPublic ContractだけでAdmin／Webhook Exportがない
   for (const operationId of [
     "listGachaCategories",
     "listGachaTags",
-    "listGachas",
+    "listGachas", "listGameGachas", "getGameGacha", "getGameLineup", "listGameDraws",
     "listPointProducts",
     "getGacha",
     "getGachaBySlug",

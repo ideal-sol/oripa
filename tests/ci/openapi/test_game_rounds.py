@@ -8,7 +8,29 @@ class GameRounds(unittest.TestCase):
         root = Path(__file__).resolve().parents[3]
         public = json.loads((root / "openapi/bundled/public.openapi.json").read_text())
         operations = {op["operationId"]: op for path, methods in public["paths"].items()
-                      if path.startswith("/game-gachas/") for op in methods.values()}
+                      if path.startswith("/game-gachas") for op in methods.values()}
+        for path, name in [("/game-gachas", "listGameGachas"), ("/game-gachas/{id}", "getGameGacha"),
+                           ("/game-gachas/{id}/lineups", "getGameLineup"), ("/me/game-draws", "listGameDraws")]:
+            self.assertEqual(set(public["paths"][path]), {"get"})
+            op = public["paths"][path]["get"]
+            self.assertEqual(op["operationId"], name)
+            history = name == "listGameDraws"
+            if not history:
+                self.assertEqual(operations.pop(name), op)
+            self.assertEqual(op["security"], [{"userSession": []}] if history else [])
+            self.assertEqual(op["x-cache-policy"], "no-store")
+            self.assertEqual(op["x-idempotency"], "safe")
+            self.assertEqual(op["x-rate-limit"], "none")
+            self.assertTrue({"200", "default"} <= set(op["responses"]))
+        schemas = public["components"]["schemas"]
+        self.assertIn("409", public["paths"]["/game-gachas/{id}/lineups"]["get"]["responses"])
+        self.assertEqual(set(schemas["GameLineup"]["oneOf"][0]["properties"]), {"visible"})
+        self.assertEqual(set(schemas["GameEndedDetail"]["properties"]),
+                         {"title", "thumbnail", "publicationRevisionId", "publicState", "stateVersion"})
+        for name in ("GameCatalogCard", "GameLiveDetail", "GameCatalogBet", "GameLineupPrize", "GameHistoryItem"):
+            self.assertFalse(schemas[name]["additionalProperties"])
+            self.assertTrue({"playerKey", "seed", "balanceCoin", "probability", "remaining", "cost_price",
+                             "return_percent", "external_id"}.isdisjoint(schemas[name]["properties"]))
         self.assertEqual(set(operations), {"gameSession", "gameBalance", "gameSpin",
                                            "gameRoundStatus", "gameRoundEnd", "gameCardAction"})
         for name, op in operations.items():

@@ -14,6 +14,7 @@ const contract = JSON.parse(source);
 const operations = {
   gameLifecycle: ["get","/catalog/game-registry/lifecycle"],
   gameRetire: ["post","/catalog/game-registry/builds/{build_id}/retire"],
+  gameReference: ["post","/catalog/game-gachas/{parent_id}/references"],
   gameRecovery: ["post","/catalog/game-gachas/{parent_id}/recovery"],
   gameConfirm: ["post","/catalog/game-gachas/{parent_id}/confirm"],
   gameProbe: ["post","/catalog/game-gachas/{parent_id}/probe"],

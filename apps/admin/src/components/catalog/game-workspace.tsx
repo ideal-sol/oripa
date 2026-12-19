@@ -6,11 +6,12 @@ import { AdminPageHeader } from "@/components/shell/admin-page-header";
 import { AdminApiClient, AdminApiError } from "@/lib/admin-api/client";
 import type {
   AdminCatalogCategory, AdminCatalogCollection, AdminCatalogRank, AdminCatalogTag, GameAction, GameCreate,
-  GameDetail, GameEvent, GameList, GameLifecycle, GameResult, GameSummary, GameTier,
+  GameReferencePlan, GameDetail, GameEvent, GameList, GameLifecycle, GameResult, GameSummary, GameTier,
 } from "@/lib/admin-api/generated";
 import { uploadGachaThumbnail } from "./catalog-gacha-forms";
 import { GameCompatibility, GameRetirement } from "./game-lifecycle";
 import { GameImport, GamePrizes } from "./game-prizes";
+import { References, TierResults, TierSettings, Warning, tierSettings } from "./game-settings";
 import styles from "./game.module.css";
 
 const client = new AdminApiClient();
@@ -20,7 +21,7 @@ const actions = { reset: "公開中の内容から作り直す", publish: "全�
 const eventLabels: Record<string, string> = { ...actions, Register: "ゲーム登録", Build: "版登録", Enable: "版の使用設定",
   Confirm: "互換確認", Recovery: "復旧版指定", Retire: "版の削除管理", Probe: "検証設定", ProbeStale: "固定景品の再設定が必要",
   Create: "作成", Edit: "編集", Import: "CSV保存", AddTier: "段の追加", RemoveTier: "段の除外",
-  EditTier: "段の変更", completed: "予約実行", expired: "予約失効" };
+  EditTier: "段の変更", Reference: "在庫参考値の直接変更", reference_apply: "在庫参考値の公開時処理", completed: "予約実行", expired: "予約失効" };
 const text = (form: FormData, key: string) => String(form.get(key) ?? "").trim();
 const tokyo = (date: string) => new Date(new Date(date).valueOf() + 32400000).toISOString().slice(0, 19);
 const iso = (time: string) => new Date(time + "+09:00").toISOString();
@@ -157,6 +158,7 @@ export function GameWorkspace() {
         {!data.list.parents.length && <p>登録されたゲームガチャはありません。</p>}
         {data.list.parents.map(p => <div key={p.id} className={styles.line}>
           <button onClick={() => run(() => open(p.id))}>{p.title}</button>
+          {p.stock_warnings?.map(item => <Warning key={item.external_id} item={item}/>)}
           <span>{status(p)}</span><span>{p.scheduled_at && tokyo(p.scheduled_at).replace("T", " ") + " JST"}</span>
         </div>)}
       </section>}
@@ -249,6 +251,7 @@ function Settings({ data, p, save }: { data: Data; p?: GameDetail; save: Save })
         const file = f.get("image") as File;
         const asset = file.size ? (await uploadGachaThumbnail(client, file, crypto.randomUUID())).data.id : p!.presentation_asset_id;
         const body: GameCreate = { title: text(f,"title"), description: text(f,"description") || null, notices: text(f,"notices") || null,
+          how_to_play: text(f,"how") || null, important_notes: text(f,"important") || null, sort_order: Number(text(f,"position")),
           daily_limit: Number(text(f,"limit")), publish_start_at: iso(text(f,"start")), publish_end_at: text(f,"end") ? iso(text(f,"end")) : null,
           presentation_asset_id: asset, category_id: category || null, tag_ids: tags,
           build_id: build || null, rank_ids: ranks };
@@ -257,6 +260,9 @@ function Settings({ data, p, save }: { data: Data; p?: GameDetail; save: Save })
     }}>
       <label>タイトル<input name="title" required defaultValue={p?.title} maxLength={191}/></label>
       <label>サムネイル{p && "（変更時のみ）"}<input type="file" name="image" accept="image/png,image/jpeg,image/webp,image/gif" required={!p}/></label>
+      <label>一覧の並び順<input type="number" name="position" min={0} max={2147483647} required defaultValue={p?.sort_order ?? 0}/></label>
+      <label>遊び方<textarea name="how" defaultValue={p?.how_to_play ?? ""} maxLength={10000}/></label>
+      <label>重要事項<textarea name="important" defaultValue={p?.important_notes ?? ""} maxLength={10000}/></label>
       <label>説明<textarea name="description" defaultValue={p?.description ?? ""} maxLength={10000}/></label>
       <label>注意事項<textarea name="notices" defaultValue={p?.notices ?? ""} maxLength={10000}/></label>
       <label>開始日時（日本時間）<input type="datetime-local" step="1" required name="start" defaultValue={tokyo(p?.publish_start_at ?? new Date().toISOString())}/></label>
@@ -304,16 +310,19 @@ function Changes({ p, builds }: { p: GameDetail; builds: GameList["builds"] }) {
 }
 
 function Editor({ p, data, run, save, reload }: { p: GameDetail; data: Data; run: Run; save: Save; reload: () => Promise<void> }) {
+  const [plans, setPlans] = useState<GameReferencePlan[]>([]);
+  const invalid = plans.some(v => v.action === "restart" && (v.value === null || !Number.isInteger(v.value) || v.value < 0 || v.value > 2147483647));
   const [checked, setChecked] = useState<GameDetail>();
   const [selected, select] = useState<GameTier>();
   const id = { parent_id: p.id };
   const rev = { expected_revision: p.revision };
   const build = (id: string | null) => data.list.builds.find(b => b.id === id)?.path ?? (id ? "未取得" : "未指定");
   const act = (action: GameAction["action"], args: Partial<GameAction> = {}) => {
-    if ((action === "publish" || action === "schedule") && (!checked || checked.issues.length || checked.revision !== p.revision)) return;
+    if ((action === "publish" || action === "schedule") && (invalid || !checked || checked.issues.length || checked.revision !== p.revision)) return;
     if (window.confirm(actions[action] + "を実行しますか？" + (action === "end" ? " 終了後は再開できません。" : ""))) {
       setChecked(undefined);
-      save(() => client.game("gameAct", id, { ...rev, action, ...args }));
+      const references = plans.length && (action === "publish" || action === "schedule") ? { references: plans } : {};
+      save(() => client.game("gameAct", id, { ...rev, action, ...args, ...references }));
     }
   };
   const locked = !!p.next_id;
@@ -328,6 +337,11 @@ function Editor({ p, data, run, save, reload }: { p: GameDetail; data: Data; run
         <button onClick={() => act("end")}>終了</button>
       </div>}
     </section>
+    {!!p.current_tiers?.length && <section><h2>公開中の段と還元率</h2>
+      {p.current_tiers.map(t => <TierResults key={t.id} tier={t}/>)}</section>}
+    <References p={p} plans={plans} scheduled={p.scheduled_at ? tokyo(p.scheduled_at).replace("T"," ") : undefined}
+      update={v => { setPlans(v); setChecked(undefined); }}
+      change={v => save(() => client.game("gameReference", id, { ...rev, ...v }))}/>
     {!ended && <>
       <details onChangeCapture={() => setChecked(undefined)}><summary>基本情報と候補の設定</summary><Settings data={data} p={p} save={save}/></details>
       <section onChangeCapture={() => setChecked(undefined)}><div className={styles.line}><h2>公開候補・{p.tiers.length}段</h2>{build(p.build_id)}
@@ -344,10 +358,11 @@ function Editor({ p, data, run, save, reload }: { p: GameDetail; data: Data; run
             <summary>{t.price_points.toLocaleString()}コイン　{t.available ? "利用可" : "準備中"}　{t.count}件　理論還元率 {t.return_percent ? t.return_percent+"%" : "未設定"}</summary>
             <form onSubmit={e => {
               const f = value(e);
-              save(() => client.game("gameEditTier", ids, { ...rev, sort_order: Number(text(f,"order")), available: f.has("available") }));
+              save(() => client.game("gameEditTier", ids, { ...rev, ...tierSettings(f,t), sort_order: Number(text(f,"order")), available: f.has("available") }));
             }}>
               <label>表示順<input required name="order" type="number" min="0" defaultValue={t.sort_order}/></label>
-              <label><input type="checkbox" name="available" defaultChecked={t.available}/> 利用可能</label><button>段の設定を保存</button>
+              <label><input type="checkbox" name="available" defaultChecked={t.available}/> 利用可能</label>
+              <TierSettings tier={t}/><button>段の設定を保存</button>
             </form>
             <div className={styles.line}>
               {t.version_id && <button onClick={() => select(t)}>景品・表示訂正</button>}
@@ -359,7 +374,11 @@ function Editor({ p, data, run, save, reload }: { p: GameDetail; data: Data; run
       </section>
       <section><h2>一括操作</h2>
         <p>段の追加・除外・利用可否と景品は公開時に一括で切り替わります。確定前に全段を確認してください。</p>
-        <button onClick={() => run(async () => {
+        {plans.map(v => <p key={v.external_id}>{v.external_id}　
+          {v.action === "restart" ? "再開 "+(v.value ?? "（未入力）") : v.action === "clear" ? "管理を解除"
+            : "管理中の場合のみCSV値で設定し直す "+p.references?.find(r => r.external_id === v.external_id)?.csv_value}</p>)}
+        {invalid && <p role="alert">再開時の残数を0から2147483647の整数で入力してください。</p>}
+        <button disabled={invalid} onClick={() => run(async () => {
           setChecked(undefined);
           const result = await client.game("gamePreflight", id, rev);
           if (result.id === p.id && result.revision === p.revision) setChecked(result);
@@ -391,7 +410,7 @@ function Editor({ p, data, run, save, reload }: { p: GameDetail; data: Data; run
       </summary>
         <small>{r.id}</small>
         {r.tiers.map(t => <div className={styles.line} key={t.id}>
-          {t.price_points}コイン　{t.available ? "利用可" : "準備中"}　{t.return_percent}%　版 {t.version_id}
+          <TierResults tier={t}/>
           <button onClick={() => select(t)}>景品・表示訂正</button>
         </div>)}
       </details>)}

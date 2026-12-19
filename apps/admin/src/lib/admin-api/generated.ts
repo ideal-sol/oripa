@@ -1,5 +1,5 @@
 // Generated from openapi/bundled/admin.openapi.json.
-// Contract SHA-256: 4028819b48e0143cb0cfa27ecded8be9658600cca43802962bcb3bcfda600e80
+// Contract SHA-256: 50c8d4805a2f852ee7e308bb2c04920ef7e9593aaf327c0197282856cf9fdf22
 // Do not edit manually.
 
 export const ADMIN_API_BASE_PATH = "/admin/api/v2" as const;
@@ -3055,23 +3055,28 @@ export type GameProductInput = { "key": string; "name": string; };
 export type GameBuildInput = { "game_id": string; "version": string; "interface_versions": Array<number>; "memo": string | null; };
 export type GameBuild = { "game_id": string; "version": string; "interface_versions": Array<number>; "memo": string | null; "id": string; "path": string; "enabled": boolean; "revision": number; "created_at": string; "registered_by": string; };
 export type GameEnable = { "expected_revision": number; "enabled": boolean; };
-export type GameCreate = { "title": string; "description": string | null; "notices": string | null; "presentation_asset_id": string; "category_id": string | null; "tag_ids": Array<string>; "daily_limit": number; "publish_start_at": string; "publish_end_at": string | null; "build_id": string | null; "rank_ids": Array<string>; };
-export type GameEdit = { "expected_revision": number; "title": string; "description": string | null; "notices": string | null; "presentation_asset_id": string; "category_id": string | null; "tag_ids": Array<string>; "daily_limit": number; "publish_start_at": string; "publish_end_at": string | null; "build_id": string | null; "rank_ids": Array<string>; };
+export type GameCreate = { "how_to_play"?: string | null; "important_notes"?: string | null; "sort_order"?: number; "title": string; "description": string | null; "notices": string | null; "presentation_asset_id": string; "category_id": string | null; "tag_ids": Array<string>; "daily_limit": number; "publish_start_at": string; "publish_end_at": string | null; "build_id": string | null; "rank_ids": Array<string>; };
+export type GameEdit = { "how_to_play"?: string | null; "important_notes"?: string | null; "sort_order"?: number; "expected_revision": number; "title": string; "description": string | null; "notices": string | null; "presentation_asset_id": string; "category_id": string | null; "tag_ids": Array<string>; "daily_limit": number; "publish_start_at": string; "publish_end_at": string | null; "build_id": string | null; "rank_ids": Array<string>; };
 export type GameRevision = { "expected_revision": number; };
-export type GameSummary = { "id": string; "title": string; "state": "draft" | "scheduled" | "live" | "paused" | "ended"; "revision": number; "current_id": string | null; "next_id": string | null; "scheduled_at": string | null; "processing": boolean; };
-export type GameTier = { "id": string; "price_points": number; "sort_order": number; "available": boolean; "version_id": string | null; "probability_id": string | null; "detail_id": string | null; "count": number; "return_percent": string | null; "ranks": Array<number>; };
-export type GameTierInput = { "expected_revision": number; "price_points": number; "sort_order": number; "available": boolean; };
-export type GameTierEdit = { "expected_revision": number; "sort_order": number; "available": boolean; };
-export type GameAction = { "expected_revision": number; "action": "reset" | "publish" | "schedule" | "switch" | "cancel" | "pause" | "resume" | "end"; "scheduled_at"?: string; "build_id"?: string; };
+export type GameSummary = { "stock_warnings"?: Array<GameReference>; "id": string; "title": string; "state": "draft" | "scheduled" | "live" | "paused" | "ended"; "revision": number; "current_id": string | null; "next_id": string | null; "scheduled_at": string | null; "processing": boolean; };
+export type GameTier = { "show_lineup"?: boolean; "conditions"?: GameTierConditions; "hidden_ids"?: Array<string>; "actual_return"?: GameActualReturn; "id": string; "price_points": number; "sort_order": number; "available": boolean; "version_id": string | null; "probability_id": string | null; "detail_id": string | null; "count": number; "return_percent": string | null; "ranks": Array<number>; };
+export type GameActualReturn = { "startAt": string; "endExclusive": string; "count": string; "consumedCoin": string; "exchangePoints": string; "percent": string | null; "displayPercent": string | null; "unit": "%"; };
+export type GameTierConditions = { "audience_code": "all_users" | "first_time_users" | "line_users"; "first_time_eligible_days": number; "member_rank_mode": "none" | "at_least" | "only" | "at_most"; "member_rank_level": number | null; "purchase_count_mode": "none" | "eq" | "gte" | "lt"; "purchase_count_value": number | null; "purchase_amount_mode": "none" | "eq" | "gte" | "lt"; "purchase_amount_value": number | null; };
+export type GameReference = { "external_id": string; "status": "never" | "active" | "cleared"; "remaining": number | null; "overdraw": number; "candidate": boolean; "csv_value": number | null; "pending_action": string | null; "pending_value": number | null; };
+export type GameReferencePlan = { "external_id": string; "action": "reset" | "clear" | "restart"; "value": number | null; };
+export type GameReferenceInput = { "expected_revision": number; "external_id": string; "action": "set" | "add" | "clear" | "restart"; "value": number | null; "expected_remaining": number | null; };
+export type GameTierInput = { "show_lineup"?: boolean; "conditions"?: GameTierConditions; "expected_revision": number; "price_points": number; "sort_order": number; "available": boolean; };
+export type GameTierEdit = { "show_lineup"?: boolean; "conditions"?: GameTierConditions; "hidden_ids"?: Array<string>; "expected_revision": number; "sort_order": number; "available": boolean; };
+export type GameAction = { "references"?: Array<GameReferencePlan>; "expected_revision": number; "action": "reset" | "publish" | "schedule" | "switch" | "cancel" | "pause" | "resume" | "end"; "scheduled_at"?: string; "build_id"?: string; };
 export type GameResult = { "data": { "id": string; "revision": number; "warnings": Array<string>; }; "idempotent_replay": boolean; };
 export type GameCsv = { "file_name": string; "content_base64": string; "expected_revision": number; };
 export type GameCsvApply = { "file_name": string; "content_base64": string; "expected_revision": number; "plan_checksum": string; };
-export type GamePlan = { "plan_checksum": string; "rows": Array<{ "row": number; "external_id": string; "name": string; "grade_label": string | null; "exchange_points": number; "cost_price": number; "rank": number; "percentage": string; }>; "totals": Array<{ "rank": number; "count": number; "percentage": string; }>; "percentage": string; "return_percent": string; "return_exact": string; "warnings": Array<string>; "errors": Array<string>; "error_csv_base64": string | null; };
+export type GamePlan = { "plan_checksum": string; "rows": Array<{ "reference_stock"?: number | null; "row": number; "external_id": string; "name": string; "grade_label": string | null; "exchange_points": number; "cost_price": number; "rank": number; "percentage": string; }>; "totals": Array<{ "rank": number; "count": number; "percentage": string; }>; "percentage": string; "return_percent": string; "return_exact": string; "warnings": Array<string>; "errors": Array<string>; "error_csv_base64": string | null; };
 export type GameList = { "parents": Array<GameSummary>; "games": Array<{ "id": string; "key": string; "name": string; }>; "builds": Array<GameBuild>; "events": Array<GameEvent>; };
 export type GameEvent = { "action": string; "created_at": string; "actor": string | null; "detail": string; };
 export type GameRelease = { "id": string; "build_id": string; "rank_ids": Array<string>; "tiers": Array<GameTier>; };
-export type GameDetail = { "id": string; "title": string; "state": "draft" | "scheduled" | "live" | "paused" | "ended"; "revision": number; "current_id": string | null; "next_id": string | null; "scheduled_at": string | null; "processing": boolean; "description": string | null; "notices": string | null; "presentation_asset_id": string; "category_id": string | null; "tag_ids": Array<string>; "daily_limit": number; "publish_start_at": string; "publish_end_at": string | null; "build_id": string | null; "rank_ids": Array<string>; "source_id": string | null; "tiers": Array<GameTier>; "issues": Array<string>; "releases": Array<GameRelease>; "events": Array<GameEvent>; };
-export type GamePrizes = { "prizes": Array<{ "id": string; "external_id": string; "registered_name": string; "display_name": string | null; "grade_label": string | null; "revision": number; "rank": number; "exchange_points": number; "cost_price": number; "percentage": string; }>; };
+export type GameDetail = { "current_tiers"?: Array<GameTier>; "references"?: Array<GameReference>; "how_to_play"?: string | null; "important_notes"?: string | null; "sort_order"?: number; "id": string; "title": string; "state": "draft" | "scheduled" | "live" | "paused" | "ended"; "revision": number; "current_id": string | null; "next_id": string | null; "scheduled_at": string | null; "processing": boolean; "description": string | null; "notices": string | null; "presentation_asset_id": string; "category_id": string | null; "tag_ids": Array<string>; "daily_limit": number; "publish_start_at": string; "publish_end_at": string | null; "build_id": string | null; "rank_ids": Array<string>; "source_id": string | null; "tiers": Array<GameTier>; "issues": Array<string>; "releases": Array<GameRelease>; "events": Array<GameEvent>; };
+export type GamePrizes = { "prizes": Array<{ "is_visible"?: boolean; "reference_stock"?: number | null; "id": string; "external_id": string; "registered_name": string; "display_name": string | null; "grade_label": string | null; "revision": number; "rank": number; "exchange_points": number; "cost_price": number; "percentage": string; }>; };
 export type AdminPrizeDisplayPatch = { "grade_label"?: string | null; "display_name"?: string | null; "expected_revision": number; };
 export type AdminPrizeDisplayResult = { "data": { "id": string; "grade_label": string | null; "display_name": string | null; "revision": number; }; "idempotent_replay": boolean; };
 export type AdminPrizeDisplayCsv = { "file_name": string; "content_base64": string; };
@@ -3088,6 +3093,11 @@ export const GAME_ROUTES = {
   "gameRetire": {
     "method": "POST",
     "path": "/catalog/game-registry/builds/{build_id}/retire",
+    "write": true
+  },
+  "gameReference": {
+    "method": "POST",
+    "path": "/catalog/game-gachas/{parent_id}/references",
     "write": true
   },
   "gameRecovery": {
@@ -3199,6 +3209,7 @@ export const GAME_ROUTES = {
 export interface GameOperations {
   gameLifecycle: { ids: {  }; input: undefined; output: GameLifecycle };
   gameRetire: { ids: { build_id: string }; input: GameRetireInput; output: GameResult };
+  gameReference: { ids: { parent_id: string }; input: GameReferenceInput; output: GameResult };
   gameRecovery: { ids: { parent_id: string }; input: GameRecoveryInput; output: GameResult };
   gameConfirm: { ids: { parent_id: string }; input: GameConfirmInput; output: GameResult };
   gameProbe: { ids: { parent_id: string }; input: GameProbeInput; output: GameResult };

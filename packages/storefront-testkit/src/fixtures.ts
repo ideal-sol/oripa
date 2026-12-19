@@ -38,6 +38,27 @@ export const PUBLIC_GAME_FIXTURES = Object.freeze({
     prizeActions: gameHeld.prizeActions, convertAllowed: false },
 } satisfies Record<string, GameResponse | PublicComponents["schemas"]["GameSession"] | PublicComponents["schemas"]["GameBalance"]>);
 
+const publicationRevisionId = PUBLIC_GAME_FIXTURES.session.publicationRevisionId;
+const gameTitle = { title: "Sample", thumbnail: null };
+type GameSchemas = PublicComponents["schemas"];
+export const PUBLIC_GAME_CATALOG_FIXTURES = Object.freeze({
+  page: { items: [{ ...gameTitle, id: "00000000-0000-4000-8000-000000000001", minBetCoin: 1000, maxBetCoin: 1000,
+    publicState: "selling", category: null, tags: [], sortOrder: 0 }], nextCursor: null } satisfies GameSchemas["GameCatalogPage"],
+  detail: { ...gameTitle, publicationRevisionId, stateVersion: 1, publicState: "selling",
+    description: null, notices: null, howToPlay: null, importantNotes: null, publishStartAt: "2026-12-01T00:00:00+09:00",
+    publishEndAt: null, bets: [{ betCoin: 1000, available: true, showLineup: true, actualReturn: {
+      startAt: "2026-12-09T00:00:00+09:00", endExclusive: "2026-12-16T00:00:00+09:00", count: "1",
+      consumedCoin: "1000", exchangePoints: "100", percent: "10.000000000000000000", displayPercent: "10.0", unit: "%",
+    } }] } satisfies GameSchemas["GameCatalogDetail"],
+  ended: { ...gameTitle, publicationRevisionId, stateVersion: 2, publicState: "ended" } satisfies GameSchemas["GameCatalogDetail"],
+  hidden: { visible: false } satisfies GameSchemas["GameLineup"],
+  lineup: { visible: true, publicationRevisionId, betCoin: 1000, prizes: [
+    { name: "Sample", image: null, gradeLabel: null, rank: 6, exchangePoints: 100 },
+  ] } satisfies GameSchemas["GameLineup"],
+  history: { items: [{ type: "game", roundId: gameIds.roundId, title: "Sample", betCoin: 1000, name: "Sample",
+    occurredAt: "2026-12-10T10:00:00+09:00", gradeLabel: null, exchangePoints: 100 }], nextCursor: null } satisfies GameSchemas["GameHistoryPage"],
+});
+
 export const PUBLIC_ACCOUNT_CLOSURE_FIXTURES = Object.freeze({
   password: { data: { point_balance: 12500, unclaimed_prize_count: 3, shipping_in_progress_count: 1,
     can_close: true, blocked_reason: null, verification_method: "password", masked_email: null } },

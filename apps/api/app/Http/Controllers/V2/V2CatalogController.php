@@ -21,6 +21,26 @@ final class V2CatalogController
     ) {
     }
 
+    public function games(Request $request, ?string $id = null): JsonResponse
+    {
+        $read = app(\App\Domain\Catalog\Services\V2GameRead::class);
+        $operation = $request->route()->getName();
+        try {
+            $data = match ($operation) {
+                'v2.public.games.index' => $read->listing($request->query()),
+                'v2.public.games.history' => $read->history(Auth::guard('v2_user')->user()?->id
+                    ?? throw new V2CatalogException('LOGIN_REQUIRED', 401, 'ログインしてください。'), $request->query()),
+                'v2.public.games.lineup' => $read->published($id, $request->query()),
+                'v2.public.games.detail' => $request->query() === [] ? $read->published($id, null)
+                    : throw new V2CatalogException('INVALID_GAME_INPUT', 422, '取得条件を確認してください。'),
+            };
+
+            return $this->success($data, $request, 'private, no-store');
+        } catch (V2CatalogException $exception) {
+            return $this->problem($request, $exception);
+        }
+    }
+
     public function loginGachas(Request $request): JsonResponse
     {
         $response = $this->success(app(V2LoginCatalogReadService::class)->listing($this->verifiedUser()), $request, 'private, no-store');

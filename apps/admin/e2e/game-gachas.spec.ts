@@ -521,3 +521,69 @@ test("preflight shows the blocking build and discards a stale success on conflic
   await expect(publish).toHaveCount(0);
   expect(attempts).toBe(1);
 });
+
+for (const width of [390, 1440]) {
+  test("game catalog, conditions, stock and release at " + width, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    page.on("dialog", dialog => dialog.accept());
+    const { mock, click, saved } = await candidate(page);
+    const row = { external_id: "CARD-001", status: "active", candidate: true, csv_value: 30,
+      remaining: -1, overdraw: 1, pending_action: null, pending_value: null };
+    const bet = { id: tier, version_id: v3, price_points: 1000, available: true, sort_order: 1, count: 1,
+      return_percent: "85.00", show_lineup: true, hidden_ids: [] };
+    Object.assign(mock.parent, { state: "live", current_id: v3, references: [row], stock_warnings: [row], build_id: v2,
+      tiers: [bet], current_tiers: [{ ...bet, actual_return: { startAt: "2026-12-09T00:00:00+09:00",
+        endExclusive: "2026-12-16T00:00:00+09:00", count: "2", consumedCoin: "2000", exchangePoints: "1500",
+        displayPercent: "75.0" } }], events: [{ action: "Reference", detail: "CARD-001 set", actor: tier,
+        created_at: "2026-12-15T00:00:00Z" }] });
+    const writes: Record<string, unknown>[] = [];
+    await page.route(/\/(tiers\/[^/]+|actions|preflight|references)$/u, async route => {
+      const path = route.request().url();
+      if (path.endsWith("/preflight")) return route.fulfill({ json: mock.parent });
+      const body = route.request().postDataJSON();
+      writes.push(body);
+      if (path.endsWith("/actions")) {
+        Object.assign(mock.parent, { next_id: tier, scheduled_at: body.scheduled_at });
+        Object.assign(row, { pending_action: "reset", pending_value: 30 });
+      }
+      return route.fulfill({ json: { data: { id, revision: ++mock.parent.revision, warnings: [] } } });
+    });
+    await click("一覧を更新");
+    await expect(page.getByText(/在庫参考値の警告.*超過 1/u)).toBeVisible();
+    await click(mock.parent.title);
+    await expect(page.getByText(/理論還元率 85.00%.*実績還元率 75.0%/u)).toBeVisible();
+    await page.locator("summary").filter({ hasText: "基本情報と候補の設定" }).click();
+    await page.getByLabel("遊び方").fill("手順 A");
+    await page.getByLabel("重要事項").fill("項目 B");
+    await click("設定を保存");
+    await saved();
+    expect(mock.writes[0]).toMatchObject({ how_to_play: "手順 A", important_notes: "項目 B" });
+    await page.locator("summary").filter({ hasText: "1,000コイン" }).click();
+    await page.getByLabel("一覧を表示する").uncheck();
+    await page.getByLabel(/非表示カードの管理ID/u).fill("CARD-001");
+    await page.locator("summary").filter({ hasText: "対象者条件" }).click();
+    await page.locator('[name="member_rank_mode"]').selectOption("only");
+    await page.locator('[name="member_rank_level"]').fill("4");
+    await page.locator('[name="purchase_count_mode"]').selectOption("gte");
+    await page.locator('[name="purchase_count_value"]').fill("2");
+    await click("段の設定を保存");
+    await saved();
+    expect(writes[0]).toMatchObject({ show_lineup: false, hidden_ids: ["CARD-001"], conditions: {
+      member_rank_mode: "only", member_rank_level: 4, purchase_count_mode: "gte", purchase_count_value: 2,
+    } });
+    await page.getByLabel("次の一括公開・予約").selectOption("reset");
+    await click("公開前の確認");
+    await page.getByLabel("予約日時（日本時間）", { exact: true }).fill("2027-01-12T12:00");
+    await click("全段を予約");
+    await expect(page.getByText(/JST の予約.*設定し直す 30/u)).toBeVisible();
+    expect(writes[1]).toMatchObject({ action: "schedule", references: [{ external_id: row.external_id, action: "reset", value: null }] });
+    await page.getByLabel("直接操作").selectOption("add");
+    await page.getByLabel("追加する数").fill("12");
+    await click("今すぐ反映");
+    await saved();
+    expect(writes[2]).toMatchObject({ action: "add", value: 12, expected_remaining: -1 });
+    await page.locator("summary").filter({ hasText: "操作の記録" }).click();
+    await expect(page.getByText(/在庫参考値の直接変更.*CARD-001 set/u)).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  });
+}

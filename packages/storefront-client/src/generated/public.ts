@@ -4,6 +4,86 @@
  */
 
 export interface paths {
+    "/game-gachas": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 公開ゲーム一覧
+         * @description 匿名。カテゴリslugで絞り込み、sortOrder、idの昇順。次ページは同条件とnextCursorで取得し、idで重複排除。条件・並びが変われば先頭から取得。不正入力は422。
+         */
+        get: operations["listGameGachas"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/game-gachas/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 公開ゲーム詳細
+         * @description 匿名。未公開は404、公開後の期間外は終了案内のみ。同一親でsessionとstateVersionを比較し古い側を再取得。同番号で状態・改訂が異なる場合は記録して両方再取得。
+         */
+        get: operations["getGameGacha"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/game-gachas/{id}/lineups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 公開改訂の段別排出リスト
+         * @description 匿名。未公開・終了・該当段なしは404。不正入力は422。改訂不一致は409 GAME_REVISION_CHANGED、詳細から再取得。非表示ならvisibleのみ。表示順、同順位は登録順で最大200枚を一括取得。
+         */
+        get: operations["getGameLineup"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/game-draws": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 本人のゲーム抽選履歴
+         * @description 本人専用。成立日時、roundIdの降順。nextCursorで続きを取得。通常結果への遷移は不可。景品名は現在の表示、グレードと交換ポイントは成立時。未認証401、権限不足403、不正入力422。
+         */
+        get: operations["listGameDraws"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/game-gachas/{id}/session": {
         parameters: {
             query?: never;
@@ -1871,6 +1951,106 @@ export interface components {
             betCoin: number;
             ranks: components["schemas"]["GameRanks"];
             available: boolean;
+        };
+        /** @description 直前の日本時間7日間（当日を除く）。件数・合計は十進文字列。率は両合計から計算し小数18桁、表示値は元の分数から小数1桁に四捨五入。0件のみ両方null。 */
+        GameActualReturn: {
+            /** Format: date-time */
+            startAt: string;
+            /** Format: date-time */
+            endExclusive: string;
+            count: string;
+            consumedCoin: string;
+            exchangePoints: string;
+            percent: string | null;
+            displayPercent: string | null;
+            /** @enum {string} */
+            unit: "%";
+        };
+        GameCatalogCard: {
+            /** Format: uuid */
+            id: string;
+            title: string;
+            thumbnail: components["schemas"]["NullablePresentationAsset"];
+            minBetCoin: number;
+            maxBetCoin: number;
+            category: components["schemas"]["GachaCategory"] | null;
+            tags: components["schemas"]["GachaTag"][];
+            /** @enum {string} */
+            publicState: "selling" | "paused";
+            sortOrder: number;
+        };
+        GameCatalogPage: {
+            items: components["schemas"]["GameCatalogCard"][];
+            nextCursor: string | null;
+        };
+        GameCatalogBet: {
+            betCoin: number;
+            available: boolean;
+            showLineup: boolean;
+            actualReturn: components["schemas"]["GameActualReturn"];
+        };
+        GameLiveDetail: {
+            title: string;
+            thumbnail: components["schemas"]["NullablePresentationAsset"];
+            /** Format: uuid */
+            publicationRevisionId: string;
+            stateVersion: number;
+            /** @enum {string} */
+            publicState: "selling" | "paused";
+            description: string | null;
+            notices: string | null;
+            howToPlay: string | null;
+            importantNotes: string | null;
+            /** Format: date-time */
+            publishStartAt: string;
+            /** Format: date-time */
+            publishEndAt: string | null;
+            bets: components["schemas"]["GameCatalogBet"][];
+        };
+        GameEndedDetail: {
+            title: string;
+            thumbnail: components["schemas"]["NullablePresentationAsset"];
+            /** Format: uuid */
+            publicationRevisionId: string;
+            stateVersion: number;
+            /** @enum {string} */
+            publicState: "ended";
+        };
+        GameCatalogDetail: components["schemas"]["GameLiveDetail"] | components["schemas"]["GameEndedDetail"];
+        GameLineupPrize: {
+            name: string;
+            gradeLabel: string | null;
+            rank: number;
+            exchangePoints: number;
+            image: components["schemas"]["NullablePresentationAsset"];
+        };
+        GameLineup: {
+            /** @enum {boolean} */
+            visible: false;
+        } | {
+            /** @enum {boolean} */
+            visible: true;
+            /** Format: uuid */
+            publicationRevisionId: string;
+            betCoin: number;
+            prizes: components["schemas"]["GameLineupPrize"][];
+        };
+        GameHistoryItem: {
+            /** @enum {string} */
+            type: "game";
+            /** Format: uuid */
+            roundId: string;
+            title: string;
+            betCoin: number;
+            /** Format: date-time */
+            occurredAt: string;
+            name: string;
+            gradeLabel: string | null;
+            exchangePoints: number;
+        };
+        GameHistoryPage: {
+            items: components["schemas"]["GameHistoryItem"][];
+            nextCursor: string | null;
         };
         GameSession: {
             /** @enum {string} */
@@ -3867,6 +4047,112 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    listGameGachas: {
+        parameters: {
+            query?: {
+                limit?: components["parameters"]["CatalogLimit"];
+                cursor?: components["parameters"]["CatalogCursor"];
+                category?: components["parameters"]["CategorySlug"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 公開ゲーム一覧 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GameCatalogPage"];
+                };
+            };
+            422: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getGameGacha: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 公開ゲーム詳細 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GameCatalogDetail"];
+                };
+            };
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getGameLineup: {
+        parameters: {
+            query: {
+                betCoin: number;
+                publicationRevisionId: string;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 公開改訂の段別排出リスト */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GameLineup"];
+                };
+            };
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listGameDraws: {
+        parameters: {
+            query?: {
+                limit?: components["parameters"]["CatalogLimit"];
+                cursor?: components["parameters"]["CatalogCursor"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 本人のゲーム抽選履歴 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GameHistoryPage"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
     gameSession: {
         parameters: {
             query?: never;

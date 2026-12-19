@@ -762,6 +762,39 @@ paths:
                 $ref: '#/components/schemas/GameDetail'
         default:
           $ref: '#/components/responses/Problem'
+  /catalog/game-gachas/{parent_id}/references:
+    post:
+      operationId: gameReference
+      summary: 在庫参考値の修正・補充・解除・再開（catalog.manage）
+      x-idempotency: required
+      x-rate-limit: none
+      x-cache-policy: no-store
+      x-stability: alpha
+      security:
+      - adminSession: []
+      parameters:
+      - name: parent_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GameReferenceInput'
+      responses:
+        '200':
+          description: 在庫参考値の修正・補充・解除・再開（catalog.manage）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GameResult'
+        default:
+          $ref: '#/components/responses/Problem'
   /catalog/game-gachas/{parent_id}/actions:
     post:
       operationId: gameAct
@@ -7760,6 +7793,20 @@ components:
       - build_id
       - rank_ids
       properties:
+        how_to_play:
+          type:
+          - string
+          - 'null'
+          maxLength: 10000
+        important_notes:
+          type:
+          - string
+          - 'null'
+          maxLength: 10000
+        sort_order:
+          type: integer
+          minimum: 0
+          maximum: 2147483647
         title:
           type: string
           minLength: 1
@@ -7831,6 +7878,20 @@ components:
       - build_id
       - rank_ids
       properties:
+        how_to_play:
+          type:
+          - string
+          - 'null'
+          maxLength: 10000
+        important_notes:
+          type:
+          - string
+          - 'null'
+          maxLength: 10000
+        sort_order:
+          type: integer
+          minimum: 0
+          maximum: 2147483647
         expected_revision:
           type: integer
           minimum: 1
@@ -7912,6 +7973,10 @@ components:
       - scheduled_at
       - processing
       properties:
+        stock_warnings:
+          type: array
+          items:
+            $ref: '#/components/schemas/GameReference'
         id:
           type: string
           format: uuid
@@ -7963,6 +8028,18 @@ components:
       - return_percent
       - ranks
       properties:
+        show_lineup:
+          type: boolean
+        conditions:
+          $ref: '#/components/schemas/GameTierConditions'
+        hidden_ids:
+          type: array
+          items:
+            type: string
+          maxItems: 200
+          uniqueItems: true
+        actual_return:
+          $ref: '#/components/schemas/GameActualReturn'
         id:
           type: string
           format: uuid
@@ -8003,6 +8080,227 @@ components:
           type: array
           items:
             type: integer
+    GameActualReturn:
+      type: object
+      additionalProperties: false
+      required:
+      - startAt
+      - endExclusive
+      - count
+      - consumedCoin
+      - exchangePoints
+      - percent
+      - displayPercent
+      - unit
+      properties:
+        startAt:
+          type: string
+          format: date-time
+        endExclusive:
+          type: string
+          format: date-time
+        count:
+          type: string
+          pattern: ^[0-9]+$
+        consumedCoin:
+          type: string
+          pattern: ^[0-9]+$
+        exchangePoints:
+          type: string
+          pattern: ^[0-9]+$
+        percent:
+          type:
+          - string
+          - 'null'
+          pattern: ^[0-9]+[.][0-9]{18}$
+        displayPercent:
+          type:
+          - string
+          - 'null'
+          pattern: ^[0-9]+[.][0-9]$
+        unit:
+          type: string
+          enum:
+          - '%'
+      description: 直前の日本時間7日間（当日を除く）。件数・合計は十進文字列。率は両合計から計算し小数18桁、表示値は元の分数から小数1桁に四捨五入。0件のみ両方null。
+    GameTierConditions:
+      type: object
+      additionalProperties: false
+      required:
+      - audience_code
+      - first_time_eligible_days
+      - member_rank_mode
+      - member_rank_level
+      - purchase_count_mode
+      - purchase_count_value
+      - purchase_amount_mode
+      - purchase_amount_value
+      properties:
+        audience_code:
+          type: string
+          enum:
+          - all_users
+          - first_time_users
+          - line_users
+        first_time_eligible_days:
+          type: integer
+          minimum: 1
+          maximum: 365
+        member_rank_mode:
+          type: string
+          enum:
+          - none
+          - at_least
+          - only
+          - at_most
+        member_rank_level:
+          type:
+          - integer
+          - 'null'
+          minimum: 1
+          maximum: 7
+        purchase_count_mode:
+          type: string
+          enum:
+          - none
+          - eq
+          - gte
+          - lt
+        purchase_count_value:
+          type:
+          - integer
+          - 'null'
+          minimum: 0
+          maximum: 1000000
+        purchase_amount_mode:
+          type: string
+          enum:
+          - none
+          - eq
+          - gte
+          - lt
+        purchase_amount_value:
+          type:
+          - integer
+          - 'null'
+          minimum: 0
+          maximum: 9007199254740991
+      allOf:
+      - $ref: '#/components/schemas/AdminGachaPurchaseConditions'
+    GameReference:
+      type: object
+      additionalProperties: false
+      required:
+      - external_id
+      - status
+      - remaining
+      - overdraw
+      - candidate
+      - csv_value
+      - pending_action
+      - pending_value
+      properties:
+        external_id:
+          type: string
+          minLength: 1
+          maxLength: 191
+        status:
+          type: string
+          enum:
+          - never
+          - active
+          - cleared
+        remaining:
+          type:
+          - integer
+          - 'null'
+          minimum: -9007199254740991
+          maximum: 9007199254740991
+        overdraw:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+        candidate:
+          type: boolean
+        csv_value:
+          type:
+          - integer
+          - 'null'
+          minimum: 0
+          maximum: 2147483647
+        pending_action:
+          type:
+          - string
+          - 'null'
+        pending_value:
+          type:
+          - integer
+          - 'null'
+          minimum: 0
+          maximum: 2147483647
+    GameReferencePlan:
+      type: object
+      additionalProperties: false
+      required:
+      - external_id
+      - action
+      - value
+      properties:
+        external_id:
+          type: string
+          minLength: 1
+          maxLength: 191
+        action:
+          type: string
+          enum:
+          - reset
+          - clear
+          - restart
+        value:
+          type:
+          - integer
+          - 'null'
+          minimum: 0
+          maximum: 2147483647
+      description: 即時公開・予約のみ。resetは管理中のCSV値、clearは解除（ともにvalueはnull）。restartだけ解除済みから入力値で再開。省略時は未管理かつCSV値ありのみ初期化。
+    GameReferenceInput:
+      type: object
+      additionalProperties: false
+      required:
+      - expected_revision
+      - external_id
+      - action
+      - value
+      - expected_remaining
+      properties:
+        expected_revision:
+          type: integer
+          minimum: 1
+          maximum: 2147483647
+        external_id:
+          type: string
+          minLength: 1
+          maxLength: 191
+        action:
+          type: string
+          enum:
+          - set
+          - add
+          - clear
+          - restart
+        value:
+          type:
+          - integer
+          - 'null'
+          minimum: 0
+          maximum: 2147483647
+        expected_remaining:
+          type:
+          - integer
+          - 'null'
+          minimum: -9007199254740991
+          maximum: 9007199254740991
+      description: catalog.manage。現在値を照合し相違は409。管理中は数値を修正・加算または解除（null）、解除済みは数値で再開。その他は422。
     GameTierInput:
       type: object
       additionalProperties: false
@@ -8012,6 +8310,10 @@ components:
       - sort_order
       - available
       properties:
+        show_lineup:
+          type: boolean
+        conditions:
+          $ref: '#/components/schemas/GameTierConditions'
         expected_revision:
           type: integer
           minimum: 1
@@ -8034,6 +8336,16 @@ components:
       - sort_order
       - available
       properties:
+        show_lineup:
+          type: boolean
+        conditions:
+          $ref: '#/components/schemas/GameTierConditions'
+        hidden_ids:
+          type: array
+          items:
+            type: string
+          maxItems: 200
+          uniqueItems: true
         expected_revision:
           type: integer
           minimum: 1
@@ -8051,6 +8363,11 @@ components:
       - expected_revision
       - action
       properties:
+        references:
+          type: array
+          items:
+            $ref: '#/components/schemas/GameReferencePlan'
+          maxItems: 4000
         expected_revision:
           type: integer
           minimum: 1
@@ -8171,6 +8488,12 @@ components:
             - rank
             - percentage
             properties:
+              reference_stock:
+                type:
+                - integer
+                - 'null'
+                minimum: 0
+                maximum: 2147483647
               row:
                 type: integer
                 minimum: 1
@@ -8349,6 +8672,29 @@ components:
       - releases
       - events
       properties:
+        current_tiers:
+          type: array
+          description: 実績を含む現在の段。確定済みの改訂記録からは分離。
+          items:
+            $ref: '#/components/schemas/GameTier'
+        references:
+          type: array
+          items:
+            $ref: '#/components/schemas/GameReference'
+        how_to_play:
+          type:
+          - string
+          - 'null'
+          maxLength: 10000
+        important_notes:
+          type:
+          - string
+          - 'null'
+          maxLength: 10000
+        sort_order:
+          type: integer
+          minimum: 0
+          maximum: 2147483647
         id:
           type: string
           format: uuid
@@ -8479,6 +8825,14 @@ components:
             - cost_price
             - percentage
             properties:
+              is_visible:
+                type: boolean
+              reference_stock:
+                type:
+                - integer
+                - 'null'
+                minimum: 0
+                maximum: 2147483647
               id:
                 type: string
                 format: uuid
