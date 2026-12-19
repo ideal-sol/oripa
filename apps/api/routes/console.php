@@ -137,6 +137,12 @@ if (config('v2_prize_shipping.seven_day_auto_convert_enabled') === true) {
     Schedule::command('v2:prizes:auto-exchange-expired')->everyFiveMinutes()->withoutOverlapping();
 }
 
+Artisan::command('v2:game-gachas:rebuild-returns', function (): void {
+    foreach (\Illuminate\Support\Facades\DB::table('game_parents')->orderBy('id')->pluck('id') as $parent) {
+        \Illuminate\Support\Facades\DB::select('SELECT game_rebuild_returns(?)', [$parent]);
+    }
+});
+
 Artisan::command('v2:game-gachas:purge', function (): void {
     while (\App\Domain\Catalog\Services\V2GameProbe::purge() === 500) {
         // Release the key locks between batches.

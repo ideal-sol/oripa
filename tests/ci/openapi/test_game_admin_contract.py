@@ -13,7 +13,8 @@ class GameAdminContract(unittest.TestCase):
             if surface != "admin":
                 self.assertFalse(ops)
                 continue
-            self.assertEqual(len(ops), 23)
+            self.assertEqual(len(ops), 24)
+            self.assertEqual(sum(op['operationId'] == 'gameReference' for op in ops), 1)
             for op in ops:
                 self.assertEqual(op["security"], [{"adminSession": []}])
                 self.assertEqual(op["x-cache-policy"], "no-store")
@@ -24,5 +25,7 @@ class GameAdminContract(unittest.TestCase):
                 versions = schemas[name]["properties"]["interface_versions"]
                 self.assertEqual(versions["items"]["type"], "integer")
                 self.assertEqual(versions["items"]["minimum"], 1)
+            self.assertFalse(schemas["GameTierConditions"]["additionalProperties"])
+            self.assertFalse(any(k.startswith("purchase_right_") for k in schemas["GameTierConditions"]["properties"]))
             self.assertFalse(schemas["GameTierInput"]["additionalProperties"])
             self.assertNotIn("purchase_right_unit_amount", schemas["GameTierInput"]["properties"])

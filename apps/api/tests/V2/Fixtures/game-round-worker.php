@@ -49,6 +49,15 @@ fwrite(STDOUT, DB::scalar('SELECT pg_backend_pid()')."\n");
 $barrier('start');
 try {
     $out = match ($op) {
+        'catalog' => app(\App\Domain\Catalog\Services\V2GameRead::class)->published($id, null),
+        'rebuild' => ['done' => DB::transaction(fn () => DB::statement('SELECT game_rebuild_returns(?)', [$id]))],
+        'reference' => DB::transaction(function () use ($id, $data) {
+            $admin = \App\Models\V2\Admin::query()->findOrFail($data['admin']);
+            unset($data['admin']);
+
+            return (array) app(\App\Domain\Catalog\Services\V2GameCatalog::class)->write('Reference',
+                ['parent_id' => $id], $data, $admin);
+        }),
         'publish-claim' => ['completed' => app(\App\Domain\Catalog\Services\V2GameWorker::class)->complete((object) $data)],
         'probe' => DB::transaction(function () use ($user, $id, $data) {
             $admin = \App\Models\V2\Admin::query()->findOrFail($data['admin']);

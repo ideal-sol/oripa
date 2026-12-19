@@ -391,7 +391,7 @@ class OpenApiContractGateTest(unittest.TestCase):
             if path.startswith(("/catalog/game-gachas", "/catalog/game-registry"))
             for method, op in methods.items() if method != "get"
         ]
-        self.assertEqual(19, len(writes))
+        self.assertEqual(20, len(writes))
         for op in writes:
             with self.subTest(operation=op["operationId"]):
                 request = op["requestBody"]["content"]["application/json"]["schema"]

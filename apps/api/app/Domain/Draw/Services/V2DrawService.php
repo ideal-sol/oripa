@@ -503,7 +503,8 @@ final class V2DrawService
         GachaDrawState $state,
         CarbonImmutable $at,
         ?object $fixed,
-        bool $shortStorage
+        bool $shortStorage,
+        array $eligibility
     ): object {
         if (! DB::transactionLevel() || $state->gacha_version_id !== $detail->version_id
             || $state->probability_version_id !== $detail->probability_id || $state->status !== 'selling') {
@@ -543,7 +544,7 @@ final class V2DrawService
             'idempotency_record_id' => $claim->record->id, 'request_id' => $requestId,
             'request_hash' => $claim->record->request_hash, 'catalog_snapshot_sha256' => $probability->snapshot_sha256,
             'requested_count' => 1, 'executed_count' => 0, 'point_cost_total' => $price,
-            'status' => 'processing', 'is_qa_draw' => false, 'created_at' => $at])->save();
+            'status' => 'processing', 'is_qa_draw' => false, 'created_at' => $at] + $eligibility)->save();
         $this->audit->record('draw.started', ['request_id' => $requestId, 'actor_type' => 'user',
             'actor_public_id' => $user->public_id, 'auth_realm' => 'user', 'target_type' => 'draw_request',
             'target_public_id' => $request->public_id, 'metadata' => ['requested_count' => 1]]);

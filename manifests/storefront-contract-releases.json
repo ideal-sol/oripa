@@ -2517,8 +2517,8 @@
       "admin": "2.0.0-alpha.52",
       "webhook": "2.0.0-alpha.48"
     },
-    "public_openapi_sha256": "9501489c9750781c5e0bb69349d736de75e7eeb1e8b9997fa297d8f2d79ac4d9",
-    "public_api_operation_count": 107,
+    "public_openapi_sha256": "7a436155d16aa6dd058f4a2d1af8c53b72b94a07dec641941573c65f3974ce13",
+    "public_api_operation_count": 111,
     "packages": {
       "@oripa/storefront-client": {
         "version": "2.0.0-alpha.64",
@@ -2548,7 +2548,7 @@
         "version": "2.0.0-alpha.64",
         "storefront_client_version": "2.0.0-alpha.64",
         "site_schema_version": "2.0.0-alpha.23",
-        "public_api_operation_count": 107,
+        "public_api_operation_count": 111,
         "disposition": "publish"
       }
     }

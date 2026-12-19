@@ -23,7 +23,7 @@ export function GameImport({ ids, revision, client, run, save }: {
   const [result, setResult] = useState<Plan<GamePlan>>();
   const plan = result?.plan;
   return <>
-    <p>管理ID・確率・交換ポイント・原価が必須です。任意列は表示順・カード名・グレードです。画像は先に画像ライブラリの「ゲームガチャ」カテゴリに登録してください。</p>
+    <p>管理ID・確率・交換ポイント・原価が必須です。任意列は表示順・カード名・グレード・在庫参考値です。在庫参考値は空欄で未指定、0以上の整数で指定します。画像は先に画像ライブラリの「ゲームガチャ」カテゴリに登録してください。</p>
     <label>景品CSV（UTF-8・200行・1 MiBまで）<input type="file" accept=".csv" onChange={e => {
       const selected = e.target.files?.[0];
       setResult(undefined);
@@ -39,15 +39,15 @@ export function GameImport({ ids, revision, client, run, save }: {
       {plan.warnings.map((w,i) => <p key={i} role="alert">
         {w.startsWith("[CARD_NAME_MISMATCH] ")
           ? w.slice("[CARD_NAME_MISMATCH] ".length) + "　登録名と訂正名は変更しません。"
-          : w + "　保存できますが公開はできません。交換ポイントをそろえてください。"}
+          : w + (w.includes("在庫参考値") ? "　保存できますが公開はできません。在庫参考値をそろえてください。" : "　保存できますが公開はできません。交換ポイントをそろえてください。")}
       </p>)}
       {plan.errors.map((w,i) => <p key={i} role="alert">{w}</p>)}
       {plan.error_csv_base64 && <a download="errors.csv" href={"data:text/csv;base64," + plan.error_csv_base64}>エラーCSV</a>}
       <div className={styles.scroll}><table><thead><tr>
-        {["行", "管理ID", "景品名", "グレード", "等級", "確率", "交換ポイント", "原価"].map(col => <th key={col}>{col}</th>)}
+        {["行", "管理ID", "景品名", "グレード", "等級", "確率", "交換ポイント", "原価", "在庫参考値"].map(col => <th key={col}>{col}</th>)}
       </tr></thead><tbody>{plan.rows.map(r => <tr key={r.row}>
         <td>{r.row}</td><td>{r.external_id}</td><td>{r.name}</td><td>{r.grade_label ?? "なし"}</td>
-        <td>{r.rank}等</td><td>{r.percentage}%</td><td>{r.exchange_points}</td><td>{r.cost_price}</td>
+        <td>{r.rank}等</td><td>{r.percentage}%</td><td>{r.exchange_points}</td><td>{r.cost_price}</td><td>{r.reference_stock ?? "未指定"}</td>
       </tr>)}</tbody></table></div>
       <button disabled={!!plan.errors.length} onClick={() => save(() => client.game("gameImport", ids,
         { ...result.file, expected_revision: revision, plan_checksum: plan.plan_checksum }))}>段の下書きに保存</button>
@@ -100,7 +100,7 @@ export function GamePrizes({ parent, tier, client, run, close }: {
       update(() => client.game("gameDisplay", { ...ids, prize_id: p.id },
         { expected_revision: p.revision, grade_label: String(f.get("grade")), display_name: String(f.get("name")) }));
     }}>
-      <p>{p.external_id}　登録名 {p.registered_name}　{p.rank}等　{p.percentage}%　交換 {p.exchange_points}　原価 {p.cost_price}</p>
+      <p>{p.external_id}　登録名 {p.registered_name}　{p.rank}等　{p.percentage}%　交換 {p.exchange_points}　原価 {p.cost_price}　在庫参考値 {p.reference_stock ?? "未指定"}　{p.is_visible === false ? "非表示" : "表示"}</p>
       <label>グレード<input name="grade" maxLength={16} defaultValue={p.grade_label ?? ""}/></label>
       <label>表示名（訂正）<input name="name" maxLength={191} defaultValue={p.display_name ?? ""}/></label>
       <button>表示を訂正</button>

@@ -29,7 +29,7 @@ final class V2PrizeImportCsv
         $headers = array_shift($records)['values'] ?? [];
         $allowed = $display ? ['管理ID', 'グレード', 'カード名'] : self::HEADERS;
         if ($game) {
-            $allowed = ['管理ID', '確率', '交換ポイント', '原価', '表示順', 'カード名', 'グレード'];
+            $allowed = ['管理ID', '確率', '交換ポイント', '原価', '表示順', 'カード名', 'グレード', '在庫参考値'];
             if (count($records) > 200 || array_diff($headers, $allowed) !== []
                 || array_diff(array_slice($allowed, 0, 4), $headers) !== []) {
                 $this->invalid('ゲーム用の列と200行の上限を確認してください。', 1);

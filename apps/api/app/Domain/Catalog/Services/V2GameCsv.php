@@ -4,6 +4,7 @@ namespace App\Domain\Catalog\Services;
 
 use App\Domain\Catalog\Exceptions\V2CatalogException;
 use App\Domain\ContentContact\Services\V2ContentContactAdminService;
+use App\Domain\MemberRank\Services\V2MemberRankGachaCondition;
 use App\Domain\Reporting\Services\V2CsvWriter;
 use App\Models\V2\Admin;
 use App\Support\V2ExternalId;
@@ -12,6 +13,84 @@ use Illuminate\Support\Str;
 
 final class V2GameCsv
 {
+    public const DEFAULTS = [
+        'audience_code' => 'all_users', 'first_time_eligible_days' => 7, 'member_rank_mode' => 'none', 'member_rank_level' => null,
+        'purchase_count_mode' => 'none', 'purchase_count_value' => null, 'purchase_amount_mode' => 'none', 'purchase_amount_value' => null,
+    ];
+
+    private function conditions(object $tier): array
+    {
+        if ($tier->version_id) {
+            return (array) DB::table('catalog_gacha_versions')->where('id', $tier->version_id)
+                ->firstOrFail(array_keys(self::DEFAULTS));
+        }
+
+        return json_decode($tier->conditions, true) + self::DEFAULTS;
+    }
+
+    // A condition or card visibility change produces a fresh version. Do not reload
+    // images, prices, probabilities or rank revisions from mutable library records.
+    public function configure(object $parent, object $tier, array &$input, Admin $admin): void
+    {
+        $before = $this->conditions($tier);
+        $conditions = array_key_exists('conditions', $input) ? $input['conditions'] : $before;
+        if (! is_array($conditions) || count($conditions) !== count(self::DEFAULTS)
+            || array_diff_key(self::DEFAULTS, $conditions)
+            || ! in_array($conditions['audience_code'], ['all_users', 'first_time_users', 'line_users'], true)
+            || ! is_int($conditions['first_time_eligible_days']) || $conditions['first_time_eligible_days'] < 1
+            || $conditions['first_time_eligible_days'] > 365) {
+            V2GameCatalog::invalid();
+        }
+        V2MemberRankGachaCondition::validate($conditions);
+        V2GachaPurchaseCondition::validate($conditions);
+        if (! $tier->version_id) {
+            if (array_key_exists('hidden_ids', $input)) {
+                V2GameCatalog::invalid();
+            }
+            $input['conditions'] = json_encode($conditions);
+
+            return;
+        }
+
+        unset($input['conditions']);
+        if (! array_key_exists('hidden_ids', $input) && $conditions == $before) {
+            return;
+        }
+        $rows = V2PrizeDisplay::rows($tier->version_id)
+            ->join('catalog_probability_entries as e', 'e.gacha_version_prize_id', '=', 'r.id')
+            ->addSelect(['r.*', 'd.display_name as correction', 'e.rate_units'])->orderBy('e.sort_order')->get();
+        $current = $rows->where('is_visible', false)->pluck('external_id')->all();
+        $hidden = array_key_exists('hidden_ids', $input) ? $input['hidden_ids'] : $current;
+        unset($input['hidden_ids']);
+        if (! is_array($hidden) || ! array_is_list($hidden) || count($hidden) > 200
+            || array_filter($hidden, fn ($id) => ! is_string($id))
+            || array_diff($hidden, $rows->pluck('external_id')->all()) || count(array_unique($hidden)) !== count($hidden)) {
+            V2GameCatalog::invalid();
+        }
+        if ($conditions == $before && ! array_diff($hidden, $current) && count($hidden) === count($current)) {
+            return;
+        }
+        $set = DB::table('game_sets')->where('version_id', $tier->version_id)->firstOrFail();
+        $masters = V2GameCatalog::masters(json_decode($set->rank_ids));
+        foreach (json_decode($set->rank_revisions) as $i => $revision) {
+            $masters[$i]->current_revision_id = $revision;
+        }
+        $source = clone $parent;
+        $source->rank_ids = $set->rank_ids;
+        $plan = ['return_percent' => $set->return_percent, 'rows' => []];
+        $assets = $orders = $rates = [];
+        foreach ($rows as $r) {
+            $plan['rows'][] = ['row' => $r->game_csv_row, 'external_id' => $r->external_id, 'name' => $r->registered_name,
+                'grade_label' => $r->grade_label, 'rank' => $r->game_rank, 'reference_stock' => $r->game_reference,
+                'exchange_points' => $r->exchange_points, 'cost_price' => $r->cost_price];
+            $assets[] = [$r->presentation_asset_id, $r->correction, $r->revision, null, ! in_array($r->external_id, $hidden, true)];
+            $orders[] = $r->sort_order;
+            $rates[] = ['units' => $r->rate_units, 'points' => $r->exchange_points];
+        }
+        $plan['plan_checksum'] = hash('sha256', json_encode([$tier->version_id, $conditions, $plan, $assets, $orders, $rates]));
+        $this->save($source, $tier, $plan, $masters, $assets, $orders, $rates, $admin, $conditions);
+    }
+
     public static function rank(int $points, int $price): int
     {
         return match (true) {
@@ -52,7 +131,7 @@ final class V2GameCsv
         $conflicts = V2GameRelease::cardConflicts(array_values(array_map(fn ($entry) => [
             'ext' => $entry['banner']->external_id, 'img' => $entry['asset']?->id,
         ], $library)), false);
-        $old = $tier->version_id ? V2PrizeDisplay::rows($tier->version_id)->get()->keyBy('external_id') : collect();
+        $old = $tier->version_id ? V2PrizeDisplay::rows($tier->version_id)->addSelect('r.is_visible')->get()->keyBy('external_id') : collect();
         foreach ($csv['rows'] as $record) {
             $values = $record['values'];
             $row = $record['row'];
@@ -81,14 +160,18 @@ final class V2GameCsv
                 if (mb_strlen($name) > 191) {
                     throw new \InvalidArgumentException('景品名が長すぎます。');
                 }
+                $reference = $values['在庫参考値'] ?? '';
+                if ($reference !== '' && (! ctype_digit($reference) || (int) $reference > 2147483647)) {
+                    throw new \InvalidArgumentException('在庫参考値は空欄または0から2147483647の整数で指定してください。');
+                }
                 $points = $this->number($values['交換ポイント']);
                 $cost = $this->number($values['原価']);
                 $order = ($values['表示順'] ?? '') !== '' ? $this->number($values['表示順'], 1) : count($rows) + 1;
                 $units = V2FixedPercentage::parse($values['確率']);
                 $rank = self::rank($points, $tier->price_points);
-                $rows[] = ['row' => $row, 'external_id' => $id, 'name' => $name, 'grade_label' => $grade,
+                $rows[] = ['row' => $row, 'external_id' => $id, 'reference_stock' => $reference === '' ? null : (int) $reference, 'name' => $name, 'grade_label' => $grade,
                     'exchange_points' => $points, 'cost_price' => $cost, 'rank' => $rank, 'percentage' => V2FixedPercentage::format($units)];
-                $assets[] = [$asset->id, $previous?->display_name, $previous?->revision, $item['version']->id];
+                $assets[] = [$asset->id, $previous?->display_name, $previous?->revision, $item['version']->id, $previous?->is_visible ?? true];
                 $orders[] = $order;
                 $rates[] = ['units' => $units, 'points' => $points];
                 $totals[$rank][0]++;
@@ -137,7 +220,7 @@ final class V2GameCsv
             if (! hash_equals($checksum, $input['plan_checksum'])) {
                 V2GameCatalog::conflict();
             }
-            $this->save($parent, $tier, $plan, $masters, $assets, $orders, $rates, $admin);
+            $this->save($parent, $tier, $plan, $masters, $assets, $orders, $rates, $admin, $this->conditions($tier));
         }
 
         return $plan;
@@ -148,7 +231,7 @@ final class V2GameCsv
         return rtrim(rtrim(sprintf('%d.%010d', intdiv($units, 10000000000), $units % 10000000000), '0'), '.');
     }
 
-    private function save(object $parent, object $tier, array $plan, array $masters, array $assets, array $orders, array $rates, Admin $admin): void
+    private function save(object $parent, object $tier, array $plan, array $masters, array $assets, array $orders, array $rates, Admin $admin, array $conditions): void
     {
         $price = $tier->price_points;
         $number = DB::table('catalog_gacha_versions')->where('gacha_id', $tier->gacha_id)->max('version_number') + 1;
@@ -156,7 +239,7 @@ final class V2GameCsv
             'public_id' => Str::uuid7(), 'gacha_id' => $tier->gacha_id, 'version_number' => $number, 'status' => 'draft',
             'title' => $parent->title, 'price_points' => $price, 'total_count' => null, 'allowed_draw_counts' => '[1]',
             'daily_draw_limit' => 0, 'publish_start_at' => $parent->publish_start_at,
-        ]);
+        ] + $conditions);
         $pid = DB::table('catalog_probability_versions')->insertGetId([
             'public_id' => Str::uuid7(), 'gacha_version_id' => $vid, 'version_number' => 1, 'status' => 'draft',
             'snapshot_sha256' => $plan['plan_checksum'],
@@ -178,13 +261,13 @@ final class V2GameCsv
             $rank = $item['rank'];
             $content = ['gacha_rank_id' => $ranks[$rank], 'presentation_asset_id' => $assets[$i][0],
                 'display_name' => $item['name'], 'display_price' => 0, 'exchange_points' => $item['exchange_points'],
-                'shipping_only' => false, 'exchange_only' => false, 'cost_price' => $item['cost_price'], 'is_visible' => true];
+                'shipping_only' => false, 'exchange_only' => false, 'cost_price' => $item['cost_price'], 'is_visible' => $assets[$i][4]];
             $id = (string) Str::uuid7();
             $prize = $identities->get($item['external_id']) ?? DB::table('catalog_prizes')->insertGetId($content + ['public_id' => $id, 'external_id' => $item['external_id'],
                 'code' => 'prize-'.str_replace('-', '', $id), 'gacha_id' => $tier->gacha_id]);
             $rid = DB::table('catalog_gacha_version_prizes')->insertGetId($content + [
                 'gacha_version_id' => $vid, 'prize_id' => $prize, 'initial_inventory' => 0, 'sort_order' => $orders[$i],
-                'game_rank' => $rank, 'game_csv_row' => $item['row'], 'published_rank_revision_id' => $masters[$rank - 1]->current_revision_id,
+                'game_reference' => $item['reference_stock'], 'game_rank' => $rank, 'game_csv_row' => $item['row'], 'published_rank_revision_id' => $masters[$rank - 1]->current_revision_id,
             ]);
             if ($item['grade_label'] !== null || $assets[$i][1] !== null) {
                 DB::table('catalog_gacha_version_prize_display')->insert(['gacha_version_prize_id' => $rid,
