@@ -33,6 +33,22 @@ final class GameAdminTest extends TestCase
     private V2AdminAuthorizationContext $context;
     private array $bannerInput;
 
+    public function createApplication()
+    {
+        // The verification-only route is registered during boot, before setUp can set config.
+        $previous = $_SERVER['GAME_PROBES'] ?? null;
+        $_SERVER['GAME_PROBES'] = 'true';
+        try {
+            return parent::createApplication();
+        } finally {
+            if ($previous === null) {
+                unset($_SERVER['GAME_PROBES']);
+            } else {
+                $_SERVER['GAME_PROBES'] = $previous;
+            }
+        }
+    }
+
     protected function setUp(): void
     {
         parent::setUp();
