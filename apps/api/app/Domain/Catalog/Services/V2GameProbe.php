@@ -2,6 +2,7 @@
 
 namespace App\Domain\Catalog\Services;
 
+use App\Domain\Draw\Services\V2GameSelection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
@@ -24,6 +25,22 @@ final class V2GameProbe
             ->get()->keyBy('mode')->all();
     }
 
+    public static function recordStaleTargets(string $parent, string $release): void
+    {
+        if (! self::enabled()) {
+            return;
+        }
+
+        $members = V2GameSelection::published($release)->whereColumn('g.public_id', 'probe.tier_id')
+            ->whereColumn('p.public_id', 'probe.prize_id')->whereColumn('d.parent_id', 'probe.parent_id');
+        $stale = DB::table('game_probes as probe')->where(['parent_id' => $parent, 'mode' => 'fixed', 'active' => true])
+            ->whereNotExists($members)->pluck('id');
+        foreach ($stale as $id) {
+            V2GameCatalog::event($parent, null, 'ProbeStale',
+                $id.' 公開中の抽選表に固定した段または景品がありません。固定景品を再設定するか検証設定を明示的に解除してください。');
+        }
+    }
+
     public static function apply(object $parent, array $input): string
     {
         $rules = ['user_id' => 'required|uuid', 'mode' => 'required|string|in:fixed,fail_debit,delay,short_storage,hold_exchange,fail_exchange,sms_off,sms_on,shipping_minimum,expire,purge,clear',
@@ -44,27 +61,22 @@ final class V2GameProbe
             } elseif (! self::purge($spin->id)) {
                 V2GameCatalog::conflict();
             }
-        } elseif ($mode === 'shipping_minimum') {
-            DB::table('shipping_minimum_point_settings')->where('id', 1)->update(['minimum_points' => 1,
-                'revision' => DB::raw('revision+1'), 'updated_at' => DB::raw('clock_timestamp()')]);
-        } elseif (in_array($mode, ['sms_off', 'sms_on'], true)) {
-            DB::table('users')->where('id', $user)->lockForUpdate()->firstOrFail();
-            $phone = DB::table('user_phone_numbers')->where('user_id', $user)->whereNotNull('verified_at');
-            if (! $phone->update(['revoked_at' => $mode === 'sms_on' ? null : DB::raw('clock_timestamp()')])) {
-                V2GameCatalog::invalid('検証用の認証済み電話番号が必要です。');
-            }
         } else {
+            // The parent serializes publication and configuration. The member also
+            // serializes changes with exchanges, recovery reads and shipping.
+            DB::table('users')->where('id', $user)->lockForUpdate()->firstOrFail();
             $tier = $mode === 'fixed' ? $input['tier_id'] : null;
-            if ($tier && ! DB::table('catalog_gachas as g')->join('catalog_prizes as p', 'p.gacha_id', '=', 'g.id')
-                ->where('g.game_parent_id', $parent->id)->where('g.public_id', $tier)->where('p.public_id', $input['prize_id'])->exists()) {
-                V2GameCatalog::invalid();
+            if ($tier && (! $parent->current_id || ! V2GameSelection::published($parent->current_id)
+                ->where(['d.parent_id' => $parent->id, 'g.public_id' => $tier, 'p.public_id' => $input['prize_id']])->exists())) {
+                V2GameCatalog::invalid('公開中の段と抽選表にある景品を選び直してください。');
             }
-            DB::table('game_probes')->where($key)->when($mode !== 'clear',
-                fn ($q) => $q->where('mode', $mode)->where('tier_id', $tier))->update(['active' => false]);
-            if ($mode !== 'clear') {
-                DB::table('game_probes')->insert($key + ['id' => $id, 'mode' => $mode, 'tier_id' => $tier,
-                    'prize_id' => $tier ? $input['prize_id'] : null, 'seed' => $input['seed'] ?? null]);
-            }
+            DB::table('game_probes')->where($key)->where('active', true)->when($mode !== 'clear',
+                fn ($q) => $q->where('mode', $mode === 'sms_on' ? 'sms_off' : $mode)->where('tier_id', $tier))
+                ->update(['active' => false]);
+            // Inactive rows link even a repeated clear to its audit event and subject.
+            DB::table('game_probes')->insert($key + ['id' => $id, 'mode' => $mode, 'tier_id' => $tier,
+                'active' => ! in_array($mode, ['clear', 'sms_on'], true),
+                'prize_id' => $tier ? $input['prize_id'] : null, 'seed' => $input['seed'] ?? null]);
         }
 
         return $mode.' '.$id;

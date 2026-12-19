@@ -49,7 +49,7 @@ test("preview one tier, commit the reviewed CSV, then refetch a competing reserv
       expect(body.plan_checksum).toBe("b".repeat(64));
       return json({ data: { id, revision: ++revision, warnings: [] }, idempotent_replay: false });
     }
-    if (path.endsWith("/preflight")) return json({ issues: [] });
+    if (path.endsWith("/preflight")) return json({ ...summary(), issues: [] });
     expect(body.action).toBe("publish");
     processing = true;
     revision++;
@@ -366,4 +366,158 @@ test("audit compatibility, change recovery and record removal only after confirm
   await click("削除待ちにする");
   await click("手動削除の完了を記録");
   await expect(page.getByText(/使用状況・削除管理　削除済み/u)).toBeVisible();
+});
+
+for (const width of [390, 1440]) {
+  test("compatibility approval belongs to one reviewed combination at " + width, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    const { mock, click } = await candidate(page);
+    const v1 = tier;
+    mock.builds.push({ ...mock.builds[0], id: v1, path: "game/V1" });
+    const peer = { ...mock.parent, id: v1, title: "別の親" };
+    let sources = [v1];
+    const history: unknown[] = [];
+    const writes: unknown[] = [];
+    await page.route(/\/admin\/api\/v2\/catalog\/(game-gachas|game-registry\/lifecycle|game-gachas\/[^/]+\/confirm)$/u, async route => {
+      const req = route.request();
+      if (req.url().endsWith("/game-gachas")) return route.fulfill({ json: {
+        parents: [mock.parent, peer], games: [], builds: mock.builds, events: [],
+      } });
+      if (req.url().endsWith("/lifecycle")) return route.fulfill({ json: {
+        parents: [id, v1].map(parent_id => ({ parent_id, sale_id: v1, recovery_id: null, source_ids: sources })),
+        confirmations: history, builds: [],
+      } });
+      const data = req.postDataJSON();
+      writes.push(data);
+      history.push({ ...data, parent_id: id, actor: v3, formats: ["game/V1", "game/V2", "game/V3"],
+        confirmed_at: "2026-12-19T15:00:00.125456Z" });
+      return route.fulfill({ json: { data: { id, revision: ++mock.parent.revision, warnings: [] } } });
+    });
+    const parent = page.getByLabel("対象の親");
+    const sale = page.getByLabel("確認する販売版");
+    const recovery = page.getByLabel("確認する復旧版");
+    const checked = page.getByLabel("選択した版の組");
+    const measure = page.getByLabel("保存形式に対応").first();
+    const submit = page.getByRole("button", { name: "互換確認を記録" });
+    const registry = async () => {
+      await click("ゲームと版");
+      await parent.selectOption(id);
+    };
+    const approve = async () => {
+      await sale.selectOption(v2);
+      await recovery.selectOption(v1);
+      await measure.check();
+      await checked.check();
+      await expect(submit).toBeEnabled();
+    };
+    const invalidated = async (retain = false, count = 0) => {
+      await expect(checked).not.toBeChecked();
+      await expect(measure).toBeChecked({ checked: retain });
+      await expect(submit).toBeDisabled();
+      await checked.press("Enter");
+      await submit.evaluate(button => (button as HTMLButtonElement).form?.requestSubmit());
+      expect(writes).toHaveLength(count);
+    };
+    await registry();
+    await approve();
+    await sale.selectOption(v3);
+    await invalidated();
+    await sale.selectOption(v2);
+    await invalidated();
+    await approve();
+    await recovery.selectOption(v2);
+    await invalidated();
+    await approve();
+    await recovery.selectOption("");
+    await invalidated();
+    await approve();
+    await parent.selectOption(v1);
+    await invalidated();
+    await parent.selectOption(id);
+    await invalidated();
+    await approve();
+    sources = [v1, v3];
+    await registry();
+    await invalidated();
+    await approve();
+    await page.getByLabel("旧通信仕様の応答を維持").first().check();
+    await invalidated(true);
+    await checked.check();
+    // A changed DOM value without a change event must also fail the submit-time comparison.
+    await sale.evaluate((el, value) => { (el as HTMLSelectElement).value = value; }, v3);
+    await submit.click();
+    expect(writes).toHaveLength(0);
+    await recovery.selectOption(v2);
+    await sale.selectOption(v3);
+    await invalidated();
+    await measure.check();
+    await checked.check();
+    await submit.click();
+    await expect(page.getByText("確認履歴（1件）")).toBeVisible();
+    expect(writes).toEqual([expect.objectContaining({ sale_id: v3, recovery_id: v2, source_ids: sources,
+      confirmed: true, measures: expect.objectContaining({ sale_storage: ["a"], recovery_rounds: [] }) })]);
+    await page.reload();
+    await registry();
+    await page.getByText("確認履歴（1件）").click();
+    const item = page.locator("details").filter({ hasText: "確認履歴" });
+    await expect(item).toContainText(/2026\/12\/20 0+?:00:00 JST/u);
+    await expect(item).toContainText("確認者 " + v3);
+    await expect(item).toContainText("販売版 game/V3 復旧版 game/V2");
+    await expect(item).toContainText("対象形式 game/V1、game/V2、game/V3");
+    await expect(item).toContainText("保存形式に対応");
+    await approve();
+    mock.builds[0].enabled = false;
+    await registry();
+    await invalidated(false, 1);
+    await expect(sale.locator('option[value="' + v2 + '"]')).toHaveCount(0);
+    expect(writes).toHaveLength(1);
+  });
+}
+
+test("preflight shows the blocking build and discards a stale success on conflict", async ({ page }) => {
+  const { mock, click } = await candidate(page);
+  const missing = "販売版と復旧版の互換確認が必要です。「ゲームと版」で候補の販売版、復旧版、対象の保存形式を確認して記録してください。";
+  const unsupported = "販売版が通信仕様1に未対応です。通信仕様1に対応する販売版を選び直してください。";
+  let issues: string[] = [];
+  let attempts = 0;
+  await page.route("**/preflight", route => route.fulfill({ json: { ...mock.parent, issues } }));
+  await page.route("**/actions", route => {
+    attempts++;
+    return route.fulfill({ status: 409, json: { code: "GAME_CONFLICT", message: missing } });
+  });
+  await click(mock.parent.title);
+  const success = page.getByText("全段の確認が完了しました。");
+  const publish = page.getByRole("button", { name: "全段を即時公開" });
+  const schedule = page.getByRole("button", { name: "全段を予約" });
+  for (const reason of [missing, unsupported, "復旧版は使用できません。", missing]) {
+    issues = [reason, "景品を確認してください。"];
+    await click("公開前の確認");
+    await expect(page.getByRole("status").filter({ hasText: reason })).toContainText("景品を確認");
+    await expect(success).toHaveCount(0);
+    await expect(publish).toBeDisabled();
+    await expect(schedule).toBeDisabled();
+  }
+  for (const mode of ["single", "edited", "confirmed"]) {
+    issues = [];
+    await click("公開前の確認");
+    await expect(success).toBeVisible();
+    await expect(schedule).toBeEnabled();
+    await expect(publish).toBeEnabled();
+    if (mode === "single") {
+      await click("最新の状態を取得");
+      await expect(success).toHaveCount(0);
+    } else if (mode === "edited") {
+      await page.locator("summary").filter({ hasText: "基本情報と候補の設定" }).click();
+      await page.locator('details select[name="build"]').selectOption(v2);
+      await expect(success).toHaveCount(0);
+      await expect(publish).toHaveCount(0);
+    }
+  }
+  expect(attempts).toBe(0);
+  page.on("dialog", dialog => dialog.accept());
+  await publish.click();
+  await expect(page.getByRole("alert").filter({ hasText: "更新できません" })).toBeVisible();
+  await expect(success).toHaveCount(0);
+  await expect(publish).toHaveCount(0);
+  expect(attempts).toBe(1);
 });

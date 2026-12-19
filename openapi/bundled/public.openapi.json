@@ -121,7 +121,8 @@
         "operationId": "gameSpin",
         "summary": "抽選を受付または再取得。Idempotency-Key は game-spin: と spinRequestId の連結",
         "x-idempotency": "required",
-        "x-rate-limit": "none",
+        "description": "通常抽選と会員ごとに60秒20回の枠を共有し、同一IDの再送も数えます。 超過時はHTTP 429（RATE_LIMITED）。Retry-After と retry_after_seconds は再試行までの秒数です。 再送への429では初回の成立有無を確定できません。元のspinRequestIdで照会してください。",
+        "x-rate-limit": "user-20-per-minute",
         "x-cache-policy": "no-store",
         "x-stability": "alpha",
         "security": [
@@ -176,6 +177,9 @@
                 }
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/Problem"
           },
           "default": {
             "$ref": "#/components/responses/Problem"

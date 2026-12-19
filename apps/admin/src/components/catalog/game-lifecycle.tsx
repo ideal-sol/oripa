@@ -41,7 +41,56 @@ export function GameRetirement({ client, list, save, build, usage: u }: Controls
   </details>;
 }
 
-export function GameCompatibility({ client, list, state, save }: Controls & { state: GameLifecycle }) {
+function ConfirmationForm({ client, list, save, info, revision }: Controls & {
+  info: GameLifecycle["parents"][number]; revision: number;
+}) {
+  const builds = list.builds.filter(b => b.enabled && b.interface_versions.includes(1));
+  const available = (id: string | null) => builds.some(b => b.id === id);
+  const [sale, setSale] = useState(available(info.sale_id) ? info.sale_id! : "");
+  const [recovery, setRecovery] = useState(available(info.recovery_id) ? info.recovery_id! : "");
+  const [confirmed, setConfirmed] = useState<string>();
+  const options = builds.map(b => <option key={b.id} value={b.id}>{b.path}</option>);
+  function inputs(form: HTMLFormElement) {
+    const data = new FormData(form);
+    return {
+      expected_revision: revision, sale_id: String(data.get("sale")), recovery_id: String(data.get("recovery")) || null,
+      source_ids: info.source_ids,
+      measures: Object.fromEntries(keys.map(key => [key, data.getAll(key)])) as GameMeasures,
+    };
+  }
+  return <form onSubmit={e => {
+    e.preventDefault();
+    const body = inputs(e.currentTarget);
+    const checked = new FormData(e.currentTarget).has("confirmed");
+    if (!checked || !confirmed || confirmed !== JSON.stringify(body) || !available(body.sale_id)
+      || (body.recovery_id && !available(body.recovery_id))) return;
+    setConfirmed(undefined);
+    save(() => client.game("gameConfirm", {parent_id: info.parent_id}, {...body, confirmed: checked}));
+  }}>
+    <label>確認する販売版<select name="sale" required value={sale} onChange={e => {
+      setSale(e.target.value);
+      setConfirmed(undefined);
+    }}><option value="">選択してください</option>{options}</select></label>
+    <label>確認する復旧版<select name="recovery" value={recovery} onChange={e => {
+      setRecovery(e.target.value);
+      setConfirmed(undefined);
+    }}><option value="">販売版を使う</option>{options}</select></label>
+    <p>条件を満たすために行った対応を記録してください。復旧版の指定後も販売版の全条件を確認します。</p>
+    <div key={JSON.stringify([sale, recovery])} onChange={() => setConfirmed(undefined)}>
+      {keys.map(k => <fieldset key={k}>
+        <legend>{checks[k]}</legend>
+        {Object.entries(remedies).filter(([v]) => v !== "c" || (recovery && k.startsWith("recovery_"))).map(([v, title]) =>
+          <label key={v}><input type="checkbox" name={k} value={v}/>{v}　{title}</label>)}
+      </fieldset>)}
+    </div>
+    <label><input required type="checkbox" name="confirmed" checked={!!confirmed} disabled={!sale}
+      onChange={e => setConfirmed(e.target.checked ? JSON.stringify(inputs(e.currentTarget.form!)) : undefined)}/>
+      選択した版の組ですべての条件を確認しました</label>
+    <button disabled={!confirmed}>互換確認を記録</button>
+  </form>;
+}
+
+export function GameCompatibility({ client, list, state, save, refresh }: Controls & { state: GameLifecycle; refresh: number }) {
   const [id, setId] = useState("");
   const p = list.parents.find(item => item.id === id);
   const info = state.parents.find(item => item.parent_id === id);
@@ -59,26 +108,8 @@ export function GameCompatibility({ client, list, state, save }: Controls & { st
     {p && info && <div key={id + p.revision}>
       <p>現在の販売版　{path(info.sale_id)}　復旧版　{path(info.recovery_id)}</p>
       <p>過去30日の保存形式　{info.source_ids.map(path).join("、") || "なし"}</p>
-      <form onSubmit={e => {
-        e.preventDefault();
-        const data = new FormData(e.currentTarget);
-        const measures = Object.fromEntries(keys.map(key => [key, data.getAll(key)])) as GameMeasures;
-        save(() => client.game("gameConfirm", {parent_id: id}, {
-          expected_revision: p.revision, sale_id: String(data.get("sale")), recovery_id: String(data.get("recovery")) || null,
-          source_ids: info.source_ids, measures, confirmed: true,
-        }));
-      }}>
-        <label>確認する販売版<select name="sale" required defaultValue={info.sale_id ?? ""}><option value="">選択してください</option>{options}</select></label>
-        <label>確認する復旧版<select name="recovery" defaultValue={info.recovery_id ?? ""}><option value="">販売版を使う</option>{options}</select></label>
-        <p>条件を満たすために行った対応を記録してください。復旧版の指定後も販売版の全条件を確認します。</p>
-        {keys.map(k => <fieldset key={k}>
-          <legend>{checks[k]}</legend>
-          {Object.entries(remedies).filter(([v]) => v !== "c" || k.startsWith("recovery_")).map(([v, title]) =>
-            <label key={v}><input type="checkbox" name={k} value={v}/>{v}　{title}</label>)}
-        </fieldset>)}
-        <label><input required type="checkbox"/>選択した版の組ですべての条件を確認しました</label>
-        <button>互換確認を記録</button>
-      </form>
+      <ConfirmationForm key={JSON.stringify([refresh, id, p.revision, info, list.builds.map(b => [b.id, b.revision, b.enabled])])}
+        info={info} revision={p.revision} client={client} list={list} save={save}/>
       <form onSubmit={e => {
         e.preventDefault();
         const recovery_id = String(new FormData(e.currentTarget).get("destination")) || null;

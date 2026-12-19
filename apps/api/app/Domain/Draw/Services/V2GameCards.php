@@ -126,7 +126,7 @@ final class V2GameCards
         $allowed = $this->shipping->gamePrizeActions($prize, $at);
         $actions = ['convert' => $allowed['point_exchange']['allowed'], 'ship' => $allowed['shipping']['allowed']];
         $eligible = $phase === 'choosing' && ! $state->mismatch && $actions['convert'];
-        $sms = $this->sms->isVerified($user);
+        $sms = $this->sms->isVerified($user) && ! isset(V2GameProbe::modes($round->parent_id, $user->id)['sms_off']);
         $current = ['prizeStatus' => $status, 'prizeActions' => $actions, 'convertAllowed' => $eligible && $sms];
         $ack = $ids + $current + ['outcome' => 'card_action_ack', 'action' => $state->action, 'roundPhase' => $phase];
         if ($op !== 'action') {

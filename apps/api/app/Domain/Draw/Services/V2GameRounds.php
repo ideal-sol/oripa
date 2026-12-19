@@ -259,10 +259,13 @@ final class V2GameRounds
             return self::error($key->rejection, $input, $this->balance($user, $at, true));
         }
         if ($charge) {
+            $modes = $detail ? V2GameProbe::modes($parent->id, $user->id, $detail->tier) : [];
             $reason = match (true) {
                 ! $state, $parent->paused, $parent->ended, $at->lt($parent->publish_start_at),
                     $parent->publish_end_at && $at->gte($parent->publish_end_at) => 'BET_UNAVAILABLE',
-                ! $this->sms->isVerified($user) => 'SMS_REQUIRED',
+                isset($modes['fixed']) && ! V2GameSelection::published($parent->current_id)
+                    ->where('d.id', $detail->id)->where('p.public_id', $modes['fixed']->prize_id)->exists() => 'BET_UNAVAILABLE',
+                isset($modes['sms_off']) || ! $this->sms->isVerified($user) => 'SMS_REQUIRED',
                 ! $this->eligibility->eligibleForGame($user, $parent, $at) => 'NOT_ELIGIBLE',
                 $this->points->wallet($user, $at)['total_points'] < $detail->price_points => 'INSUFFICIENT_BALANCE',
                 default => null,
@@ -272,7 +275,6 @@ final class V2GameRounds
 
                 return self::error($reason, $input, $this->balance($user, $at, true));
             }
-            $modes = V2GameProbe::modes($parent->id, $user->id, $detail->tier);
             $round = $this->draws->awardGame($user, $key, $detail, $state, $at, $modes['fixed'] ?? null, isset($modes['short_storage']));
             $this->finalize($key, 'won', $at, null, $round->id);
             DB::table('game_rounds')->insert((array) $round);

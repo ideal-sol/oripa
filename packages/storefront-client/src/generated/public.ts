@@ -47,7 +47,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 抽選を受付または再取得。Idempotency-Key は game-spin: と spinRequestId の連結 */
+        /**
+         * 抽選を受付または再取得。Idempotency-Key は game-spin: と spinRequestId の連結
+         * @description 通常抽選と会員ごとに60秒20回の枠を共有し、同一IDの再送も数えます。 超過時はHTTP 429（RATE_LIMITED）。Retry-After と retry_after_seconds は再試行までの秒数です。 再送への429では初回の成立有無を確定できません。元のspinRequestIdで照会してください。
+         */
         post: operations["gameSpin"];
         delete?: never;
         options?: never;
@@ -3939,6 +3942,7 @@ export interface operations {
                     "application/json": components["schemas"]["GameSpinResult"] | components["schemas"]["GamePending"] | components["schemas"]["GameRoundError"];
                 };
             };
+            429: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };
     };

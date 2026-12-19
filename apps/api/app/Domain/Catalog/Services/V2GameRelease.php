@@ -135,8 +135,11 @@ final class V2GameRelease
         if ($parent->source_id !== $parent->current_id) {
             $issues[] = '作成元と現在の公開改訂が異なります。履歴を比較し、候補を作り直してください。';
         }
-        if (! DB::table('game_builds')->where('id', $parent->build_id)->where('enabled', true)->exists()) {
+        if (! $parent->build_id) {
             $issues[] = '使用できるゲーム版を指定してください。';
+        } elseif (! $lock && ($issue = V2GameLifecycle::issue($parent, $parent->build_id, $parent->recovery_id, false))) {
+            // act() already checked the execution path under lock before locking the tiers.
+            $issues[] = $issue;
         }
         $tiers = DB::table('game_candidates as t')->leftJoin('game_sets as s', 't.version_id', '=', 's.version_id')
             ->where('t.parent_id', $parent->id)->orderBy('t.gacha_id')->get();
@@ -223,8 +226,8 @@ final class V2GameRelease
         if (! $build || ($switch && ! $p->current_id)) {
             V2GameCatalog::conflict();
         }
-        if (! V2GameLifecycle::compatible($p, $build, $p->recovery_id)) {
-            V2GameCatalog::conflict('販売版と復旧版の互換確認が必要です。');
+        if ($issue = V2GameLifecycle::issue($p, $build, $p->recovery_id, true)) {
+            V2GameCatalog::conflict($issue);
         }
         $tiers = $this->lockTiers($p->id, $switch ? $p->current_id : null);
         $issues = $switch
@@ -292,6 +295,7 @@ final class V2GameRelease
         }
         DB::table('game_parents')->where('id', $parent->id)->update(['current_id' => $release]
             + ($advance ? ['source_id' => $release] : []));
+        V2GameProbe::recordStaleTargets($parent->id, $release);
     }
 
     public function finish(object $schedule, string $status, ?string $reason): void

@@ -49,6 +49,14 @@ fwrite(STDOUT, DB::scalar('SELECT pg_backend_pid()')."\n");
 $barrier('start');
 try {
     $out = match ($op) {
+        'publish-claim' => ['completed' => app(\App\Domain\Catalog\Services\V2GameWorker::class)->complete((object) $data)],
+        'probe' => DB::transaction(function () use ($user, $id, $data) {
+            $admin = \App\Models\V2\Admin::query()->findOrFail($data['admin']);
+            unset($data['admin']);
+
+            return (array) app(\App\Domain\Catalog\Services\V2GameCatalog::class)->write('Probe',
+                ['parent_id' => $id], ['user_id' => $user->public_id] + $data, $admin);
+        }),
         'session' => $service->connect($user, $id, $service->playerKey($user, $id), 'session'),
         'external' => app(\App\Domain\PrizeShipping\Services\V2PrizeShippingService::class)
             ->exchange($user, [$data['prize']], $data['key'] ?? 'game-action:same-001', (string) Illuminate\Support\Str::uuid7()),
@@ -56,6 +64,8 @@ try {
     };
     unset($out['playerKey']);
     fwrite(STDOUT, json_encode($out, JSON_THROW_ON_ERROR)."\n");
+} catch (\App\Domain\Catalog\Exceptions\V2CatalogException $e) {
+    fwrite(STDOUT, json_encode(['code' => $e->errorCode, 'status' => $e->status])."\n");
 } catch (Throwable $e) {
     fwrite(STDOUT, json_encode(['failure' => $e::class, 'state' => $e->getCode()])."\n");
 }

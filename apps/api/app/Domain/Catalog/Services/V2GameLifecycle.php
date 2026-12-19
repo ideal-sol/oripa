@@ -22,29 +22,43 @@ final class V2GameLifecycle
         return $used->unique()->sort()->values()->all();
     }
 
-    // Call with the parent and pending job locked. Lock both entrances in UUID order.
-    private static function entrances(string $sale, ?string $recovery): bool
+    // Only execution acquires build locks, after the parent and any scheduled job.
+    private static function entranceIssue(string $sale, ?string $recovery, bool $lock): ?string
     {
         $ids = array_unique(array_filter([$sale, $recovery]));
-        $rows = DB::table('game_builds')->whereIn('id', $ids)->orderBy('id')->lockForUpdate()
-            ->get(['enabled', DB::raw('1=ANY(interface_versions) AS supported')]);
+        $builds = DB::table('game_builds')->whereIn('id', $ids)->orderBy('id')
+            ->when($lock, fn ($q) => $q->lockForUpdate())
+            ->get(['id', 'enabled', 'removal', DB::raw('1=ANY(interface_versions) AS supported')])->keyBy('id');
+        foreach (['販売版' => $sale, '復旧版' => $recovery] as $role => $id) {
+            if (! $id) {
+                continue;
+            }
+            $build = $builds->get($id);
+            if (! $build?->enabled || $build->removal) {
+                return $role.'は使用できません。「ゲームと版」で使用状況を確認し、使用可能な版を選び直してください。';
+            }
+            if (! $build->supported) {
+                return $role.'が通信仕様1に未対応です。通信仕様1に対応する'.$role.'を選び直してください。';
+            }
+        }
 
-        return count($ids) === count($rows) && $rows->every(fn ($b) => $b->enabled && $b->supported);
+        return null;
     }
 
-    public static function compatible(object $p, string $sale, ?string $recovery): bool
+    public static function issue(object $p, string $sale, ?string $recovery, bool $lock): ?string
     {
-        if (! self::entrances($sale, $recovery)) {
-            return false;
+        if ($issue = self::entranceIssue($sale, $recovery, $lock)) {
+            return $issue;
         }
         $sources = self::sources($p);
-        // A single immutable build with interface 1 has no cross-build format to verify.
         if (count(array_unique(array_filter([...$sources, $sale, $recovery]))) === 1) {
-            return true;
+            return null;
         }
 
-        return DB::table('game_confirmations')->where(['parent_id' => $p->id, 'sale_id' => $sale])
+        $confirmed = DB::table('game_confirmations')->where(['parent_id' => $p->id, 'sale_id' => $sale])
             ->where('recovery_id', $recovery)->where('source_ids', json_encode($sources))->exists();
+
+        return $confirmed ? null : '販売版と復旧版の互換確認が必要です。「ゲームと版」で候補の販売版、復旧版、対象の保存形式を確認して記録してください。';
     }
 
     public static function confirm(object $p, array $input, string $actor): string
@@ -67,7 +81,7 @@ final class V2GameLifecycle
         $sale = $input['sale_id'];
         $recovery = $input['recovery_id'];
         sort($input['source_ids']);
-        if (! self::entrances($sale, $recovery) || self::sources($p) !== $input['source_ids']) {
+        if (self::entranceIssue($sale, $recovery, true) !== null || self::sources($p) !== $input['source_ids']) {
             V2GameCatalog::conflict('版の組と通信仕様を確認し直してください。');
         }
         $ids = array_unique(array_filter([...$input['source_ids'], $sale, $recovery]));
@@ -91,8 +105,8 @@ final class V2GameLifecycle
             V2GameCatalog::conflict('先に販売版を指定してください。');
         }
         foreach ($sales as $sale) {
-            if (! self::compatible($p, $sale, $id)) {
-                V2GameCatalog::conflict('販売版と復旧版の互換確認が必要です。');
+            if ($issue = self::issue($p, $sale, $id, true)) {
+                V2GameCatalog::conflict($issue);
             }
         }
         DB::table('game_parents')->where('id', $p->id)->update(['recovery_id' => $id]);
@@ -145,6 +159,7 @@ final class V2GameLifecycle
             ->get(['p.id', 'p.current_id', 'p.recovery_id', 'r.build_id as sale_id']);
         $history = DB::table('game_confirmations')->orderByDesc('id')->get()->map(function ($row) {
             unset($row->id);
+            $row->confirmed_at = CarbonImmutable::parse($row->confirmed_at)->toISOString();
             foreach (['source_ids', 'formats', 'measures'] as $key) {
                 $row->$key = json_decode($row->$key);
             }

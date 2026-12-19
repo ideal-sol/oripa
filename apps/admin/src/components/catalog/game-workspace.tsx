@@ -18,7 +18,7 @@ const labels = { draft: "下書き", scheduled: "初回公開の予約", live: "
 const actions = { reset: "公開中の内容から作り直す", publish: "全段を即時公開", schedule: "全段を予約",
   switch: "ゲーム版だけを切替", cancel: "予約を取り消す", pause: "全段を一時停止", resume: "全段を再開", end: "終了" };
 const eventLabels: Record<string, string> = { ...actions, Register: "ゲーム登録", Build: "版登録", Enable: "版の使用設定",
-  Confirm: "互換確認", Recovery: "復旧版指定", Retire: "版の削除管理", Probe: "検証設定",
+  Confirm: "互換確認", Recovery: "復旧版指定", Retire: "版の削除管理", Probe: "検証設定", ProbeStale: "固定景品の再設定が必要",
   Create: "作成", Edit: "編集", Import: "CSV保存", AddTier: "段の追加", RemoveTier: "段の除外",
   EditTier: "段の変更", completed: "予約実行", expired: "予約失効" };
 const text = (form: FormData, key: string) => String(form.get(key) ?? "").trim();
@@ -67,7 +67,9 @@ async function load() {
 export function GameWorkspace() {
   const { expireSession } = useAdminAuth();
   const [lifecycle, setLifecycle] = useState<GameLifecycle>();
+  const [refresh, setRefresh] = useState(0);
   const refreshRegistry = async () => {
+    setRefresh(value => value + 1);
     const [data, state] = await Promise.all([load(), client.game("gameLifecycle", {}, undefined)]);
     setData(data);
     setLifecycle(state);
@@ -79,7 +81,9 @@ export function GameWorkspace() {
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [csv, setCsv] = useState<string | null>(null);
+  const [editVersion, setEditVersion] = useState(0);
   const open = async (parent_id: string) => {
+    setEditVersion(value => value + 1);
     setParent(await client.game("gameDetail", { parent_id }, undefined));
     modeSet("edit");
   };
@@ -156,9 +160,9 @@ export function GameWorkspace() {
           <span>{status(p)}</span><span>{p.scheduled_at && tokyo(p.scheduled_at).replace("T", " ") + " JST"}</span>
         </div>)}
       </section>}
-      {mode === "registry" && <Registry list={data.list} save={save} lifecycle={lifecycle}/>}
+      {mode === "registry" && <Registry refresh={refresh} list={data.list} save={save} lifecycle={lifecycle}/>}
       {mode === "create" && <Settings data={data} save={save}/>}
-      {mode === "edit" && parent && <Editor key={parent.id + parent.revision} p={parent} data={data} run={run} save={save} reload={() => open(parent.id)}/>}
+      {mode === "edit" && parent && <Editor key={parent.id + parent.revision + ":" + editVersion} p={parent} data={data} run={run} save={save} reload={() => open(parent.id)}/>}
     </fieldset>}
   </div>;
 }
@@ -169,7 +173,7 @@ function Events({ events }: { events: GameEvent[] }) {
   </details>;
 }
 
-function Registry({ list, save, lifecycle }: { list: GameList; save: Save; lifecycle?: GameLifecycle }) {
+function Registry({ list, save, lifecycle, refresh }: { refresh: number; list: GameList; save: Save; lifecycle?: GameLifecycle }) {
   return <>
     <section><h2>ゲームを登録</h2><p>登録後のキー・版名は変更できません。配信ファイルの配置を別途確認してください。</p>
       <form onSubmit={e => {
@@ -203,7 +207,7 @@ function Registry({ list, save, lifecycle }: { list: GameList; save: Save; lifec
         {usage && <GameRetirement build={b} usage={usage} save={save} list={list} client={client}/>}
       </div>; })}
     </section>
-    {lifecycle?.parents && <GameCompatibility list={list} state={lifecycle} client={client} save={save}/>}
+    {lifecycle?.parents && <GameCompatibility refresh={refresh} list={list} state={lifecycle} client={client} save={save}/>}
     <Events events={list.events}/>
   </>;
 }
@@ -306,7 +310,9 @@ function Editor({ p, data, run, save, reload }: { p: GameDetail; data: Data; run
   const rev = { expected_revision: p.revision };
   const build = (id: string | null) => data.list.builds.find(b => b.id === id)?.path ?? (id ? "未取得" : "未指定");
   const act = (action: GameAction["action"], args: Partial<GameAction> = {}) => {
+    if ((action === "publish" || action === "schedule") && (!checked || checked.issues.length || checked.revision !== p.revision)) return;
     if (window.confirm(actions[action] + "を実行しますか？" + (action === "end" ? " 終了後は再開できません。" : ""))) {
+      setChecked(undefined);
       save(() => client.game("gameAct", id, { ...rev, action, ...args }));
     }
   };
@@ -323,8 +329,8 @@ function Editor({ p, data, run, save, reload }: { p: GameDetail; data: Data; run
       </div>}
     </section>
     {!ended && <>
-      <details><summary>基本情報と候補の設定</summary><Settings data={data} p={p} save={save}/></details>
-      <section><div className={styles.line}><h2>公開候補・{p.tiers.length}段</h2>{build(p.build_id)}
+      <details onChangeCapture={() => setChecked(undefined)}><summary>基本情報と候補の設定</summary><Settings data={data} p={p} save={save}/></details>
+      <section onChangeCapture={() => setChecked(undefined)}><div className={styles.line}><h2>公開候補・{p.tiers.length}段</h2>{build(p.build_id)}
         {p.current_id && <button onClick={() => act("reset")}>{actions.reset}</button>}</div>
         <Changes p={p} builds={data.list.builds}/>
         {p.issues.map((v,i) => <p key={i} className="notice notice-error">{v}</p>)}
@@ -353,10 +359,15 @@ function Editor({ p, data, run, save, reload }: { p: GameDetail; data: Data; run
       </section>
       <section><h2>一括操作</h2>
         <p>段の追加・除外・利用可否と景品は公開時に一括で切り替わります。確定前に全段を確認してください。</p>
-        <button onClick={() => run(async () => setChecked(await client.game("gamePreflight", id, rev)))}>公開前の確認</button>
+        <button onClick={() => run(async () => {
+          setChecked(undefined);
+          const result = await client.game("gamePreflight", id, rev);
+          if (result.id === p.id && result.revision === p.revision) setChecked(result);
+        })}>公開前の確認</button>
         {checked && <><p role="status">{checked.issues.join(" / ") || "全段の確認が完了しました。"}</p>
           <form onSubmit={e => {
             const at = text(value(e),"at");
+            if (locked || checked.issues.length) return;
             act("schedule", { scheduled_at: iso(at) });
           }}>
             <button type="button" disabled={locked || !!checked.issues.length} onClick={() => act("publish")}>{actions.publish}</button>

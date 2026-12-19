@@ -794,4 +794,397 @@ trait GameRoundsCases
         }
         self::assertSame(0, DB::table('game_fixed_wins')->count());
     }
+
+    public function test_review_preflight_uses_the_exact_combination_without_mutating_it(): void
+    {
+        $this->openGame();
+        $base = $this->settings['build_id'];
+        $current = $this->detail()['current_id'];
+        $sale = $this->build('second');
+        $rescue = $this->build('rescue');
+        $future = $this->send(self::REG.'/builds', ['game_id' => $this->game, 'version' => 'unsupported',
+            'interface_versions' => [2], 'memo' => null])->assertOk()->json('data.id');
+        $check = function () {
+            $counts = fn () => array_map(fn ($t) => DB::table($t)->count(),
+                ['game_confirmations', 'game_events', 'game_releases', 'game_schedules']);
+            $before = $counts();
+            $response = $this->send($this->url.'/preflight', ['expected_revision' => $this->revision])->assertOk();
+            self::assertSame($before, $counts());
+            self::assertSame($this->revision, $response->json('revision'));
+
+            return implode(' ', $response->json('issues'));
+        };
+        $choose = fn ($build) => $this->mutate('', ['build_id' => $build] + $this->settings, 200, 'PUT');
+        self::assertSame('', $check());
+        $choose($future);
+        self::assertStringContainsString('販売版が通信仕様1に未対応', $check());
+        $this->act('publish', 409);
+        $this->reserve(409);
+        $choose($sale);
+        self::assertStringContainsString('ゲームと版', $check());
+        $this->act('publish', 409);
+        $this->reserve(409);
+        $this->confirmBuild($sale, $rescue);
+        self::assertStringContainsString('互換確認', $check());
+        $this->confirmBuild($base, $rescue);
+        $this->mutate('/recovery', ['recovery_id' => $rescue]);
+        self::assertSame('', $check());
+        $this->mutate('/recovery', ['recovery_id' => null]);
+        self::assertStringContainsString('互換確認', $check());
+        $this->act('publish', 409);
+
+        $measures = array_fill_keys(['sale_storage', 'sale_rounds', 'open_frames', 'sale_interface',
+            'recovery_storage', 'recovery_rounds', 'recovery_interface'], []);
+        $payload = ['sale_id' => $sale, 'recovery_id' => null, 'source_ids' => [$base],
+            'confirmed' => true, 'measures' => $measures];
+        $this->send($this->url.'/confirm', ['expected_revision' => $this->revision - 1] + $payload)->assertConflict();
+        $this->mutate('/confirm', ['source_ids' => []] + $payload, 409);
+        $this->mutate('/confirm', ['confirmed' => false] + $payload, 422);
+        $this->mutate('/confirm', ['measures' => ['sale_storage' => ['c']] + $measures] + $payload, 422);
+        self::assertSame(2, DB::table('game_confirmations')->count());
+        $this->confirmBuild($sale);
+        self::assertSame('', $check());
+        $this->send(self::REG.'/builds/'.$sale, ['expected_revision' => 1, 'enabled' => false], 'PUT')->assertOk();
+        self::assertStringContainsString('販売版は使用できません', $check());
+        $this->act('publish', 409);
+        $this->reserve(409);
+        self::assertSame($current, $this->detail()['current_id']);
+        self::assertSame(0, DB::table('game_schedules')->count());
+        $this->send(self::REG.'/builds/'.$sale, ['expected_revision' => 2, 'enabled' => true], 'PUT')->assertOk();
+        self::assertSame('', $check());
+        $this->act('publish');
+        self::assertNotSame($current, $this->detail()['current_id']);
+    }
+
+    public function test_review_confirmation_time_round_trips_as_utc_with_microseconds(): void
+    {
+        $this->openGame();
+        $sale = $this->build('confirmed');
+        $this->confirmBuild($sale);
+        $row = DB::table('game_confirmations')->sole();
+        $read = fn () => $this->getJson(self::REG.'/lifecycle')->assertOk()->json('confirmations.0');
+        $valid = static function (string $value): bool {
+            $format = 'Y-m-d\TH:i:s.u\Z';
+            $date = \DateTimeImmutable::createFromFormat('!'.$format, $value, new \DateTimeZone('UTC'));
+
+            return $date && $date->format($format) === $value;
+        };
+        self::assertFalse($valid('2026-12-19 14:01:56.852347+09'));
+        self::assertFalse($valid('2026-02-30T00:00:00.000000Z'));
+        $item = $read();
+        self::assertTrue($valid($item['confirmed_at']));
+        self::assertSame((new \DateTimeImmutable($row->confirmed_at))->format('U.u'),
+            (new \DateTimeImmutable($item['confirmed_at']))->format('U.u'));
+        self::assertSame($row->actor, $item['actor']);
+        self::assertSame($sale, $item['sale_id']);
+        self::assertSame([$this->settings['build_id']], $item['source_ids']);
+        self::assertSame(json_decode($row->measures, true), $item['measures']);
+        self::assertSame($item, $read());
+
+        $copy = (array) $row;
+        unset($copy['id']);
+        $copy['confirmed_at'] = '2026-12-20 00:00:00.125456+09';
+        DB::table('game_confirmations')->insert($copy);
+        self::assertSame('2026-12-19T15:00:00.125456Z', $read()['confirmed_at']);
+        self::assertEquals($row, DB::table('game_confirmations')->find($row->id));
+    }
+
+    public function test_review_shared_spin_limit_and_recovery_after_lost_response(): void
+    {
+        $this->openGame();
+        $user = $this->member(100000);
+        $other = $this->member();
+        $this->freezeTime();
+        $url = $this->userHttp($user);
+        $key = $this->getJson($url.'/session')->assertOk()->json('playerKey');
+        for ($i = 1; $i <= 19; ++$i) {
+            $this->withHeader('Idempotency-Key', (string) Str::uuid7())
+                ->postJson('/api/v2/gachas/0198a001-0000-7000-8000-000000000011/draws', ['draw_count' => 1])->assertOk();
+        }
+        $totals = fn () => [
+            DB::table('game_spin_keys')->where('user_id', $user->id)->count(),
+            DB::table('draw_requests')->where('user_id', $user->id)->count(),
+            DB::table('draw_results')->where('user_id', $user->id)->count(),
+            DB::table('user_prizes')->where('user_id', $user->id)->count(),
+            DB::table('point_ledger_entries')->where('user_id', $user->id)->count(),
+            (int) DB::table('point_ledger_entries')->where('user_id', $user->id)->sum('amount_delta'),
+        ];
+        $before = $totals();
+        $send = fn ($id, $player) => $this->withHeader('Idempotency-Key', 'game-spin:'.$id)
+            ->postJson($url.'/spins', ['spinRequestId' => $id, 'playerKey' => $player, 'betCoin' => 1000]);
+        $lost = $send('spin-020', $key)->assertOk()->assertJsonPath('outcome', 'spin_result')->json('roundId');
+        foreach (['spin-020', 'spin-021'] as $id) {
+            $refused = $send($id, $key)->assertStatus(429)->assertJsonPath('code', 'RATE_LIMITED')
+                ->assertJsonPath('retryable', true)->assertJsonPath('retry_after_seconds', 60)->assertHeader('Retry-After', '60');
+        }
+        self::assertFalse(DB::table('game_spin_keys')->where('spin_id', 'spin-021')->exists());
+        self::assertSame([1, 1, 1, 1, 1, -1000], array_map(fn ($a, $b) => $a - $b, $totals(), $before));
+        $after = $totals();
+        $this->postJson($url.'/rounds/status', ['playerKey' => $key, 'spinRequestId' => 'spin-020'])
+            ->assertOk()->assertJsonPath('roundId', $lost);
+        $otherKey = $this->getJson($this->userHttp($other).'/session')->assertOk()->json('playerKey');
+        $send('spin-020', $otherKey)->assertOk()->assertJsonPath('outcome', 'spin_result');
+        $this->userHttp($user);
+        $this->travel(61)->seconds();
+        $send('spin-020', $key)->assertOk()->assertJsonPath('roundId', $lost);
+        self::assertSame($after, $totals());
+        $this->travelBack();
+    }
+
+    public function test_review_fixed_prize_is_bound_to_the_current_table(): void
+    {
+        $this->save($path = $this->add(1000), 100);
+        $this->save($other = $this->add(2000), 100);
+        $this->act('publish');
+        $user = $this->member(30000);
+        $tier = DB::table('catalog_gachas')->where('public_id', basename($path))->first();
+        $prizes = fn () => DB::table('catalog_prizes')->where('gacha_id', $tier->id)->orderBy('id')->pluck('public_id');
+        $a = ['tier_id' => $tier->public_id, 'prize_id' => $prizes()->first()];
+        $reject = function (array $fixed) use ($user) {
+            $before = DB::table('game_probes')->orderBy('id')->get();
+            $count = DB::table('game_events')->count();
+            $this->mutate('/probe', ['mode' => 'fixed', 'user_id' => $user->public_id] + $fixed, 422);
+            self::assertEquals($before, DB::table('game_probes')->orderBy('id')->get());
+            self::assertSame($count, DB::table('game_events')->count());
+        };
+        $this->probe($user, 'fixed', $a);
+        $probe = DB::table('game_probes')->sole();
+        $reject(['tier_id' => basename($other)] + $a);
+        $won = $this->spin($user);
+        self::assertSame($probe->id, DB::table('game_fixed_wins')->sole()->probe_id);
+        self::assertFalse(DB::table('draw_requests')->sole()->is_qa_draw);
+        $sale = $this->build('other-build');
+        foreach ([$sale, $this->settings['build_id']] as $i => $build) {
+            $this->confirmBuild($build);
+            $this->act('switch', 200, ['build_id' => $build]);
+            $spin = $this->spin($user, 'spin-build-'.$i);
+            self::assertSame($probe->id, DB::table('game_fixed_wins')->where('round_id', $spin['roundId'])->value('probe_id'));
+        }
+        self::assertSame(0, DB::table('game_events')->where('action', 'ProbeStale')->count());
+        $this->act('reset');
+        $this->importOther($path);
+        $b = ['tier_id' => $tier->public_id, 'prize_id' => $prizes()->last()];
+        self::assertNotSame($a, $b);
+        $reject($b);
+        $this->act('publish');
+        self::assertStringContainsString('再設定', DB::table('game_events')->where('action', 'ProbeStale')->sole()->detail);
+        $reject($a);
+        $totals = fn () => [DB::table('game_rounds')->count(), DB::table('draw_requests')->count(),
+            DB::table('draw_results')->count(), DB::table('user_prizes')->count(), DB::table('game_fixed_wins')->count(),
+            DB::table('point_ledger_entries')->count(), DB::table('point_lots')->sum('remaining_amount')];
+        $unchanged = $totals();
+        foreach (['spin', 'spin', 'status'] as $op) {
+            $result = $this->callGame($user, $op, ['spinRequestId' => 'spin-old', 'betCoin' => 1000]);
+            self::assertSame('BET_UNAVAILABLE', $result['code']);
+            self::assertSame($unchanged, $totals());
+        }
+        self::assertSame('refused', DB::table('game_spin_keys')->where('spin_id', 'spin-old')->sole()->state);
+        self::assertSame($won['roundId'], $this->spin($user)['roundId']);
+        self::assertSame($won['roundId'], $this->callGame($user, 'status')['roundId']);
+        $this->checkEnd($user, $won);
+        self::assertSame('convert', $this->cardAction($user, $won)['action']);
+        $this->probe($user, 'fixed', $b);
+        $fresh = $this->spin($user, 'spin-new');
+        $fixed = DB::table('game_fixed_wins')->where('round_id', $fresh['roundId'])->sole();
+        self::assertSame($b['prize_id'], DB::table('game_probes')->find($fixed->probe_id)->prize_id);
+        self::assertSame($b['prize_id'], DB::table('game_rounds as r')->join('user_prizes as u', 'u.id', '=', 'r.user_prize_id')
+            ->join('catalog_gacha_version_prizes as v', 'v.id', '=', 'u.gacha_version_prize_id')
+            ->join('catalog_prizes as p', 'p.id', '=', 'v.prize_id')->where('r.id', $fresh['roundId'])->value('p.public_id'));
+        $this->probe($user, 'clear');
+        self::assertSame('spin_result', $this->spin($user, 'spin-clear')['outcome']);
+        self::assertSame(4, DB::table('game_fixed_wins')->count());
+        self::assertSame('BET_UNAVAILABLE', $this->spin($user, 'spin-old')['code']);
+        $this->probe($user, 'fixed', $b);
+        $this->mutate($path.'/remove', []);
+        $this->reserve();
+        $claim = $this->due();
+        self::assertTrue(app(\App\Domain\Catalog\Services\V2GameWorker::class)->complete($claim));
+        self::assertSame(2, DB::table('game_events')->where('action', 'ProbeStale')->count());
+        $before = $totals();
+        self::assertSame('BET_UNAVAILABLE', $this->spin($user, 'spin-gone')['code']);
+        self::assertSame($before, $totals());
+    }
+
+    public function test_review_probe_scope_clear_and_real_sms_state(): void
+    {
+        $a = $this->openGame();
+        $b = $this->member();
+        $sms = app(\App\Domain\Identity\Services\V2SmsVerificationService::class);
+        $phones = fn () => DB::table('user_phone_numbers')->where('user_id', $a->id)->orderBy('id')->get(['id', 'revoked_at']);
+        $before = $phones();
+        $p = $this->url;
+        $q = self::ROOT.'/'.$this->send(self::ROOT, $this->settings)->assertOk()->json('data.id');
+        $spin = $this->spin($a);
+        $this->checkEnd($a, $spin);
+        $this->probe($a, 'sms_off');
+        $this->probe($a, 'shipping_minimum');
+        self::assertTrue($sms->isVerified($a));
+        self::assertFalse($this->callGame($a, 'status')['convertAllowed']);
+        self::assertSame('SMS_REQUIRED', $this->spin($a, 'spin-off')['code']);
+        self::assertSame('SMS_REQUIRED', $this->cardAction($a, $spin)['code']);
+        self::assertSame('spin_result', $this->spin($b)['outcome']);
+        $rev = $this->revision;
+        $this->url = $q;
+        $this->revision = 1;
+        $this->save($path = $this->add(1000), 100);
+        $this->act('publish');
+        self::assertSame('spin_result', $this->spin($a)['outcome']);
+        $this->url = $p;
+        $this->revision = $rev;
+        $this->probe($a, 'clear');
+        self::assertTrue($this->callGame($a, 'status')['convertAllowed']);
+        $this->probe($a, 'sms_off');
+        $this->probe($a, 'sms_on');
+        self::assertTrue($this->callGame($a, 'status')['convertAllowed']);
+        self::assertSame('choosing', $this->cardAction($a, $spin)['roundPhase']);
+        self::assertEquals($before, $phones());
+
+        $phone = DB::table('user_phone_numbers')->where('user_id', $a->id);
+        (clone $phone)->update(['revoked_at' => now()->subMinute()]);
+        $revoked = $phones();
+        $this->probe($a, 'sms_on');
+        self::assertEquals($revoked, $phones());
+        self::assertFalse($sms->isVerified($a));
+        self::assertSame('SMS_REQUIRED', $this->spin($a, 'spin-revoked')['code']);
+        self::assertSame('SMS_REQUIRED', $this->cardAction($a, $spin, 'convert', 'other-action')['code']);
+        self::assertSame('keep', $this->cardAction($a, $spin, 'keep', 'keep-action')['action']);
+        self::assertSame(0, DB::table('prize_exchange_requests')->count());
+        $probes = DB::table('game_probes')->get()->keyBy('id');
+        $events = DB::table('game_events')->where('action', 'Probe')->get();
+        self::assertSame(6, $events->count());
+        foreach ($events as $event) {
+            [$mode, $id] = explode(' ', $event->detail);
+            self::assertSame($mode, $probes[$id]->mode);
+            self::assertSame($a->id, $probes[$id]->user_id);
+            self::assertSame(basename($p), $event->parent_id);
+            self::assertSame(DB::table('admins')->find($this->context->adminId)->public_id, $event->actor);
+        }
+    }
+
+    public function test_review_shipping_probe_requires_all_prizes_in_the_same_scope(): void
+    {
+        $policy = app(\App\Domain\PrizeShipping\Services\V2ShippingMinimumPointService::class);
+        $shipping = app(\App\Domain\PrizeShipping\Services\V2PrizeShippingService::class);
+        $a = $this->openGame();
+        $b = $this->member();
+        $update = fn ($amount, $rev) => $policy->update($this->context, (string) Str::uuid7(),
+            ['minimum_points' => (string) $amount, 'expected_revision' => $rev]);
+        $setting = fn () => DB::table('shipping_minimum_point_settings')->sole();
+        $update(500, $setting()->revision);
+        $before = $setting();
+        $prize = function ($user, $spinId) {
+            $id = $this->spin($user, $spinId)['roundId'];
+
+            return DB::table('user_prizes')->find(DB::table('game_rounds')->find($id)->user_prize_id);
+        };
+        $p1 = $prize($a, 'spin-001');
+        $p2 = $prize($a, 'spin-002');
+        $pa = $prize($a, 'spin-003');
+        $pb = $prize($b, 'spin-001');
+        app(\App\Domain\Draw\Services\V2DrawService::class)->create($a,
+            '0198a001-0000-7000-8000-000000000011', 1, 'normal-review-key', (string) Str::uuid7());
+        $ordinary = DB::table('user_prizes')->orderByDesc('id')->first();
+        [$p, $rev] = [$this->url, $this->revision];
+        $this->url = self::ROOT.'/'.$this->send(self::ROOT, $this->settings)->assertOk()->json('data.id');
+        $this->revision = 1;
+        $this->save($this->add(1000), 100);
+        $this->act('publish');
+        $q = $prize($a, 'spin-001');
+        [$this->url, $this->revision] = [$p, $rev];
+        $blocked = static function ($items, $min) use ($policy) {
+            try {
+                $policy->shippingSnapshot($items);
+                self::fail('A shipment below the minimum was accepted.');
+            } catch (\App\Domain\PrizeShipping\Exceptions\V2PrizeShippingException $e) {
+                self::assertSame('SHIPPING_MINIMUM_POINTS_NOT_MET', $e->errorCode);
+                self::assertSame((string) $min, $e->details['minimum_points']);
+            }
+        };
+        $blocked([$p1], 500);
+        $this->probe($a, 'shipping_minimum');
+        self::assertEquals($before, $setting());
+        self::assertSame(1, $policy->shippingSnapshot([$pa])['applied_minimum_points_snapshot']);
+        $blocked([$q], 500);
+        $blocked([$pb], 500);
+        $blocked([$q, $pa], 500);
+        $blocked([(object) ['id' => $pa->id, 'exchange_point_snapshot' => 0]], 1);
+        foreach ([[$ordinary], [$ordinary, $pa]] as $items) {
+            if (array_sum(array_column($items, 'exchange_point_snapshot')) < 500) {
+                $blocked($items, 500);
+            } else {
+                self::assertSame(500, $policy->shippingSnapshot($items)['applied_minimum_points_snapshot']);
+            }
+        }
+        $environment = app()->environment();
+        try {
+            app()->instance('env', 'production');
+            $blocked([$pa], 500);
+        } finally {
+            app()->instance('env', $environment);
+        }
+        config(['v2_draw.game_probes' => false]);
+        $blocked([$pa], 500);
+        config(['v2_draw.game_probes' => true]);
+        config(['v2_prize_shipping.address_hmac_key' => 'base64:'.base64_encode(str_repeat('p', 32))]);
+        $address = $shipping->createAddress($a, ['recipient_name' => '検証用受取人', 'postal_code' => '000-0000',
+            'prefecture' => '検証県', 'city' => '検証市', 'street' => '検証町', 'building' => null, 'phone_number' => '000-0000-0000'], (string) Str::uuid7());
+        $shipping->createShippingRequest($a, $address['id'], [$p1->public_id, $p2->public_id], (string) Str::uuid7(), (string) Str::uuid7());
+        $sent = DB::table('shipping_requests')->sole();
+        self::assertSame(200, $sent->selected_point_total_snapshot);
+        self::assertSame(1, $sent->applied_minimum_points_snapshot);
+        self::assertSame($before->revision, $sent->applied_setting_revision);
+
+        $update(700, $before->revision);
+        $changed = $setting();
+        $this->probe($a, 'clear');
+        $this->probe($a, 'clear');
+        $blocked([$pa], 700);
+        self::assertEquals($changed, $setting());
+        self::assertEquals($sent, DB::table('shipping_requests')->sole());
+        $count = DB::table('game_events')->count();
+        DB::beginTransaction();
+        try {
+            $this->probe($a, 'shipping_minimum');
+            self::assertSame(1, $policy->shippingSnapshot([$pa])['applied_minimum_points_snapshot']);
+        } finally {
+            DB::rollBack();
+        }
+        $blocked([$pa], 700);
+        self::assertEquals($changed, $setting());
+        self::assertSame($count, DB::table('game_events')->count());
+    }
+
+    public function test_review_probes_cannot_cross_parents_or_grant_verification(): void
+    {
+        $user = $this->openGame();
+        $tier = DB::table('catalog_gachas')->where('game_parent_id', basename($this->url))->sole();
+        $target = ['tier_id' => $tier->public_id, 'prize_id' => DB::table('catalog_prizes')
+            ->where('gacha_id', $tier->id)->sole()->public_id];
+        $this->probe($user, 'fixed', $target);
+        $original = DB::table('game_probes')->sole();
+        $this->url = self::ROOT.'/'.$this->send(self::ROOT, $this->settings)->assertOk()->json('data.id');
+        $this->revision = 1;
+        $this->save($this->add(1000), 100);
+        $this->act('publish');
+        $this->mutate('/probe', ['mode' => 'fixed', 'user_id' => $user->public_id] + $target, 422);
+        self::assertEquals($original, DB::table('game_probes')->sole());
+        self::assertSame(1, DB::table('game_events')->where('action', 'Probe')->count());
+        $email = 'unverified-'.Str::uuid().'@example.test';
+        $unverified = User::query()->create(['email_display' => $email, 'email_normalized' => $email,
+            'email_verified_at' => now(), 'password_hash' => app(V2PasswordPolicy::class)->hash('valid password'),
+            'state' => V2UserState::Active]);
+        $this->probe($unverified, 'sms_on');
+        self::assertFalse(DB::table('user_phone_numbers')->where('user_id', $unverified->id)->exists());
+        self::assertSame('SMS_REQUIRED', $this->spin($unverified)['code']);
+        $this->probe($user, 'sms_off', ['seed' => 42]);
+        $environment = app()->environment();
+        try {
+            app()->instance('env', 'production');
+            self::assertArrayNotHasKey('seed', $this->callGame($user, 'session'));
+            self::assertSame('spin_result', $this->spin($user)['outcome']);
+        } finally {
+            app()->instance('env', $environment);
+        }
+        self::assertSame(0, DB::table('game_fixed_wins')->count());
+    }
 }

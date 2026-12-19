@@ -2,11 +2,26 @@
 
 namespace App\Domain\Draw\Services;
 
+use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
 
 final class V2GameSelection
 {
     public function __construct(private V2CryptographicRandomSource $random) {}
+
+    /** The master prize can outlive its membership in this exact published table. */
+    public static function published(string $release): Builder
+    {
+        return DB::table('game_details as d')
+            ->join('catalog_gachas as g', 'g.id', '=', 'd.gacha_id')
+            ->join('catalog_probability_stages as s', 's.probability_version_id', '=', 'd.probability_id')
+            ->join('catalog_probability_entries as e', 'e.probability_stage_id', '=', 's.id')
+            ->join('catalog_gacha_version_prizes as v', 'v.id', '=', 'e.gacha_version_prize_id')
+            ->join('catalog_prizes as p', 'p.id', '=', 'v.prize_id')
+            ->where('d.release_id', $release)->where('d.available', true)->where('s.code', '__game_fixed_v1')
+            ->whereColumn('g.game_parent_id', 'd.parent_id')->whereColumn('p.gacha_id', 'd.gacha_id')
+            ->whereColumn('v.gacha_version_id', 'd.version_id');
+    }
 
     public function pick(object $detail, ?object $fixed): array
     {

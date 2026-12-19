@@ -353,4 +353,71 @@ trait GameConcurrencyCases
         }
     }
 
+
+    private function replacePrize(string $path): void
+    {
+        $content = app(\App\Domain\ContentContact\Services\V2ContentContactAdminService::class);
+        $asset = $content->uploadBannerAsset($this->context, $this->image(), (string) Str::uuid7());
+        $content->createManagedBanner($this->context, ['external_id' => 'SECOND', 'asset_id' => $asset['id']] + $this->bannerInput, (string) Str::uuid7());
+        $file = $this->file("管理ID,交換ポイント,確率,原価\nSECOND,100,100,1");
+        $plan = $this->send($this->url.$path.'/preview', ['expected_revision' => $this->revision] + $file)
+            ->assertOk()->assertJsonPath('errors', [])->json();
+        $this->mutate($path.'/import', $file + ['plan_checksum' => $plan['plan_checksum']]);
+    }
+
+    public function test_committed_probe_and_publication_serialize_in_both_orders(): void
+    {
+        $user = $this->raceFixture();
+        $tier = DB::table('catalog_gachas')->where('game_parent_id', basename($this->url))->orderBy('id')->first();
+        $fixed = ['tier_id' => $tier->public_id, 'mode' => 'fixed',
+            'prize_id' => DB::table('catalog_prizes')->where('gacha_id', $tier->id)->value('public_id')];
+        $params = ['admin' => $this->context->adminId];
+        $path = '/tiers/'.$tier->public_id;
+        $this->replacePrize($path);
+        DB::beginTransaction();
+        $this->act('publish');
+        $blocked = $this->startRoundWorker($user, 'probe', $params + $fixed + ['expected_revision' => $this->revision - 1]);
+        $this->waitOnRow($blocked);
+        DB::commit();
+        self::assertSame('GAME_CONFLICT', $this->resumeRoundWorker($blocked)['code']);
+        $this->mutate('/probe', $fixed + ['user_id' => $user->public_id], 422);
+        self::assertSame(0, DB::table('game_probes')->count());
+
+        $this->save($path, 100);
+        $scheduled = \Carbon\CarbonImmutable::parse(DB::scalar('select clock_timestamp()'))->addHour()->toISOString();
+        $this->act('schedule', 200, ['scheduled_at' => $scheduled]);
+        $claim = $this->due();
+        $prize = DB::table('catalog_prizes')->where('gacha_id', $tier->id)->orderByDesc('id')->value('public_id');
+        self::assertNotSame($fixed['prize_id'], $prize);
+        DB::beginTransaction();
+        $this->probe($user, 'fixed', ['tier_id' => $tier->public_id, 'prize_id' => $prize]);
+        $job = $this->startRoundWorker($user, 'publish-claim', (array) $claim);
+        $this->waitOnRow($job);
+        DB::commit();
+        self::assertTrue($this->resumeRoundWorker($job)['completed']);
+        self::assertFalse(app(\App\Domain\Catalog\Services\V2GameWorker::class)->complete($claim));
+        self::assertSame('completed', DB::table('game_schedules')->sole()->status);
+        self::assertSame(1, DB::table('game_events')->where('action', 'ProbeStale')->count());
+        self::assertSame('BET_UNAVAILABLE', $this->spin($user)['code']);
+        self::assertSame('BET_UNAVAILABLE', $this->callGame($user, 'status')['code']);
+        self::assertSame('refused', DB::table('game_spin_keys')->sole()->state);
+        foreach (['game_rounds', 'draw_requests', 'draw_results', 'game_fixed_wins', 'user_prizes'] as $table) {
+            self::assertSame(0, DB::table($table)->count(), $table);
+        }
+        self::assertSame(60000, (int) DB::table('point_ledger_entries')->sum('amount_delta'));
+
+        // An authorized, uncommitted common setting update must never be restored by clear.
+        $this->revision = $this->detail()['revision'];
+        $this->probe($user, 'shipping_minimum');
+        $settings = app(\App\Domain\PrizeShipping\Services\V2ShippingMinimumPointService::class);
+        $revision = $settings->policy()['revision'];
+        DB::beginTransaction();
+        $settings->update($this->context, (string) Str::uuid7(), ['minimum_points' => '700', 'expected_revision' => $revision]);
+        $clear = $this->startRoundWorker($user, 'probe', $params + ['mode' => 'clear', 'expected_revision' => $this->revision]);
+        self::assertSame($this->revision + 1, $this->resumeRoundWorker($clear)['revision']);
+        DB::commit();
+        self::assertSame('700', $settings->policy()['minimum_points']);
+        self::assertSame($revision + 1, $settings->policy()['revision']);
+        self::assertSame(0, DB::table('game_probes')->where('active', true)->count());
+    }
 }

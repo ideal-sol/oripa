@@ -41,7 +41,7 @@ final class V2GameWorker
                 return false;
             }
             $r = DB::table('game_releases')->where('id', $job->release_id)->firstOrFail();
-            $compatible = V2GameLifecycle::compatible($p, $r->build_id, $p->recovery_id);
+            $issue = V2GameLifecycle::issue($p, $r->build_id, $p->recovery_id, true);
             $build = DB::table('game_builds')->where('id', $r->build_id)->firstOrFail();
             $tiers = $this->release->lockTiers($p->id, $r->id);
             $issues = $this->release->referenceIssues($p, $tiers, true, $r);
@@ -54,7 +54,7 @@ final class V2GameWorker
                 $p->current_id !== $job->expected_id => 'stale',
                 ! $this->release->within($p, $now) => 'outside_period',
                 ! $build->enabled => 'disabled',
-                ! $compatible => 'incompatible',
+                $issue !== null => 'incompatible',
                 count($tiers) !== $r->tier_count => 'incomplete',
                 $issues !== [] => str_starts_with(array_key_first($issues), 'invalid_prize_') ? 'invalid_prize' : array_key_first($issues),
                 $failure => 'execution_failed',
@@ -66,7 +66,7 @@ final class V2GameWorker
             $status = $reason ? 'expired' : 'completed';
             $this->release->finish($job, $status, $reason);
             DB::table('game_parents')->where('id', $p->id)->increment('revision');
-            V2GameCatalog::event($p->id, null, $status, $r->id.' '.$reason);
+            V2GameCatalog::event($p->id, null, $status, $r->id.' '.$reason.($reason === 'incompatible' ? ' '.$issue : ''));
             // Roll the entire write back if the lease expired while waiting on another row.
             $finished = DB::scalar('SELECT clock_timestamp()');
             if (! $this->validLease($job, $finished) || (! $reason && ! $this->release->within($p, $finished))) {

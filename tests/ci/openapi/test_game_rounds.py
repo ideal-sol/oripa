@@ -17,6 +17,12 @@ class GameRounds(unittest.TestCase):
             self.assertEqual(op["x-idempotency"] == "required", name in {"gameSpin", "gameCardAction"})
             self.assertIn("200", op["responses"])
             self.assertIn("default", op["responses"])
+            self.assertEqual(op["x-rate-limit"], "user-20-per-minute" if name == "gameSpin" else "none")
+        spin = operations["gameSpin"]
+        self.assertEqual(spin["x-rate-limit"], public["paths"]["/gachas/{gacha_id}/draws"]["post"]["x-rate-limit"])
+        self.assertIn("429", spin["responses"])
+        for term in ("通常抽選", "60秒20回", "再送", "RATE_LIMITED", "Retry-After", "retry_after_seconds", "spinRequestId"):
+            self.assertIn(term, spin["description"])
         schemas = public["components"]["schemas"]
         self.assertEqual(schemas["GameRanks"]["minItems"], 6)
         self.assertEqual(schemas["GameRanks"]["maxItems"], 6)
