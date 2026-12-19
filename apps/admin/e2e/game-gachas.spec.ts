@@ -587,3 +587,255 @@ for (const width of [390, 1440]) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
   });
 }
+
+async function reviewEditor(page: Page, width: number) {
+  await page.setViewportSize({ width, height: 900 });
+  page.on("dialog", dialog => dialog.accept());
+  const { mock, click, saved } = await candidate(page);
+  const bets = [tier, v2].map((key, i) => ({ id: key, version_id: v3, price_points: 1000 * (i + 1),
+    available: true, sort_order: 1, count: 1, show_lineup: true, hidden_ids: [] }));
+  const rows = ["CARD-001", "B", "C"].map((external_id, i) => ({ external_id, status: i === 2 ? "cleared" : "active",
+    candidate: true, csv_value: 30, remaining: i === 2 ? null : 1, overdraw: 0, pending_action: null, pending_value: null }));
+  const parent = Object.assign(mock.parent, { revision: 8, build_id: v2, references: rows });
+  Object.assign(parent, { tiers: bets });
+  const actions: Record<string, unknown>[] = [];
+  const edits: Record<string, unknown>[] = [];
+  const requests = { checks: 0, error: 0, wait: Promise.resolve() };
+  await page.route(/\/(tiers\/[^/]+|actions|preflight)$/u, async route => {
+    const path = route.request().url();
+    const body = route.request().postDataJSON();
+    expect(body.expected_revision).toBe(parent.revision);
+    if (path.endsWith("/preflight")) {
+      requests.checks++;
+      await requests.wait;
+      return route.fulfill({ json: parent });
+    }
+    if (path.endsWith("/actions")) actions.push(body);
+    else {
+      edits.push(body);
+      if (requests.error) return route.fulfill({ status: requests.error, json: { error: { code: "GAME_CONFLICT" } } });
+      Object.assign(bets.find(b => path.endsWith(b.id))!, body);
+    }
+    return route.fulfill({ json: { data: { id, revision: ++parent.revision, warnings: [] } } });
+  });
+  const open = async () => { await click("一覧を更新"); await click(parent.title); };
+  const first = page.locator("details").filter({ has: page.locator('summary').filter({ hasText: /^1,000コイン/u }) }).first();
+  const second = page.locator("details").filter({ has: page.locator('summary').filter({ hasText: /^2,000コイン/u }) }).first();
+  const saveTier = async (which = first) => {
+    await which.getByRole("button", { name: "段の設定を保存" }).click();
+    await saved();
+  };
+  const check = page.getByRole("button", { name: "公開前の確認" });
+  const confirm = async (schedule: boolean) => {
+    await check.click();
+    await expect(page.getByText("全段の確認が完了しました。")).toBeVisible();
+    if (schedule) await page.getByLabel("予約日時（日本時間）", { exact: true }).fill("2027-01-12T12:00");
+    await click(schedule ? "全段を予約" : "全段を即時公開");
+    await saved();
+  };
+  return { open, first, second, parent, bets, rows, click, saveTier, check, confirm, edits, actions, requests };
+}
+
+for (const width of [390, 1440]) {
+  test("review unsaved tier cannot be released at " + width, async ({ page }) => {
+    const { open, first, check, edits, actions, requests } = await reviewEditor(page, width);
+    await open();
+    await first.locator("summary").first().click();
+    await first.getByLabel("一覧を表示する").uncheck();
+    await first.locator("summary").filter({ hasText: "対象者条件" }).click();
+    await first.locator('[name="audience_code"]').selectOption("line_users");
+    await check.evaluate(b => (b as HTMLButtonElement).click());
+    await expect(check).toBeDisabled({ timeout: 1500 });
+    await expect(page.getByRole("alert").filter({ hasText: "未保存" })).toContainText("1,000");
+    expect([edits.length, requests.checks, actions.length]).toEqual([0, 0, 0]);
+  });
+
+  for (const schedule of [true, false]) {
+    test("review reset survives save " + (schedule ? "schedule " : "publish ") + width, async ({ page }) => {
+      const { open, first, saveTier, confirm, actions, edits } = await reviewEditor(page, width);
+      const select = page.getByLabel("次の一括公開・予約").first();
+      for (const before of [true, false]) {
+        await open();
+        if (before) await select.selectOption("reset");
+        await first.locator("summary").first().click();
+        await first.getByLabel("一覧を表示する").uncheck();
+        await first.locator("summary").filter({ hasText: "対象者条件" }).click();
+        await first.locator('[name="audience_code"]').selectOption("line_users");
+        await saveTier();
+        expect(edits.at(-1)).toMatchObject({ show_lineup: false, hidden_ids: [],
+          conditions: { audience_code: "line_users" }, available: true, sort_order: 1 });
+        if (!before) await select.selectOption("reset");
+        await expect(select).toHaveValue("reset", { timeout: 1500 });
+        await expect(page.getByText(/管理中の場合のみCSV値で設定し直す 30/u)).toBeVisible();
+        await confirm(schedule);
+        expect(actions.at(-1)).toMatchObject({ action: schedule ? "schedule" : "publish",
+          references: [{ external_id: "CARD-001", action: "reset", value: null }] });
+        await expect(select).toHaveValue("");
+      }
+      expect(actions).toHaveLength(2);
+    });
+  }
+
+  test("review release comparison includes lineup at " + width, async ({ page }) => {
+    const { open, parent, bets } = await reviewEditor(page, width);
+    const table = page.locator("table").filter({ hasText: "作成元" });
+    const line = table.locator("tr").filter({ hasText: "1000コイン" });
+    for (const visible of [false, true]) {
+      const original = { ...bets[0], show_lineup: visible ? false : undefined };
+      Object.assign(parent, { source_id: v2, current_id: v3, tiers: [original, bets[1]], releases: [
+        { id: v2, build_id: v2, tiers: [original, bets[1]] },
+        { id: v3, build_id: v2, tiers: [{ ...original, show_lineup: visible }, bets[1]] },
+      ] });
+      await open();
+      await expect(line).toHaveCount(1, { timeout: 1500 });
+      await expect(line.locator("td")).toContainText(visible ?
+        ["排出リスト非表示", "排出リスト表示", "排出リスト非表示"] : ["排出リスト表示", "排出リスト非表示", "排出リスト表示"]);
+      await expect(table.locator("tr").filter({ hasText: "2000コイン" })).toHaveCount(0);
+    }
+    Object.assign(parent, { tiers: [{ ...bets[1], available: false }], releases: [
+      { id: v2, build_id: v2, tiers: [bets[0]] }, { id: v3, build_id: v2, tiers: [bets[1]] },
+    ] });
+    await open();
+    await expect(line.locator("td")).toContainText(["排出リスト表示", "なし", "なし"]);
+    await expect(table.locator("tr").filter({ hasText: "2000コイン" }).locator("td")).toContainText(["なし", "利用可", "準備中"]);
+  });
+
+  test("review dirty tiers survive failures, other saves, discard and recheck at " + width, async ({ page }) => {
+    const { open, first, second, saveTier, check, confirm, requests, actions, parent } = await reviewEditor(page, width);
+    await open();
+    await first.locator("summary").first().click();
+    await first.locator("summary").filter({ hasText: "対象者条件" }).click();
+    await check.click();
+    const publish = page.getByRole("button", { name: "全段を即時公開" });
+    await expect(publish).toBeVisible();
+    await page.getByLabel("予約日時（日本時間）", { exact: true }).fill("2027-01-12T12:00");
+    const oldForm = await publish.evaluateHandle(button => (button as HTMLButtonElement).form!);
+    await first.getByLabel(/非表示カード/u).fill("CARD-001");
+    await expect(publish).toHaveCount(0);
+    await oldForm.evaluate(form => {
+      form.querySelector("button")!.click();
+      form.requestSubmit();
+    });
+    await expect(check).toBeDisabled();
+    await first.getByLabel(/非表示カード/u).fill("");
+    await expect(check).toBeEnabled();
+    await expect(publish).toHaveCount(0);
+    for (const [mode, input, option, amount] of [
+      ["member_rank_mode", "member_rank_level", "only", "3"],
+      ["purchase_count_mode", "purchase_count_value", "gte", "2"],
+      ["purchase_amount_mode", "purchase_amount_value", "gte", "500"],
+    ]) {
+      const select = first.locator('[name="' + mode + '"]');
+      await select.selectOption(option);
+      await first.locator('[name="' + input + '"]').fill(amount);
+      await expect(check).toBeDisabled();
+      await select.selectOption("none");
+      await expect(check).toBeEnabled();
+    }
+    await first.getByLabel("一覧を表示する").uncheck();
+    await second.locator("summary").first().click();
+    await second.getByLabel("利用可能").uncheck();
+    await saveTier(second);
+    await expect(check).toBeDisabled();
+    await first.locator("summary").first().click();
+    await expect(first.getByLabel("一覧を表示する")).not.toBeChecked();
+    for (const status of [422, 409]) {
+      requests.error = status;
+      await first.getByRole("button", { name: "段の設定を保存" }).click();
+      await expect(page.locator("#game-feedback").getByRole("alert")).toBeVisible();
+      await expect(check).toBeDisabled();
+      await expect(first.getByLabel("一覧を表示する")).not.toBeChecked();
+    }
+    expect([requests.checks, actions.length, parent.revision]).toEqual([1, 0, 9]);
+    await page.getByRole("button", { name: "この段の変更を破棄" }).click();
+    await expect(first.getByLabel("一覧を表示する")).toBeChecked();
+    await expect(publish).toHaveCount(0);
+    await page.getByLabel("管理IDを検索").fill("unknown");
+    await confirm(false);
+    expect(actions).toEqual([{ action: "publish", expected_revision: 9 }]);
+  });
+
+  test("review late preflight and a new edit at " + width, async ({ page }) => {
+    const { open, first, check, requests, actions } = await reviewEditor(page, width);
+    await open();
+    await first.locator("summary").first().click();
+    let respond!: () => void;
+    requests.wait = new Promise<void>(resolve => { respond = resolve; });
+    await check.click();
+    await expect.poll(() => requests.checks).toBe(1);
+    // Simulate an input event already in flight when the fieldset was disabled.
+    await first.locator('[name="audience_code"]').evaluate(el => {
+      (el as HTMLSelectElement).value = "line_users";
+      el.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    respond();
+    await expect(page.getByText("処理中…", { exact: true })).toHaveCount(0);
+    await expect(check).toBeDisabled();
+    await expect(page.getByText("全段の確認が完了しました。")).toHaveCount(0);
+    await page.getByRole("button", { name: "この段の変更を破棄" }).click();
+    await expect(page.getByRole("button", { name: "全段を予約" })).toHaveCount(0);
+    await check.click();
+    await expect(page.getByRole("button", { name: "全段を予約" })).toBeEnabled();
+    expect(actions).toHaveLength(0);
+  });
+
+  test("review stock plans survive only valid reloads at " + width, async ({ page }) => {
+    const { open, rows, first, saveTier, check, click, confirm, requests, actions } = await reviewEditor(page, width);
+    await open();
+    const select = page.getByLabel("次の一括公開・予約");
+    await select.nth(0).selectOption("reset");
+    await select.nth(1).selectOption("clear");
+    await select.nth(2).selectOption("restart");
+    await page.getByLabel("再開時の残数").fill("12");
+    await first.locator("summary").first().click();
+    await saveTier();
+    await expect(select.nth(1)).toHaveValue("clear");
+    await expect(page.getByLabel("再開時の残数")).toHaveValue("12");
+    await select.nth(1).selectOption("");
+    rows[0].csv_value = 40;
+    requests.error = 409;
+    await first.locator("summary").first().click();
+    await first.getByRole("button", { name: "段の設定を保存" }).click();
+    const warning = page.getByRole("alert").filter({ hasText: "在庫指定の前提" });
+    await expect(warning).toContainText("CARD-001");
+    await expect(check).toBeDisabled();
+    await select.nth(0).selectOption("reset");
+    await expect(warning).toHaveCount(0);
+    rows[0].candidate = false;
+    await click("最新の状態を取得");
+    await expect(warning).toContainText("CARD-001");
+    await expect(check).toBeDisabled();
+    await click("指定を取り消す");
+    await select.first().selectOption("clear");
+    await confirm(false);
+    expect(actions[0].references).toEqual([{ external_id: "C", action: "restart", value: 12 },
+      { external_id: "B", action: "clear", value: null }]);
+    await expect(select.first()).toHaveValue("");
+    await select.first().selectOption("clear");
+    rows[1].status = "cleared";
+    await click("最新の状態を取得");
+    await expect(warning).toContainText("B");
+    await expect(check).toBeDisabled();
+    await click("指定を取り消す");
+    await select.first().selectOption("restart");
+    await open();
+    await expect(select.first()).toHaveValue("");
+    await expect(check).toBeEnabled();
+    expect(actions).toHaveLength(1);
+  });
+
+  test("review switching parents never transfers a plan at " + width, async ({ page }) => {
+    const { parent, click, open, check } = await reviewEditor(page, width);
+    await open();
+    const other = { ...parent, id: v3, title: "別の親" };
+    await page.route("**/catalog/game-gachas", route => route.fulfill({
+      json: { parents: [parent, other], builds: [], games: [], events: [] },
+    }));
+    await page.route("**/catalog/game-gachas/" + v3, route => route.fulfill({ json: other }));
+    await page.getByLabel("次の一括公開・予約").first().selectOption("reset");
+    await click("一覧を更新");
+    await click(other.title);
+    await expect(page.getByLabel("次の一括公開・予約").first()).toHaveValue("");
+    await expect(check).toBeEnabled();
+  });
+}

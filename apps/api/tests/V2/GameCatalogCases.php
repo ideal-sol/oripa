@@ -702,4 +702,129 @@ trait GameCatalogCases
         self::assertSame('BET_UNAVAILABLE', $this->spin($user)['code']);
     }
 
+    public function test_catalog_listing_detects_moved_or_missing_parents(): void
+    {
+        $category = DB::table('catalog_categories')->where('is_visible', true)->firstOrFail();
+        $list = '/api/v2/game-gachas?limit=2&category='.$category->slug;
+        $ids = [];
+        foreach (['A', 'B', 'C'] as $i => $name) {
+            $data = ['category_id' => $category->public_id, 'title' => $name, 'sort_order' => $i + 1] + $this->settings;
+            if ($i === 0) {
+                $this->mutate('', $data, 200, 'PUT');
+            } else {
+                $this->url = self::ROOT.'/'.$this->send(self::ROOT, $data)->assertOk()->json('data.id');
+                $this->revision = 1;
+            }
+            $ids[$name] = basename($this->url);
+            $this->save($this->add(1000));
+            $this->act('publish');
+        }
+        $page = $this->getJson($list)->assertOk()->json();
+        self::assertSame(['A', 'B'], array_column($page['items'], 'title'));
+        $next = $list.'&cursor='.$page['nextCursor'];
+        $this->getJson($next)->assertOk()->assertJsonCount(1, 'items')->assertJsonPath('items.0.title', 'C')
+            ->assertJsonPath('nextCursor', null);
+        $cases = [
+            ['B', ['sort_order' => 0], ['B', 'A', 'C']],
+            ['B', ['sort_order' => 4], ['A', 'C', 'B']],
+            ['C', ['sort_order' => 0], ['C', 'A', 'B']],
+            ['A', ['sort_order' => 4], ['B', 'C', 'A']],
+            ['B', ['ended' => true], ['A', 'C']],
+            ['B', ['publish_end_at' => now()->subMinute()], ['A', 'C']],
+            ['C', ['category_id' => null], ['A', 'B']],
+        ];
+        foreach ($cases as [$name, $edit, $expected]) {
+            DB::beginTransaction();
+            try {
+                DB::table('game_parents')->where('id', $ids[$name])->update($edit);
+                $expired = $this->getJson($next)->assertStatus(422)->assertJsonPath('code', 'GAME_CURSOR_EXPIRED')
+                    ->assertJsonMissingPath('items');
+                self::assertStringContainsString('no-store', $expired->headers->get('Cache-Control'));
+                $fresh = $this->getJson($list)->assertOk()->json();
+                $items = $fresh['items'];
+                if ($fresh['nextCursor']) {
+                    $last = $this->getJson($list.'&cursor='.$fresh['nextCursor'])->assertOk()->assertJsonPath('nextCursor', null);
+                    $items = array_merge($items, $last->json('items'));
+                }
+                self::assertSame($expected, array_column($items, 'title'));
+            } finally {
+                DB::rollBack();
+            }
+        }
+        foreach ([$list.'&cursor='.$ids['B'], '/api/v2/game-gachas?cursor='.$page['nextCursor'],
+            '/api/v2/game-gachas?category=other&cursor='.$page['nextCursor']] as $url) {
+            $this->getJson($url)->assertStatus(422)->assertJsonPath('code', 'GAME_CURSOR_EXPIRED');
+        }
+        foreach (['bad', 'g1.0.invalid', str_repeat('0', 129)] as $cursor) {
+            $this->getJson($list.'&cursor='.$cursor)->assertStatus(422)->assertJsonPath('code', 'INVALID_GAME_INPUT');
+        }
+    }
+
+    public function test_catalog_preflight_freezes_saved_settings_and_reset_for_each_release_path(): void
+    {
+        $a = $this->add(1000);
+        $b = $this->add(2000);
+        $this->stockCsv($a, '1');
+        $this->stockCsv($b, '');
+        $this->act('publish');
+        $user = $this->member();
+        $this->stockCsv($a, '30');
+        $line = ['audience_code' => 'line_users'] + V2GameCsv::DEFAULTS;
+        foreach (['publish', 'schedule'] as $i => $action) {
+            if ($i) {
+                $this->changeRef('set', 1, 30);
+            }
+            $this->editCandidate($a, ['show_lineup' => false, 'hidden_ids' => [], 'conditions' => $line]);
+            $this->editCandidate($b, ['show_lineup' => true, 'hidden_ids' => ['CARD-001'], 'conditions' => $line]);
+            $current = $this->detail()['current_id'];
+            $this->send($this->url.'/preflight', ['expected_revision' => $this->revision])->assertOk()
+                ->assertJsonPath('issues', [])->assertJsonPath('revision', $this->revision);
+            $this->stockIs(1);
+            $this->act($action, 200, $this->referencePlan('reset') + ($i ? ['scheduled_at' => now()->addHour()->toISOString()] : []));
+            $detail = $this->detail();
+            $release = $i ? $detail['next_id'] : $detail['current_id'];
+            $plan = DB::table('game_releases')->where('id', $release)->value('reference_plan');
+            self::assertEquals([['external_id' => 'CARD-001', 'action' => 'reset', 'value' => 30, 'csv' => 30]], json_decode($plan, true));
+            if ($i) {
+                self::assertSame($current, $detail['current_id']);
+                $this->stockIs(1);
+                $this->executeBooking();
+            }
+            $this->stockIs(30);
+            self::assertSame($release, $this->detail()['current_id']);
+            $this->getJson($this->lineupUrl($release))->assertOk()->assertExactJson(['visible' => false]);
+            $this->getJson($this->lineupUrl($release, 2000))->assertOk()->assertJsonCount(0, 'prizes');
+            foreach ([1000, 2000] as $price) {
+                self::assertSame('NOT_ELIGIBLE', $this->spin($user, "denied-$i-$price", $price)['code']);
+            }
+            $session = $this->callGame($user, 'session');
+            self::assertSame([true, true], collect($session['bets'])->pluck('available')->all());
+            self::assertSame(10000, $session['balanceCoin']);
+            self::assertSame(0, DB::table('game_rounds')->count());
+            self::assertSame(0, DB::table('user_prizes')->count());
+            $this->stockIs(30);
+        }
+    }
+
+    public function test_catalog_lineup_only_drift_retains_the_tier_version_and_blocks_stale_candidate(): void
+    {
+        $path = $this->add(1000);
+        $this->save($path);
+        $this->act('publish');
+        $original = $this->detail()['tiers'][0]['version_id'];
+        foreach ([false, true] as $visible) {
+            $this->editCandidate($path, ['show_lineup' => $visible]);
+            $this->reserve();
+            $this->editCandidate($path, ['show_lineup' => ! $visible]);
+            $this->executeBooking();
+            $data = $this->detail();
+            $releases = collect($data['releases'])->keyBy('id');
+            $three = [$releases[$data['source_id']]['tiers'][0], $releases[$data['current_id']]['tiers'][0], $data['tiers'][0]];
+            self::assertSame([! $visible, $visible, ! $visible], array_column($three, 'show_lineup'));
+            self::assertSame([$original, $original, $original], array_column($three, 'version_id'));
+            $this->act('publish', 409);
+            $this->act('reset');
+            self::assertSame($visible, $this->detail()['tiers'][0]['show_lineup']);
+        }
+    }
 }

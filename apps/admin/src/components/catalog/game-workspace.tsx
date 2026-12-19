@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useAdminAuth } from "@/components/auth/admin-auth-provider";
 import { AdminPageHeader } from "@/components/shell/admin-page-header";
 import { AdminApiClient, AdminApiError } from "@/lib/admin-api/client";
@@ -11,7 +11,7 @@ import type {
 import { uploadGachaThumbnail } from "./catalog-gacha-forms";
 import { GameCompatibility, GameRetirement } from "./game-lifecycle";
 import { GameImport, GamePrizes } from "./game-prizes";
-import { References, TierResults, TierSettings, Warning, tierSettings } from "./game-settings";
+import { References, TierResults, TierSettings, Warning, tierChanged, tierPayload, tierSettings, type TierDraft } from "./game-settings";
 import styles from "./game.module.css";
 
 const client = new AdminApiClient();
@@ -65,6 +65,34 @@ async function load() {
   return { list, ranks, categories, tags };
 }
 
+interface Pending {
+  tiers: Record<string, TierDraft>;
+  plans: { plan: GameReferencePlan; status: string; csv: number | null; stale: boolean }[];
+}
+
+const empty: Pending = { tiers: {}, plans: [] };
+
+function unsaved(p: GameDetail, edits: Pending) {
+  return Object.keys(edits.tiers).filter(id => {
+    const tier = p.tiers.find(t => t.id === id);
+    return !tier || tierChanged(tier, edits.tiers[id]);
+  });
+}
+
+// Parent reloads remount the editor. Carry only deliberate, local changes across
+// the reload and never silently reinterpret a stock instruction as "keep".
+function reconcile(previous: GameDetail, next: GameDetail, edits: Pending): Pending {
+  if (previous.id !== next.id) return empty;
+  const tiers = Object.fromEntries(unsaved(previous, edits).map(id => [id, edits.tiers[id]]));
+  const plans = edits.plans.map(selection => {
+    const row = next.references?.find(r => r.external_id === selection.plan.external_id);
+    const stale = selection.stale || next.current_id !== previous.current_id || !!next.next_id
+      || !row?.candidate || row.status !== selection.status || row.csv_value !== selection.csv;
+    return { ...selection, stale };
+  });
+  return { tiers, plans };
+}
+
 export function GameWorkspace() {
   const { expireSession } = useAdminAuth();
   const [lifecycle, setLifecycle] = useState<GameLifecycle>();
@@ -83,9 +111,18 @@ export function GameWorkspace() {
   const [error, setError] = useState("");
   const [csv, setCsv] = useState<string | null>(null);
   const [editVersion, setEditVersion] = useState(0);
+  const [pending, setPending] = useState<Pending>(empty);
+  const leave = () => {
+    if (mode === "edit" && parent && (pending.plans.length || unsaved(parent, pending).length)
+        && !window.confirm("未保存の段設定と在庫の一括指定を破棄して移動しますか？")) return false;
+    setPending(empty);
+    return true;
+  };
   const open = async (parent_id: string) => {
+    const next = await client.game("gameDetail", { parent_id }, undefined);
+    setPending(edits => parent ? reconcile(parent, next, edits) : empty);
     setEditVersion(value => value + 1);
-    setParent(await client.game("gameDetail", { parent_id }, undefined));
+    setParent(next);
     modeSet("edit");
   };
   useEffect(() => {
@@ -131,10 +168,12 @@ export function GameWorkspace() {
       if (mode === "registry") await refreshRegistry();
       else setData(await load());
     } catch (e) {
-      setData(undefined);
-      modeSet("list");
+      if (mode !== "edit") {
+        setData(undefined);
+        modeSet("list");
+      }
       if (e instanceof AdminApiError && e.isSessionExpired) expireSession();
-      setError("保存後の一覧を取得できません。一覧を更新してください。");
+      setError(mode === "edit" ? "保存後の一覧を取得できません。最新の状態を取得してください。" : "保存後の一覧を取得できません。一覧を更新してください。");
       return;
     }
     if (select || mode === "edit") await open(result.data.id);
@@ -144,12 +183,13 @@ export function GameWorkspace() {
     <AdminPageHeader eyebrow="ガチャ管理" title="ゲームガチャ" description="段ごとの景品を準備し、全段をまとめて公開します。配信版の互換確認・復旧版の指定は「ゲームと版」で行います。" />
     <nav className="catalog-toolbar" aria-label="ゲームガチャ操作">
       <button disabled={busy || (!data && !error)} onClick={() => run(async () => {
+        if (!leave()) return;
         setData(undefined);
         modeSet("list");
         setData(await load());
       })}>一覧を更新</button>
-      <button disabled={busy || !data} onClick={() => { modeSet("create"); setError(""); setMessage(""); }}>新規作成</button>
-      <button disabled={busy || !data} onClick={() => run(async () => { modeSet("registry"); setLifecycle(undefined); await refreshRegistry(); })}>ゲームと版</button>
+      <button disabled={busy || !data} onClick={() => { if (!leave()) return; modeSet("create"); setError(""); setMessage(""); }}>新規作成</button>
+      <button disabled={busy || !data} onClick={() => run(async () => { if (!leave()) return; modeSet("registry"); setLifecycle(undefined); await refreshRegistry(); })}>ゲームと版</button>
     </nav>
     <div id="game-feedback">{error && <p className="notice notice-error" role="alert">{error} {csv && <a download="errors.csv" href={"data:text/csv;base64,"+csv}>エラーCSV</a>}</p>}
     <div role="status">{busy ? "処理中…" : message || (!data && !error ? "読み込み中…" : "")}</div></div>
@@ -164,7 +204,7 @@ export function GameWorkspace() {
       </section>}
       {mode === "registry" && <Registry refresh={refresh} list={data.list} save={save} lifecycle={lifecycle}/>}
       {mode === "create" && <Settings data={data} save={save}/>}
-      {mode === "edit" && parent && <Editor key={parent.id + parent.revision + ":" + editVersion} p={parent} data={data} run={run} save={save} reload={() => open(parent.id)}/>}
+      {mode === "edit" && parent && <Editor key={parent.id + parent.revision + ":" + editVersion} p={parent} pending={pending} update={setPending} data={data} run={run} save={save} reload={() => open(parent.id)}/>}
     </fieldset>}
   </div>;
 }
@@ -293,7 +333,7 @@ function Changes({ p, builds }: { p: GameDetail; builds: GameList["builds"] }) {
   const tiers = [...new Set([...(source?.tiers ?? []), ...current.tiers, ...p.tiers].map(t => t.id))];
   const describe = (rows: GameTier[], id: string) => {
     const t = rows.find(t => t.id === id);
-    return t ? t.price_points + "コイン・順序 " + t.sort_order + (t.available ? "・利用可" : "・準備中") + "・" + (t.version_id ?? "景品未登録") : "なし";
+    return t ? t.price_points + "コイン・順序 " + t.sort_order + (t.available ? "・利用可" : "・準備中") + (t.show_lineup === false ? "・排出リスト非表示" : "・排出リスト表示") + "・" + (t.version_id ?? "景品未登録") : "なし";
   };
   return <div className={styles.scroll}>
     <h3>候補の作成後に公開内容が変わりました</h3>
@@ -309,20 +349,43 @@ function Changes({ p, builds }: { p: GameDetail; builds: GameList["builds"] }) {
   </div>;
 }
 
-function Editor({ p, data, run, save, reload }: { p: GameDetail; data: Data; run: Run; save: Save; reload: () => Promise<void> }) {
-  const [plans, setPlans] = useState<GameReferencePlan[]>([]);
+function Editor({ p, data, run, save, reload, pending, update }: {
+  p: GameDetail; data: Data; run: Run; save: Save; reload: () => Promise<void>;
+  pending: Pending; update: (value: Pending) => void;
+}) {
+  const dirty = unsaved(p, pending);
+  const stale = pending.plans.filter(v => v.stale);
+  const plans = pending.plans.filter(v => !v.stale).map(v => v.plan);
   const invalid = plans.some(v => v.action === "restart" && (v.value === null || !Number.isInteger(v.value) || v.value < 0 || v.value > 2147483647));
+  const blocked = invalid || dirty.length > 0 || stale.length > 0;
   const [checked, setChecked] = useState<GameDetail>();
+  const generation = useRef(0);
+  const invalidate = () => {
+    generation.current++;
+    setChecked(undefined);
+  };
+  const editTier = (key: string, draft?: TierDraft) => {
+    invalidate();
+    const tiers = { ...pending.tiers };
+    if (draft) tiers[key] = draft;
+    else delete tiers[key];
+    update({ ...pending, tiers });
+  };
   const [selected, select] = useState<GameTier>();
   const id = { parent_id: p.id };
   const rev = { expected_revision: p.revision };
   const build = (id: string | null) => data.list.builds.find(b => b.id === id)?.path ?? (id ? "未取得" : "未指定");
   const act = (action: GameAction["action"], args: Partial<GameAction> = {}) => {
-    if ((action === "publish" || action === "schedule") && (invalid || !checked || checked.issues.length || checked.revision !== p.revision)) return;
+    const release = action === "publish" || action === "schedule";
+    if (release && (blocked || locked || !checked || checked.issues.length || checked.revision !== p.revision)) return;
     if (window.confirm(actions[action] + "を実行しますか？" + (action === "end" ? " 終了後は再開できません。" : ""))) {
-      setChecked(undefined);
-      const references = plans.length && (action === "publish" || action === "schedule") ? { references: plans } : {};
-      save(() => client.game("gameAct", id, { ...rev, action, ...args, ...references }));
+      invalidate();
+      const references = plans.length && release ? { references: plans } : {};
+      save(async () => {
+        const result = await client.game("gameAct", id, { ...rev, action, ...args, ...references });
+        if (release) update(empty);
+        return result;
+      });
     }
   };
   const locked = !!p.next_id;
@@ -340,11 +403,18 @@ function Editor({ p, data, run, save, reload }: { p: GameDetail; data: Data; run
     {!!p.current_tiers?.length && <section><h2>公開中の段と還元率</h2>
       {p.current_tiers.map(t => <TierResults key={t.id} tier={t}/>)}</section>}
     <References p={p} plans={plans} scheduled={p.scheduled_at ? tokyo(p.scheduled_at).replace("T"," ") : undefined}
-      update={v => { setPlans(v); setChecked(undefined); }}
+      update={values => {
+        invalidate();
+        const selected = values.map(plan => {
+          const row = p.references!.find(r => r.external_id === plan.external_id)!;
+          return { plan, status: row.status, csv: row.csv_value, stale: false };
+        });
+        update({ ...pending, plans: [...stale.filter(v => !values.some(plan => plan.external_id === v.plan.external_id)), ...selected] });
+      }}
       change={v => save(() => client.game("gameReference", id, { ...rev, ...v }))}/>
     {!ended && <>
-      <details onChangeCapture={() => setChecked(undefined)}><summary>基本情報と候補の設定</summary><Settings data={data} p={p} save={save}/></details>
-      <section onChangeCapture={() => setChecked(undefined)}><div className={styles.line}><h2>公開候補・{p.tiers.length}段</h2>{build(p.build_id)}
+      <details onChangeCapture={invalidate}><summary>基本情報と候補の設定</summary><Settings data={data} p={p} save={save}/></details>
+      <section onChangeCapture={invalidate}><div className={styles.line}><h2>公開候補・{p.tiers.length}段</h2>{build(p.build_id)}
         {p.current_id && <button onClick={() => act("reset")}>{actions.reset}</button>}</div>
         <Changes p={p} builds={data.list.builds}/>
         {p.issues.map((v,i) => <p key={i} className="notice notice-error">{v}</p>)}
@@ -354,15 +424,19 @@ function Editor({ p, data, run, save, reload }: { p: GameDetail; data: Data; run
         }}><label>消費コイン<input type="number" min="1" max="2147483647" name="price" required/></label><button>段を追加</button></form>
         {p.tiers.map(t => {
           const ids = { ...id, tier_id: t.id };
+          const draft = pending.tiers[t.id] ?? tierSettings(t);
           return <details key={t.id}>
             <summary>{t.price_points.toLocaleString()}コイン　{t.available ? "利用可" : "準備中"}　{t.count}件　理論還元率 {t.return_percent ? t.return_percent+"%" : "未設定"}</summary>
             <form onSubmit={e => {
-              const f = value(e);
-              save(() => client.game("gameEditTier", ids, { ...rev, ...tierSettings(f,t), sort_order: Number(text(f,"order")), available: f.has("available") }));
+              e.preventDefault();
+              invalidate();
+              save(async () => {
+                const result = await client.game("gameEditTier", ids, { ...rev, ...tierPayload(t, draft) });
+                editTier(t.id);
+                return result;
+              });
             }}>
-              <label>表示順<input required name="order" type="number" min="0" defaultValue={t.sort_order}/></label>
-              <label><input type="checkbox" name="available" defaultChecked={t.available}/> 利用可能</label>
-              <TierSettings tier={t}/><button>段の設定を保存</button>
+              <TierSettings tier={t} draft={draft} update={changes => editTier(t.id, changes)}/><button>段の設定を保存</button>
             </form>
             <div className={styles.line}>
               {t.version_id && <button onClick={() => select(t)}>景品・表示訂正</button>}
@@ -374,16 +448,33 @@ function Editor({ p, data, run, save, reload }: { p: GameDetail; data: Data; run
       </section>
       <section><h2>一括操作</h2>
         <p>段の追加・除外・利用可否と景品は公開時に一括で切り替わります。確定前に全段を確認してください。</p>
+        {dirty.map(key => {
+          const t = p.tiers.find(item => item.id === key);
+          return <div key={key} role="alert" className="notice notice-error">
+            {t ? t.price_points.toLocaleString()+"コインの段に未保存の設定があります。段の設定を保存してください。"
+              : "候補から外れた段に未保存の設定があります。 "+key}
+            <button onClick={() => editTier(key)}>この段の変更を破棄</button>
+          </div>;
+        })}
+        {stale.map(({ plan }) => <div key={plan.external_id} role="alert" className="notice notice-error">
+          {plan.external_id} の在庫指定の前提が変わりました。選び直すか指定を取り消してください。
+          <button onClick={() => {
+            invalidate();
+            update({ ...pending, plans: pending.plans.filter(v => v.plan !== plan) });
+          }}>指定を取り消す</button>
+        </div>)}
         {plans.map(v => <p key={v.external_id}>{v.external_id}　
           {v.action === "restart" ? "再開 "+(v.value ?? "（未入力）") : v.action === "clear" ? "管理を解除"
             : "管理中の場合のみCSV値で設定し直す "+p.references?.find(r => r.external_id === v.external_id)?.csv_value}</p>)}
         {invalid && <p role="alert">再開時の残数を0から2147483647の整数で入力してください。</p>}
-        <button disabled={invalid} onClick={() => run(async () => {
-          setChecked(undefined);
+        <button disabled={blocked} onClick={() => run(async () => {
+          if (blocked) return;
+          invalidate();
+          const request = generation.current;
           const result = await client.game("gamePreflight", id, rev);
-          if (result.id === p.id && result.revision === p.revision) setChecked(result);
+          if (generation.current === request && result.id === p.id && result.revision === p.revision) setChecked(result);
         })}>公開前の確認</button>
-        {checked && <><p role="status">{checked.issues.join(" / ") || "全段の確認が完了しました。"}</p>
+        {!blocked && checked && <><p role="status">{checked.issues.join(" / ") || "全段の確認が完了しました。"}</p>
           <form onSubmit={e => {
             const at = text(value(e),"at");
             if (locked || checked.issues.length) return;

@@ -139,6 +139,18 @@ test("game catalog and member history use the packaged read clients", async () =
   const url = "/api/v2/game-gachas/" + id;
   mock.enqueueJson({method: "GET", url: "/api/v2/game-gachas"}, {body: page});
   assert.deepEqual((await catalog.listGameGachas()).data, page);
+  const cursor = "g1.1." + "a".repeat(64);
+  const first = { method: "GET", url: "/api/v2/game-gachas?limit=1&category=sample" };
+  mock.enqueueJson(first, { body: { ...page, nextCursor: cursor } });
+  mock.enqueueProblem({ method: "GET", url: "/api/v2/game-gachas?limit=1&cursor=" + cursor + "&category=sample" },
+    { type: "https://oripa.example/problems/game_cursor_expired", title: "先頭から再取得", status: 422,
+      code: "GAME_CURSOR_EXPIRED", request_id: id, retryable: false });
+  mock.enqueueJson(first, { body: page });
+  const query = { limit: 1, category: "sample" };
+  const { nextCursor } = (await catalog.listGameGachas(query)).data;
+  await assert.rejects(catalog.listGameGachas({ ...query, cursor: nextCursor }),
+    error => error instanceof ApiProblemError && error.status === 422 && error.code === "GAME_CURSOR_EXPIRED");
+  assert.deepEqual((await catalog.listGameGachas(query)).data, page);
   for (const body of [detail, ended]) {
     mock.enqueueJson({method: "GET", url}, {body});
     assert.deepEqual((await catalog.getGameGacha(id)).data, body);

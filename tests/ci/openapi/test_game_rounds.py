@@ -4,6 +4,16 @@ from pathlib import Path
 
 
 class GameRounds(unittest.TestCase):
+    def test_game_list_cursor_recovery_is_scoped_to_this_operation(self):
+        root = Path(__file__).resolve().parents[3]
+        public = json.loads((root / "openapi/bundled/public.openapi.json").read_text())
+        listing = public["paths"]["/game-gachas"]["get"]
+        self.assertIn("422", listing["responses"])
+        for term in ("nextCursor", "null", "旧UUID", "カテゴリ条件", "並び順", "先頭から再取得",
+                     "422 GAME_CURSOR_EXPIRED", "422 INVALID_GAME_INPUT"):
+            self.assertIn(term, listing["description"])
+        self.assertNotIn("GAME_CURSOR_EXPIRED", public["paths"]["/me/game-draws"]["get"]["description"])
+
     def test_operations(self):
         root = Path(__file__).resolve().parents[3]
         public = json.loads((root / "openapi/bundled/public.openapi.json").read_text())

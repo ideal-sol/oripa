@@ -2517,7 +2517,7 @@
       "admin": "2.0.0-alpha.52",
       "webhook": "2.0.0-alpha.48"
     },
-    "public_openapi_sha256": "9ac3bc5340a7ec14037299e10f5573f14852965e20cacbed130cb81cf5658680",
+    "public_openapi_sha256": "7a436155d16aa6dd058f4a2d1af8c53b72b94a07dec641941573c65f3974ce13",
     "public_api_operation_count": 111,
     "packages": {
       "@oripa/storefront-client": {

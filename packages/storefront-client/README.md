@@ -267,6 +267,6 @@ const { data: history } = await createStorefrontDrawClient(transport).listGameDr
 ```
 
 - Testkitの `PUBLIC_GAME_CATALOG_FIXTURES` で `page`、`detail`（1件・1000消費・100交換・10.0%）、`ended`、`lineup`、`hidden`（`{ visible: false }`）、`history` を検証できる。実績0件なら率はnull。表示には `displayPercent` と単位を使う。
-- 一覧は親ごとに `sortOrder`、`id` の昇順。任意の `category` はslug。履歴は `occurredAt`、`roundId` の降順。各一覧の `nextCursor` がnullになるまで同じ条件で `cursor` に渡す。条件変更・無効カーソルでは先頭から再読込する。他種別と合わせる場合もカーソルは別々に保ち、種別とIDで重複を除き、同順位では種別とIDで整列する。ゲーム履歴から通常結果へのリンクは作らない。
+- 一覧は親ごとに `sortOrder`、`id` の昇順。任意の `category` はslug。履歴は `occurredAt`、`roundId` の降順。各一覧の `nextCursor` がnullになるまで同じ条件で `cursor` にそのまま渡す。ゲーム一覧では取得対象・並び順・カテゴリ条件の変更や旧UUIDで422 `GAME_CURSOR_EXPIRED` を受けたら、取得済みの全ページを破棄し、`cursor` を省いて先頭から取得し直す。通常の422 `INVALID_GAME_INPUT` では入力を修正する。他種別と合わせる場合もカーソルは別々に保ち、種別とIDで重複を除き、同順位では種別とIDで整列する。ゲーム履歴から通常結果へのリンクは作らない。
 - 同じ親の詳細とsessionは `stateVersion` を比較する。小さい応答は破棄し、大きければ古い側を再取得する。同じ番号なら状態と改訂の一致を確認し、不一致を記録して再取得する。残高は独立した `balanceSeq` に従う。終了時は案内のみ、販売可否は段ごとに確認する。対象者条件は新規抽選時にサーバーが判定する。
 - 詳細の改訂IDと額を組にして排出リストを取得する。409 `GAME_REVISION_CHANGED` は古い一覧を外して詳細から再取得、404は表示を取り下げる。訂正と集計で状態番号は進まないので永続キャッシュしない。429や応答喪失時は同一抽選IDで照会し、再抽選を起こさない。

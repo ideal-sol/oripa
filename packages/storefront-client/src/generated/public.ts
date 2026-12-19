@@ -13,7 +13,7 @@ export interface paths {
         };
         /**
          * 公開ゲーム一覧
-         * @description 匿名。カテゴリslugで絞り込み、sortOrder、idの昇順。次ページは同条件とnextCursorで取得し、idで重複排除。条件・並びが変われば先頭から取得。不正入力は422。
+         * @description 匿名。カテゴリslugで絞り込み、sortOrder、idの昇順。nextCursorがnullなら正常終了。続きは同じカテゴリ条件で不透明なnextCursorをcursorにそのまま渡す。対象の親・並び順・カテゴリ条件が変わった場合と旧UUIDカーソルは422 GAME_CURSOR_EXPIRED。取得済みの一覧を破棄し、cursorなしで先頭から再取得する。通常の不正入力は422 INVALID_GAME_INPUT。
          */
         get: operations["listGameGachas"];
         put?: never;

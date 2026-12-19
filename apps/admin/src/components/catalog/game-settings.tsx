@@ -10,45 +10,69 @@ const rank = { none: "指定なし", at_least: "以上", only: "のみ", at_most
 const options = (values: Record<string, string>) => Object.entries(values).map(([id, label]) =>
   <option key={id} value={id}>{label}</option>);
 
-export function tierSettings(form: FormData, tier: GameTier) {
-  const field = <K extends keyof GameTierConditions>(key: K) => form.get(key) as GameTierConditions[K];
-  const number = (key: keyof GameTierConditions) => form.get(key) ? Number(form.get(key)) : null;
-  const conditions: GameTierConditions = {
-    audience_code: field("audience_code"), first_time_eligible_days: Number(form.get("first_time_eligible_days")),
-    member_rank_mode: field("member_rank_mode"), member_rank_level: number("member_rank_level"),
-    purchase_count_mode: field("purchase_count_mode"), purchase_count_value: number("purchase_count_value"),
-    purchase_amount_mode: field("purchase_amount_mode"), purchase_amount_value: number("purchase_amount_value"),
+export function tierSettings(tier: GameTier) {
+  const conditions: GameTierConditions = tier.conditions ?? {
+    audience_code: "all_users", first_time_eligible_days: 7, member_rank_mode: "none", member_rank_level: null,
+    purchase_count_mode: "none", purchase_count_value: null, purchase_amount_mode: "none", purchase_amount_value: null,
   };
-  return { conditions, show_lineup: form.has("lineup"), ...(tier.version_id
-    ? { hidden_ids: String(form.get("hidden_ids") ?? "").split(/\s+/u).filter(Boolean) } : {}) };
+  return { order: String(tier.sort_order), available: tier.available, lineup: tier.show_lineup ?? true,
+    hidden: tier.hidden_ids?.join("\n") ?? "", conditions };
 }
 
-export function TierSettings({ tier }: { tier: GameTier }) {
-  const c = tier.conditions;
-  const [mode, setMode] = useState(c?.member_rank_mode ?? "none");
-  const [count, setCount] = useState(c?.purchase_count_mode ?? "none");
-  const [amount, setAmount] = useState(c?.purchase_amount_mode ?? "none");
+export type TierDraft = ReturnType<typeof tierSettings>;
+
+const hiddenIds = (text: string) => text.split(/\s+/u).filter(Boolean);
+
+export function tierChanged(tier: GameTier, draft: TierDraft) {
+  const saved = tierSettings(tier);
+  return saved.order !== draft.order || saved.available !== draft.available || saved.lineup !== draft.lineup
+    || hiddenIds(saved.hidden).sort().join("\n") !== hiddenIds(draft.hidden).sort().join("\n")
+    || (Object.keys(saved.conditions) as (keyof GameTierConditions)[]).some(k => saved.conditions[k] !== draft.conditions[k]);
+}
+
+export function tierPayload(tier: GameTier, draft: TierDraft) {
+  return { sort_order: Number(draft.order), available: draft.available, show_lineup: draft.lineup,
+    conditions: draft.conditions, ...(tier.version_id ? { hidden_ids: hiddenIds(draft.hidden) } : {}) };
+}
+
+export function TierSettings({ tier, draft, update }: {
+  tier: GameTier; draft: TierDraft; update: (v: TierDraft) => void;
+}) {
+  const c = draft.conditions;
+  const change = (patch: Partial<GameTierConditions>) => update({ ...draft, conditions: { ...c, ...patch } });
+  const number = (value: string) => value === "" ? null : Number(value);
   return <>
-    <label><input type="checkbox" name="lineup" defaultChecked={tier.show_lineup ?? true}/> 一覧を表示する</label>
+    <label>表示順<input required name="order" type="number" min="0" value={draft.order}
+      onChange={e => update({ ...draft, order: e.target.value })}/></label>
+    <label><input type="checkbox" name="available" checked={draft.available}
+      onChange={e => update({ ...draft, available: e.target.checked })}/> 利用可能</label>
+    <label><input type="checkbox" name="lineup" checked={draft.lineup}
+      onChange={e => update({ ...draft, lineup: e.target.checked })}/> 一覧を表示する</label>
     {tier.version_id && <label>非表示カードの管理ID（1行1件）
-      <textarea name="hidden_ids" defaultValue={tier.hidden_ids?.join("\n") ?? ""}/></label>}
+      <textarea name="hidden_ids" value={draft.hidden} onChange={e => update({ ...draft, hidden: e.target.value })}/></label>}
     <details className={styles.wide}><summary>対象者条件</summary>
       <div className={styles.line}>
-        <label>対象者<select name="audience_code" defaultValue={c?.audience_code ?? "all_users"}>{options(audience)}</select></label>
+        <label>対象者<select name="audience_code" value={c.audience_code}
+          onChange={e => change({ audience_code: e.target.value as GameTierConditions["audience_code"] })}>{options(audience)}</select></label>
         <label>登録からの日数<input type="number" name="first_time_eligible_days" min={1} max={365}
-          required defaultValue={c?.first_time_eligible_days ?? 7}/></label>
-        <label>会員ランク条件<select name="member_rank_mode" value={mode}
-          onChange={e => setMode(e.target.value as typeof mode)}>{options(rank)}</select></label>
-        <label>ランク<input type="number" min={1} max={7} name="member_rank_level" defaultValue={c?.member_rank_level ?? ""}
-          required disabled={mode === "none"}/></label>
-        <label>累計購入回数の条件<select name="purchase_count_mode" value={count}
-          onChange={e => setCount(e.target.value as typeof count)}>{options(comparison)}</select></label>
-        <label>購入回数<input type="number" name="purchase_count_value" min={count === "eq" ? 0 : 1} max={1000000}
-          defaultValue={c?.purchase_count_value ?? ""} required disabled={count === "none"}/></label>
-        <label>累計購入額の条件<select name="purchase_amount_mode" value={amount}
-          onChange={e => setAmount(e.target.value as typeof amount)}>{options(comparison)}</select></label>
-        <label>購入額（円）<input type="number" name="purchase_amount_value" min={amount === "eq" ? 0 : 1} max={Number.MAX_SAFE_INTEGER}
-          defaultValue={c?.purchase_amount_value ?? ""} required disabled={amount === "none"}/></label>
+          required value={c.first_time_eligible_days || ""} onChange={e => change({ first_time_eligible_days: Number(e.target.value) })}/></label>
+        <label>会員ランク条件<select name="member_rank_mode" value={c.member_rank_mode}
+          onChange={e => change({ member_rank_mode: e.target.value as GameTierConditions["member_rank_mode"],
+            member_rank_level: e.target.value === "none" ? null : c.member_rank_level })}>{options(rank)}</select></label>
+        <label>ランク<input type="number" min={1} max={7} name="member_rank_level" value={c.member_rank_level ?? ""}
+          onChange={e => change({ member_rank_level: number(e.target.value) })} required disabled={c.member_rank_mode === "none"}/></label>
+        <label>累計購入回数の条件<select name="purchase_count_mode" value={c.purchase_count_mode}
+          onChange={e => change({ purchase_count_mode: e.target.value as GameTierConditions["purchase_count_mode"],
+            purchase_count_value: e.target.value === "none" ? null : c.purchase_count_value })}>{options(comparison)}</select></label>
+        <label>購入回数<input type="number" name="purchase_count_value" min={c.purchase_count_mode === "eq" ? 0 : 1} max={1000000}
+          value={c.purchase_count_value ?? ""} onChange={e => change({ purchase_count_value: number(e.target.value) })}
+          required disabled={c.purchase_count_mode === "none"}/></label>
+        <label>累計購入額の条件<select name="purchase_amount_mode" value={c.purchase_amount_mode}
+          onChange={e => change({ purchase_amount_mode: e.target.value as GameTierConditions["purchase_amount_mode"],
+            purchase_amount_value: e.target.value === "none" ? null : c.purchase_amount_value })}>{options(comparison)}</select></label>
+        <label>購入額（円）<input type="number" name="purchase_amount_value" min={c.purchase_amount_mode === "eq" ? 0 : 1} max={Number.MAX_SAFE_INTEGER}
+          value={c.purchase_amount_value ?? ""} onChange={e => change({ purchase_amount_value: number(e.target.value) })}
+          required disabled={c.purchase_amount_mode === "none"}/></label>
       </div>
     </details>
   </>;

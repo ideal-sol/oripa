@@ -114,39 +114,62 @@ final class V2GameRead
         if (array_diff(array_keys($params), $history ? ['limit', 'cursor'] : ['limit', 'cursor', 'category'])
             || ! is_string($limit) || ! preg_match('/\A(?:[1-9][0-9]?|100)\z/', $limit)
             || ($category !== null && (! is_string($category) || strlen($category) > 128 || ! preg_match('/\A[a-z0-9]+(?:-[a-z0-9]+)*\z/', $category)))
-            || ($cursor !== null && (! is_string($cursor) || ! Str::isUuid($cursor)))) {
+            || ($cursor !== null && (! is_string($cursor) || ($history && ! Str::isUuid($cursor))))) {
             self::invalid();
         }
 
         return [(int) $limit, $cursor, $category];
     }
 
+    private static function expiredCursor(): never
+    {
+        throw new V2CatalogException('GAME_CURSOR_EXPIRED', 422, '一覧を先頭から再取得してください。');
+    }
+
+    private static function listCursor(?string $category, int $offset, string $ordering): string
+    {
+        return 'g1.'.$offset.'.'.hash('sha256', ($category ?? '').':'.$offset.':'.$ordering);
+    }
+
     public function listing(array $params): array
     {
         [$limit, $cursor, $category] = self::paging($params, false);
+        $offset = 0;
+        if ($cursor !== null) {
+            if (Str::isUuid($cursor)) {
+                self::expiredCursor();
+            }
+            if (! preg_match('/\Ag1\.([1-9][0-9]{0,8})\.[0-9a-f]{64}\z/', $cursor, $match)) {
+                self::invalid();
+            }
+            $offset = (int) $match[1];
+        }
         $list = DB::table('game_parents as p')->whereNotNull('p.current_id')->where('p.ended', false)
             ->whereRaw('p.publish_start_at<=statement_timestamp() AND (p.publish_end_at IS NULL OR p.publish_end_at>statement_timestamp())')
             ->leftJoin('catalog_categories as c', fn ($join) => $join->on('c.public_id', '=', 'p.category_id')->where('c.is_visible', true))
             ->when($category !== null, fn ($q) => $q->where('c.slug', $category));
-        if ($cursor) {
-            $anchor = (clone $list)->where('p.id', $cursor)->value('p.sort_order');
-            if ($anchor === null) {
-                self::invalid();
-            }
-            $list->whereRaw('(p.sort_order,p.id) > (?,?::uuid)', [$anchor, $cursor]);
-        }
-        $rows = $list->orderBy('p.sort_order')->orderBy('p.id')->limit($limit + 1)
-            ->get(['p.id', 'p.title', 'p.sort_order', 'p.presentation_asset_id', 'c.public_id as category', 'c.slug',
+        // Detect moves on either side of the boundary. The uncorrelated aggregate
+        // and the page share one PostgreSQL statement snapshot and timestamp.
+        $ordering = (clone $list)->selectRaw(<<<'SQL'
+            encode(sha256(convert_to(string_agg(p.id::text || ':' || p.sort_order::text,
+                ',' ORDER BY p.sort_order,p.id), 'UTF8')), 'hex')
+            SQL);
+        $rows = $list->orderBy('p.sort_order')->orderBy('p.id')->offset($offset)->limit($limit + 1)
+            ->select(['p.id', 'p.title', 'p.sort_order', 'p.presentation_asset_id', 'c.public_id as category', 'c.slug',
                 'c.display_name', 'c.description', DB::raw('game_state(p,statement_timestamp()) as state'),
                 DB::raw('(select min(price_points) from game_details where release_id=p.current_id) as minimum'),
-                DB::raw('(select max(price_points) from game_details where release_id=p.current_id) as maximum')]);
+                DB::raw('(select max(price_points) from game_details where release_id=p.current_id) as maximum')])
+            ->selectSub($ordering, 'ordering')->get();
+        if ($cursor !== null && ($rows->isEmpty() || $cursor !== self::listCursor($category, $offset, $rows->first()->ordering))) {
+            self::expiredCursor();
+        }
         $page = $rows->take($limit);
         $images = self::images($page);
         $tags = DB::table('game_tags as link')->join('catalog_tags as t', 't.public_id', '=', 'link.tag_id')
             ->whereIn('link.parent_id', $page->pluck('id'))->where('t.is_visible', true)->orderBy('t.sort_order')->orderBy('t.public_id')
             ->get(['link.parent_id', 't.public_id as id', 't.slug', 't.display_name as name'])->groupBy('parent_id');
 
-        return ['nextCursor' => $rows->count() > $limit ? $page->last()->id : null,
+        return ['nextCursor' => $rows->count() > $limit ? self::listCursor($category, $offset + $limit, $rows->first()->ordering) : null,
             'items' => $page->map(fn ($p) => ['id' => $p->id, 'title' => $p->title, 'thumbnail' => $images->get($p->presentation_asset_id),
                 'minBetCoin' => $p->minimum, 'maxBetCoin' => $p->maximum, 'sortOrder' => $p->sort_order, 'publicState' => $p->state,
                 'category' => $p->category ? ['id' => $p->category, 'slug' => $p->slug, 'name' => $p->display_name, 'description' => $p->description] : null,
