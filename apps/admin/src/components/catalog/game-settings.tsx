@@ -23,11 +23,62 @@ export type TierDraft = ReturnType<typeof tierSettings>;
 
 const hiddenIds = (text: string) => text.split(/\s+/u).filter(Boolean);
 
+const sameOrder = (a: string, b: string) => a === b || (a !== "" && b !== "" && Number(a) === Number(b));
+const sameHidden = (a: string, b: string) => hiddenIds(a).sort().join("\n") === hiddenIds(b).sort().join("\n");
+
 export function tierChanged(tier: GameTier, draft: TierDraft) {
   const saved = tierSettings(tier);
-  return saved.order !== draft.order || saved.available !== draft.available || saved.lineup !== draft.lineup
-    || hiddenIds(saved.hidden).sort().join("\n") !== hiddenIds(draft.hidden).sort().join("\n")
+  return !sameOrder(saved.order, draft.order) || saved.available !== draft.available || saved.lineup !== draft.lineup
+    || !sameHidden(saved.hidden, draft.hidden)
     || (Object.keys(saved.conditions) as (keyof GameTierConditions)[]).some(k => saved.conditions[k] !== draft.conditions[k]);
+}
+
+export interface TierEdit {
+  draft: TierDraft;
+  conflicts: string[];
+}
+
+// A PUT replaces the settings. Start from the freshly read tier and carry only
+// local differences. A later reload must not clear an unresolved conflict.
+export function reconcileTier(previous: GameTier, next: GameTier, edit: TierEdit): TierEdit {
+  const base = tierSettings(previous);
+  const local = edit.draft;
+  const latest = tierSettings(next);
+  const conflicts = new Set(edit.conflicts);
+
+  function merge<T>(label: string, before: T, input: T, saved: T, same: (a: T, b: T) => boolean = Object.is) {
+    if (same(input, before) || same(input, saved)) return saved;
+    if (!same(before, saved)) conflicts.add(label);
+    return input;
+  }
+
+  // A mode and its operand are one setting. Never combine a local number
+  // with another editor's comparison mode.
+  const conditions = { ...latest.conditions };
+  function group<K extends keyof GameTierConditions>(label: string, ...keys: K[]) {
+    const source = merge(label, base.conditions, local.conditions, latest.conditions,
+      (left, right) => keys.every(key => left[key] === right[key]));
+    for (const key of keys) conditions[key] = source[key];
+  }
+  group("対象者", "audience_code", "first_time_eligible_days");
+  group("会員ランク", "member_rank_mode", "member_rank_level");
+  group("累計購入回数", "purchase_count_mode", "purchase_count_value");
+  group("累計購入額", "purchase_amount_mode", "purchase_amount_value");
+
+  const hidden = merge("非表示カードの管理ID", base.hidden, local.hidden, latest.hidden, sameHidden);
+  // The tier read only lists hidden IDs. It cannot prove that a local ID
+  // still belongs to the replacement prize version.
+  if (previous.version_id !== next.version_id && !sameHidden(hidden, latest.hidden)) {
+    conflicts.delete("非表示カードの管理ID");
+    conflicts.add("非表示カードの管理ID（景品の版が変更されました）");
+  }
+  const draft = {
+    order: merge("表示順", base.order, local.order, latest.order, sameOrder),
+    available: merge("利用可否", base.available, local.available, latest.available),
+    lineup: merge("一覧の表示", base.lineup, local.lineup, latest.lineup),
+    hidden, conditions,
+  };
+  return { draft, conflicts: [...conflicts] };
 }
 
 export function tierPayload(tier: GameTier, draft: TierDraft) {

@@ -590,7 +590,6 @@ for (const width of [390, 1440]) {
 
 async function reviewEditor(page: Page, width: number) {
   await page.setViewportSize({ width, height: 900 });
-  page.on("dialog", dialog => dialog.accept());
   const { mock, click, saved } = await candidate(page);
   const bets = [tier, v2].map((key, i) => ({ id: key, version_id: v3, price_points: 1000 * (i + 1),
     available: true, sort_order: 1, count: 1, show_lineup: true, hidden_ids: [] }));
@@ -600,18 +599,25 @@ async function reviewEditor(page: Page, width: number) {
   Object.assign(parent, { tiers: bets });
   const actions: Record<string, unknown>[] = [];
   const edits: Record<string, unknown>[] = [];
-  const requests = { checks: 0, error: 0, wait: Promise.resolve() };
+  const requests = { checks: 0, error: 0, wait: Promise.resolve(), dismiss: false, current: {} };
+  page.on("dialog", dialog => requests.dismiss ? dialog.dismiss() : dialog.accept());
   await page.route(/\/(tiers\/[^/]+|actions|preflight)$/u, async route => {
     const path = route.request().url();
     const body = route.request().postDataJSON();
+    if (route.request().method() === "PUT" && body.expected_revision < parent.revision) {
+      edits.push(body);
+      return route.fulfill({ status: 409, json: { error: { code: "GAME_CONFLICT" } } });
+    }
     expect(body.expected_revision).toBe(parent.revision);
     if (path.endsWith("/preflight")) {
       requests.checks++;
       await requests.wait;
       return route.fulfill({ json: parent });
     }
-    if (path.endsWith("/actions")) actions.push(body);
-    else {
+    if (path.endsWith("/actions")) {
+      actions.push(body);
+      if (body.action === "reset") Object.assign(bets[0], requests.current);
+    } else {
       edits.push(body);
       if (requests.error) return route.fulfill({ status: requests.error, json: { error: { code: "GAME_CONFLICT" } } });
       Object.assign(bets.find(b => path.endsWith(b.id))!, body);
@@ -837,5 +843,201 @@ for (const width of [390, 1440]) {
     await click(other.title);
     await expect(page.getByLabel("次の一括公開・予約").first()).toHaveValue("");
     await expect(check).toBeEnabled();
+  });
+}
+
+const defaults = {
+  audience_code: "all_users", first_time_eligible_days: 7, member_rank_mode: "none", member_rank_level: null,
+  purchase_count_mode: "none", purchase_count_value: null, purchase_amount_mode: "none", purchase_amount_value: null,
+};
+const restricted = {
+  available: false, show_lineup: false, hidden_ids: ["CARD-001"],
+  conditions: { ...defaults, audience_code: "line_users" },
+};
+
+for (const width of [390, 1440]) {
+  for (const path of ["manual", "409", "reset"]) {
+    test("tier reload " + path + " at " + width, async ({ page }) => {
+      const { open, click, first, parent, bets, saveTier, requests, edits, actions, check } = await reviewEditor(page, width);
+      const published = { ...bets[0], ...restricted, version_id: v2 };
+      Object.assign(parent, { current_id: v3, source_id: v3, current_tiers: [published] });
+      requests.current = published;
+      await open();
+      const expand = () => first.locator("summary").first().click();
+      await expand();
+      const order = first.getByLabel("表示順", { exact: true });
+      const lineup = first.getByLabel("一覧を表示する");
+      await lineup.uncheck();
+      await lineup.check(); // reverted before reload
+      await order.fill("2");
+      if (path === "reset") {
+        requests.dismiss = true;
+        await click("公開中の内容から作り直す");
+        await expect(order).toHaveValue("2");
+        expect(actions).toHaveLength(0);
+        requests.dismiss = false;
+        await click("公開中の内容から作り直す");
+      } else {
+        Object.assign(bets[0], published);
+        parent.revision++;
+        if (path === "409") await first.getByRole("button", { name: "段の設定を保存" }).click();
+        else await click("最新の状態を取得");
+      }
+      await expect(page.getByText(/改訂 9$/u)).toBeVisible();
+      expect(edits).toHaveLength(path === "409" ? 1 : 0);
+      if (path === "409") expect(edits[0]).toMatchObject({ expected_revision: 8, sort_order: 2 });
+      expect(actions).toEqual(path === "reset" ? [{ action: "reset", expected_revision: 8 }] : []);
+      expect(bets[0]).toMatchObject({ ...restricted, sort_order: 1 });
+      await expect(check).toBeDisabled();
+      await expand();
+      const inspect = async () => ({
+        sort_order: Number(await order.inputValue()),
+        available: await first.getByLabel("利用可能").isChecked(),
+        show_lineup: await lineup.isChecked(),
+        hidden_ids: (await first.locator('[name="hidden_ids"]').inputValue()).split(/\s+/u).filter(Boolean),
+        audience: await first.locator('[name="audience_code"]').inputValue(),
+      });
+      const expected = { sort_order: 2, available: false, show_lineup: false, hidden_ids: ["CARD-001"], audience: "line_users" };
+      expect.soft(await inspect()).toEqual(expected);
+      await saveTier();
+      expect(edits).toHaveLength(path === "409" ? 2 : 1);
+      expect.soft(edits.at(-1)).toEqual({ expected_revision: 9, sort_order: 2, ...restricted });
+      await expect(page.getByText(/改訂 10$/u)).toBeVisible();
+      await expand();
+      expect(await inspect()).toEqual(expected);
+      await expect(check).toBeEnabled();
+    });
+  }
+
+  test("tier conflict survives reloads and another save until discard at " + width, async ({ page }) => {
+    const { open, first, second, parent, bets, saveTier, click, edits, actions, requests, check } = await reviewEditor(page, width);
+    await open();
+    await check.click();
+    const plan = page.getByLabel("次の一括公開・予約").first();
+    await plan.selectOption("reset");
+    const expand = () => first.locator("summary").first().click();
+    await expand();
+    const order = first.getByLabel("表示順", { exact: true });
+    await order.fill("2");
+    Object.assign(bets[0], { sort_order: 3, show_lineup: false });
+    parent.revision++;
+    const warning = page.getByRole("alert").filter({ hasText: "競合" });
+    for (let i = 0; i < 2; i++) {
+      await click("最新の状態を取得");
+      await expect(warning).toContainText("1,000");
+      await expect(warning).toContainText("表示順");
+      await expand();
+      await expect(order).toHaveValue("2");
+      await expect(first.getByLabel("一覧を表示する")).not.toBeChecked();
+      const save = first.getByRole("button", { name: "段の設定を保存" });
+      await expect(save).toBeDisabled();
+      await save.evaluate(button => (button as HTMLButtonElement).form!.requestSubmit());
+      await expect(check).toBeDisabled();
+      await expect(page.getByRole("button", { name: /全段を(即時公開|予約)/u })).toHaveCount(0);
+    }
+    expect([edits.length, actions.length, requests.checks]).toEqual([0, 0, 1]);
+    await second.locator("summary").first().click();
+    await second.getByLabel("利用可能").uncheck();
+    await saveTier(second);
+    await expect(warning).toContainText("表示順");
+    await expect(plan).toHaveValue("reset");
+    await expand();
+    await expect(order).toHaveValue("2");
+    await click("この段の変更を破棄");
+    await expect(order).toHaveValue("3");
+    await expect(check).toBeEnabled();
+    await order.fill("4");
+    await saveTier();
+    expect(edits).toHaveLength(2);
+    expect(edits[1]).toMatchObject({ expected_revision: 10, sort_order: 4, show_lineup: false });
+    await check.click();
+    await expect(page.getByRole("button", { name: "全段を予約" })).toBeEnabled();
+  });
+
+  test("tier independent conditions, equal edits and paired conflicts at " + width, async ({ page }) => {
+    const { open, first, parent, bets, saveTier, click, edits, check } = await reviewEditor(page, width);
+    await open();
+    const expand = async () => {
+      await first.locator("summary").first().click();
+      await first.locator("summary").filter({ hasText: "対象者条件" }).click();
+    };
+    await expand();
+    await first.getByLabel("表示順", { exact: true }).fill("2");
+    await first.locator('[name="member_rank_mode"]').selectOption("only");
+    const level = first.locator('[name="member_rank_level"]');
+    await level.fill("3");
+    const conditions = { ...restricted.conditions, purchase_count_mode: "gte", purchase_count_value: 2,
+      purchase_amount_mode: "eq", purchase_amount_value: 500 };
+    Object.assign(bets[0], { sort_order: 2, conditions, version_id: v2 });
+    parent.revision++;
+    await click("最新の状態を取得");
+    await expand();
+    await expect(level).toHaveValue("3");
+    await expect(first.locator('[name="purchase_count_value"]')).toHaveValue("2");
+    await saveTier();
+    expect(edits[0]).toMatchObject({ expected_revision: 9, sort_order: 2,
+      conditions: { ...conditions, member_rank_mode: "only", member_rank_level: 3 } });
+    await expand();
+    await level.fill("4");
+    Object.assign(bets[0], { conditions: { ...conditions, member_rank_mode: "at_least", member_rank_level: 3 } });
+    parent.revision++;
+    await click("最新の状態を取得");
+    await expect(page.getByRole("alert").filter({ hasText: "この段の変更を破棄" })).toContainText("会員ランク");
+    await expect(check).toBeDisabled();
+    expect(edits).toHaveLength(1);
+    await click("この段の変更を破棄");
+    await expand();
+    await expect(first.locator('[name="member_rank_mode"]')).toHaveValue("at_least");
+    await expect(level).toHaveValue("3");
+  });
+
+  test("tier missing card and replaced tier cannot inherit old inputs at " + width, async ({ page }) => {
+    const { open, first, parent, bets, click, edits, check } = await reviewEditor(page, width);
+    await open();
+    await first.locator("summary").first().click();
+    await first.getByLabel(/非表示カード/u).fill("OLD-CARD");
+    bets[0].version_id = v2;
+    parent.revision++;
+    await click("最新の状態を取得");
+    await expect(page.getByRole("alert").filter({ hasText: "この段の変更を破棄" })).toContainText("非表示カードの管理ID");
+    await first.locator("summary").first().click();
+    await expect(first.getByLabel(/非表示カード/u)).toHaveValue("OLD-CARD");
+    await expect(first.getByRole("button", { name: "段の設定を保存" })).toBeDisabled();
+    await expect(check).toBeDisabled();
+    bets[0].id = v3;
+    parent.revision++;
+    await click("最新の状態を取得");
+    await expect(page.getByRole("alert").filter({ hasText: "この段の変更を破棄" })).toContainText(tier);
+    await first.locator("summary").first().click();
+    await expect(first.getByLabel(/非表示カード/u)).toHaveValue("");
+    await expect(check).toBeDisabled();
+    await click("この段の変更を破棄");
+    await expect(check).toBeEnabled();
+    expect(edits).toHaveLength(0);
+  });
+
+  test("tier keeps local edits when manual and automatic fetch fail at " + width, async ({ page }) => {
+    const { open, first, parent, bets, click, edits, actions, check } = await reviewEditor(page, width);
+    await open();
+    await first.locator("summary").first().click();
+    const order = first.getByLabel("表示順", { exact: true });
+    await order.fill("2");
+    bets[0].show_lineup = false;
+    parent.revision++;
+    await page.route("**/catalog/game-gachas/" + id, route => route.fulfill({ status: 503, json: {} }), { times: 2 });
+    await click("最新の状態を取得");
+    await expect(page.locator("#game-feedback").getByRole("alert")).toBeVisible();
+    await expect(order).toHaveValue("2");
+    await first.getByRole("button", { name: "段の設定を保存" }).click();
+    await expect(page.locator("#game-feedback")).toContainText("再取得できません");
+    await expect(order).toHaveValue("2");
+    await expect(check).toBeDisabled();
+    await click("最新の状態を取得");
+    await expect(page.getByText(/改訂 9$/u)).toBeVisible();
+    await first.locator("summary").first().click();
+    await expect(order).toHaveValue("2");
+    await expect(first.getByLabel("一覧を表示する")).not.toBeChecked();
+    expect(edits).toHaveLength(1);
+    expect(actions).toHaveLength(0);
   });
 }

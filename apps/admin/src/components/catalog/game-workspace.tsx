@@ -11,7 +11,7 @@ import type {
 import { uploadGachaThumbnail } from "./catalog-gacha-forms";
 import { GameCompatibility, GameRetirement } from "./game-lifecycle";
 import { GameImport, GamePrizes } from "./game-prizes";
-import { References, TierResults, TierSettings, Warning, tierChanged, tierPayload, tierSettings, type TierDraft } from "./game-settings";
+import { References, TierResults, TierSettings, Warning, reconcileTier, tierChanged, tierPayload, tierSettings, type TierDraft, type TierEdit } from "./game-settings";
 import styles from "./game.module.css";
 
 const client = new AdminApiClient();
@@ -66,7 +66,7 @@ async function load() {
 }
 
 interface Pending {
-  tiers: Record<string, TierDraft>;
+  tiers: Record<string, TierEdit>;
   plans: { plan: GameReferencePlan; status: string; csv: number | null; stale: boolean }[];
 }
 
@@ -75,7 +75,8 @@ const empty: Pending = { tiers: {}, plans: [] };
 function unsaved(p: GameDetail, edits: Pending) {
   return Object.keys(edits.tiers).filter(id => {
     const tier = p.tiers.find(t => t.id === id);
-    return !tier || tierChanged(tier, edits.tiers[id]);
+    const edit = edits.tiers[id];
+    return !tier || edit.conflicts.length > 0 || tierChanged(tier, edit.draft);
   });
 }
 
@@ -83,7 +84,14 @@ function unsaved(p: GameDetail, edits: Pending) {
 // the reload and never silently reinterpret a stock instruction as "keep".
 function reconcile(previous: GameDetail, next: GameDetail, edits: Pending): Pending {
   if (previous.id !== next.id) return empty;
-  const tiers = Object.fromEntries(unsaved(previous, edits).map(id => [id, edits.tiers[id]]));
+  const tiers: Pending["tiers"] = {};
+  for (const id of unsaved(previous, edits)) {
+    const before = previous.tiers.find(t => t.id === id);
+    const after = next.tiers.find(t => t.id === id);
+    const edit = edits.tiers[id];
+    tiers[id] = before && after ? reconcileTier(before, after, edit)
+      : { ...edit, conflicts: ["候補から外れた段"] };
+  }
   const plans = edits.plans.map(selection => {
     const row = next.references?.find(r => r.external_id === selection.plan.external_id);
     const stale = selection.stale || next.current_id !== previous.current_id || !!next.next_id
@@ -367,7 +375,7 @@ function Editor({ p, data, run, save, reload, pending, update }: {
   const editTier = (key: string, draft?: TierDraft) => {
     invalidate();
     const tiers = { ...pending.tiers };
-    if (draft) tiers[key] = draft;
+    if (draft) tiers[key] = { draft, conflicts: tiers[key]?.conflicts ?? [] };
     else delete tiers[key];
     update({ ...pending, tiers });
   };
@@ -424,11 +432,14 @@ function Editor({ p, data, run, save, reload, pending, update }: {
         }}><label>消費コイン<input type="number" min="1" max="2147483647" name="price" required/></label><button>段を追加</button></form>
         {p.tiers.map(t => {
           const ids = { ...id, tier_id: t.id };
-          const draft = pending.tiers[t.id] ?? tierSettings(t);
+          const edit = pending.tiers[t.id];
+          const draft = edit?.draft ?? tierSettings(t);
+          const conflicted = !!edit?.conflicts.length;
           return <details key={t.id}>
             <summary>{t.price_points.toLocaleString()}コイン　{t.available ? "利用可" : "準備中"}　{t.count}件　理論還元率 {t.return_percent ? t.return_percent+"%" : "未設定"}</summary>
             <form onSubmit={e => {
               e.preventDefault();
+              if (conflicted) return;
               invalidate();
               save(async () => {
                 const result = await client.game("gameEditTier", ids, { ...rev, ...tierPayload(t, draft) });
@@ -436,7 +447,8 @@ function Editor({ p, data, run, save, reload, pending, update }: {
                 return result;
               });
             }}>
-              <TierSettings tier={t} draft={draft} update={changes => editTier(t.id, changes)}/><button>段の設定を保存</button>
+              <TierSettings tier={t} draft={draft} update={changes => editTier(t.id, changes)}/>
+              <button disabled={conflicted}>段の設定を保存</button>
             </form>
             <div className={styles.line}>
               {t.version_id && <button onClick={() => select(t)}>景品・表示訂正</button>}
@@ -450,9 +462,12 @@ function Editor({ p, data, run, save, reload, pending, update }: {
         <p>段の追加・除外・利用可否と景品は公開時に一括で切り替わります。確定前に全段を確認してください。</p>
         {dirty.map(key => {
           const t = p.tiers.find(item => item.id === key);
+          const conflicts = pending.tiers[key].conflicts;
           return <div key={key} role="alert" className="notice notice-error">
-            {t ? t.price_points.toLocaleString()+"コインの段に未保存の設定があります。段の設定を保存してください。"
-              : "候補から外れた段に未保存の設定があります。 "+key}
+            {!t ? "候補から外れた段に未保存の設定があります。 "+key
+              : conflicts.length ? <>{t.price_points.toLocaleString()}コインの段で変更が競合しています（{conflicts.join("、")}）。
+                この段の変更を破棄して最新の設定を確認し、必要な項目を入力し直してください。</>
+              : t.price_points.toLocaleString()+"コインの段に未保存の設定があります。段の設定を保存してください。"}
             <button onClick={() => editTier(key)}>この段の変更を破棄</button>
           </div>;
         })}
