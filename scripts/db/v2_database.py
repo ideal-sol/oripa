@@ -627,6 +627,7 @@ def rollback_and_reapply_latest(
         "2026_11_27_000120_add_v2_stripe_checkout.php": "Retain Stripe checkout and progress history and use a forward correction.",
         "2026_12_02_000121_add_stripe_attempt_link_display.php": "Retain the Stripe attempt request snapshot and use a forward correction.",
         "2026_12_18_000126_add_game_gachas.php": "Retain game releases and use a forward correction.",
+        "2026_12_19_000127_add_game_rounds.php": "Retain game rounds and use a forward correction.",
         "2026_12_15_000125_add_gacha_purchase_rights.php": "Purchase rights require a forward-only correction.",
         "2026_11_20_000118_add_v2_line_quota_initial_origin.php": "Forward-only LINE initial quota migration.",
         "2026_11_20_000117_add_v2_line_quota_system_actor.php": "Forward-only LINE quota actor migration.",

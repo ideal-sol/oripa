@@ -15614,3 +15614,11 @@ GAMEADMIN-20261218、Issueなし、R3、Strict Change、Application Runtime Acti
 - 検証　初回・次回取消後の新規と変更2種は409で、親・版・画像リンク・成功監査・冪等記録は不変。CSV再取込なしで再予約し、全段が1回だけ切り替わることと即時公開を別々に確認。処理中、失効、差し替え、親終了、DBの直接書込み、競合両順、版停止・再有効化・解除を検査。隔離DBで空からの適用、000125の合成データからの前進、再適用、制約違反のロールバック、バックアップ復元を確認。202表の一覧、既存データと購入条件関数、復元前後のスキーマが一致。最終HEADの検証内訳、Required Checks、Strict Self-reviewはPRに記録。
 
 先方CSV原本は未入手。合成データを使用。今回の修正で契約・生成物、認証・権限・再認証、購入条件・権利、決済、会員抽選の変更なし。共有DB・OLD Test・本番への適用、配信、定期実行、依頼2以降は対象外。不整合時は公開と予約実行を止め、親停止か検証済み版への切り戻しを行い、確定履歴と旧リンクを保全して前進修正する。Draftを維持し、Human再レビューと依頼者本人の正式Squash Merge GOを待つ。
+
+## 2026-12-19 GAMEDRAW-20261219 | Game draws and member recovery
+
+- Platform Codex, no Issue, R3, Strict Change, Application Runtime Activation deferred. Dedicated branch `feat/GAMEDRAW-20261219` based on `25857a88c2020e3707ab3017564517e643c115f8`. Human review on a new Draft PR is the stop point. No authority to ready or merge.
+- Added six authenticated member operations, independent spin receipts, atomic single-prize draws, JST limits, balance sequence and recovery with fenced exchanges. Standard draw reads exclude these rounds. The existing prize, shipping, inventory and ledger paths retain their permanent references. No changes to purchase rights or provider decisions.
+- Added forward migration 000127, build compatibility and manual retirement controls, Admin audit and isolated verification controls. Public 2.0.0-alpha.58, Admin 2.0.0-alpha.52 and Storefront Client/Testkit 2.0.0-alpha.64 are source changes. Webhook stays at 2.0.0-alpha.48. The contract bundle is pending.
+- Verified with synthetic data on isolated PostgreSQL 17 and PHP 8.4. Checked upgrade and restore, period and expiry edges, separate processes, rollback and retry, direct Laravel HTTP with the Client and Testkit, contract generation, unit checks and Admin browser tests using simulated API responses. CI and final-head review evidence belong on the PR.
+- No shared database changes, worker activation, real payments, Site changes, delivery files, artifact issuance, tag, release or deployment. Before activation provision a dedicated player-key secret and allow a full recovery window for rotation. If interrupted, pause new sales, preserve all receipts and accounting history, recover with a verified build and correct the schema forward.

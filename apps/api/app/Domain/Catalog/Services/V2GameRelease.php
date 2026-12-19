@@ -223,7 +223,9 @@ final class V2GameRelease
         if (! $build || ($switch && ! $p->current_id)) {
             V2GameCatalog::conflict();
         }
-        $this->build($build);
+        if (! V2GameLifecycle::compatible($p, $build, $p->recovery_id)) {
+            V2GameCatalog::conflict('販売版と復旧版の互換確認が必要です。');
+        }
         $tiers = $this->lockTiers($p->id, $switch ? $p->current_id : null);
         $issues = $switch
             ? $this->referenceIssues($p, $tiers, true, DB::table('game_releases')->where('id', $p->current_id)->firstOrFail())

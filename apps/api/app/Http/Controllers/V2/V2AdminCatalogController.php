@@ -50,14 +50,14 @@ final class V2AdminCatalogController
                     };
                 });
             }
-            if (in_array($op, ['List', 'Detail', 'Preflight', 'Preview'], true)) {
+            if (in_array($op, ['List', 'Lifecycle', 'Detail', 'Preflight', 'Preview'], true)) {
                 return DB::transaction(fn () => $games->read($op, $ids, $input));
             }
 
             return $this->mutations->gameMutation($context, $admin, $op, $ids, $input, $key);
         };
 
-        return in_array($op, ['List', 'Detail', 'Preflight', 'Preview', 'Prizes', 'CorrectionPlan'], true)
+        return in_array($op, ['List', 'Lifecycle', 'Detail', 'Preflight', 'Preview', 'Prizes', 'CorrectionPlan'], true)
             ? $this->handle($request, $callback) : $this->mutation($request, $callback);
     }
 

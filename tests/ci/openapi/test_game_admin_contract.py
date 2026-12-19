@@ -13,7 +13,7 @@ class GameAdminContract(unittest.TestCase):
             if surface != "admin":
                 self.assertFalse(ops)
                 continue
-            self.assertEqual(len(ops), 18)
+            self.assertEqual(len(ops), 23)
             for op in ops:
                 self.assertEqual(op["security"], [{"adminSession": []}])
                 self.assertEqual(op["x-cache-policy"], "no-store")

@@ -317,3 +317,53 @@ test("unassigned draft creation and edits allow null but switching requires an e
   await target.selectOption(v3);
   expect(await target.evaluate(el => (el as HTMLSelectElement).checkValidity())).toBe(true);
 });
+
+test("audit compatibility, change recovery and record removal only after confirmation", async ({ page }) => {
+  const { mock, click } = await candidate(page);
+  let status = "stopped";
+  let recovery: string | null = null;
+  const history: unknown[] = [];
+  mock.builds[0].enabled = false;
+  await page.route(/\/admin\/api\/v2\/catalog\/.+$/u, async route => {
+    const path = new URL(route.request().url()).pathname;
+    const json = (body: unknown) => route.fulfill({ json: body });
+    if (path.endsWith("/lifecycle")) return json({
+      parents: [{ parent_id: id, sale_id: v3, recovery_id: recovery, source_ids: [v3] }],
+      confirmations: history,
+      builds: [{ build_id: v2, status, stopped_at: "2026-01-01T00:00:00Z", elapsed: true,
+        current: [], scheduled: [], last: [], recovery: [], expires_at: null, can_queue: status === "stopped" }],
+    });
+    if (!/\/(confirm|recovery|retire)$/u.test(path)) return route.fallback();
+    const data = route.request().postDataJSON();
+    expect(route.request().headers()["idempotency-key"]).toBeTruthy();
+    if (path.endsWith("/retire")) {
+      expect(data.files_removed).toBe(status === "pending");
+      expect(data.expected_revision).toBe(mock.builds[0].revision++);
+      status = data.transition;
+    } else {
+      expect(data.expected_revision).toBe(mock.parent.revision++);
+      if (path.endsWith("/confirm")) {
+        expect(data.source_ids).toEqual([v3]);
+        expect(data.measures.sale_storage).toEqual(["a"]);
+        expect(data.confirmed).toBe(true);
+        history.push({...data, parent_id: id, actor: id, formats: ["game/V3"], confirmed_at: "2026-04-01T00:00:00Z"});
+      } else recovery = data.recovery_id;
+    }
+    return json({ data: {id, revision: mock.parent.revision, warnings: []} });
+  });
+  await click("ゲームと版");
+  await page.getByLabel("対象の親").selectOption(id);
+  await page.getByLabel("確認する復旧版").selectOption(v3);
+  await page.getByLabel("保存形式に対応").first().check();
+  await page.getByLabel("選択した版の組", {exact: false}).check();
+  await click("互換確認を記録");
+  await expect(page.getByText("確認履歴（1件）")).toBeVisible();
+  await page.getByLabel("復旧の入口").selectOption(v3);
+  await click("復旧設定を保存");
+  await expect(page.getByText(/復旧版　game\/V3/u)).toBeVisible();
+  await page.getByText(/使用状況・削除管理/u).click();
+  page.on("dialog", d => d.accept());
+  await click("削除待ちにする");
+  await click("手動削除の完了を記録");
+  await expect(page.getByText(/使用状況・削除管理　削除済み/u)).toBeVisible();
+});

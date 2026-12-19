@@ -303,6 +303,18 @@ Route::prefix('v2')
             ->whereUuid('catalogResourceId')->name('v2.admin.catalog.rank-effects.show');
         Route::put('/catalog/rank-effects/{catalogResourceId}', [V2AdminCatalogController::class, 'updateRankEffect'])
             ->whereUuid('catalogResourceId')->name('v2.admin.catalog.rank-effects.update');
+        Route::get('/catalog/game-registry/lifecycle', [V2AdminCatalogController::class, 'game'])
+            ->name('v2.admin.catalog.gameLifecycle');
+        Route::post('/catalog/game-registry/builds/{build_id}/retire', [V2AdminCatalogController::class, 'game'])
+            ->whereUuid('build_id')->name('v2.admin.catalog.gameRetire');
+        Route::post('/catalog/game-gachas/{parent_id}/recovery', [V2AdminCatalogController::class, 'game'])
+            ->whereUuid('parent_id')->name('v2.admin.catalog.gameRecovery');
+        Route::post('/catalog/game-gachas/{parent_id}/confirm', [V2AdminCatalogController::class, 'game'])
+            ->whereUuid('parent_id')->name('v2.admin.catalog.gameConfirm');
+        if (\App\Domain\Catalog\Services\V2GameProbe::enabled()) {
+            Route::post('/catalog/game-gachas/{parent_id}/probe', [V2AdminCatalogController::class, 'game'])
+                ->whereUuid('parent_id')->name('v2.admin.catalog.gameProbe');
+        }
         Route::get('/catalog/game-gachas', [V2AdminCatalogController::class, 'game'])
             ->name('v2.admin.catalog.gameList');
         Route::post('/catalog/game-registry/games', [V2AdminCatalogController::class, 'game'])

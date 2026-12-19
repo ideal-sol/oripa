@@ -1,5 +1,5 @@
 // Generated from openapi/bundled/admin.openapi.json.
-// Contract SHA-256: 8ee8d10acb5874cf4b7562fdea51472be80ccb9262719ca713f2f4d551b06be5
+// Contract SHA-256: 4028819b48e0143cb0cfa27ecded8be9658600cca43802962bcb3bcfda600e80
 // Do not edit manually.
 
 export const ADMIN_API_BASE_PATH = "/admin/api/v2" as const;
@@ -3043,6 +3043,14 @@ export type LineBotCollection = { "items": Array<LineBot>; };
 export type LineBotInput = { "name": string; "channel_id": string; "channel_secret": string; };
 export type LineBotUpdate = { "name": string; "channel_id": string; "channel_secret"?: string; "expected_revision": number; };
 export type LineBotRevision = { "expected_revision": number; };
+export type GameRetireInput = { "expected_revision": number; "transition": "pending" | "deleted"; "files_removed": boolean; };
+export type GameRecoveryInput = { "expected_revision": number; "recovery_id": string | null; };
+export type GameMeasures = { "sale_storage": Array<"a" | "b" | "c">; "sale_rounds": Array<"a" | "b" | "c">; "open_frames": Array<"a" | "b" | "c">; "sale_interface": Array<"a" | "b" | "c">; "recovery_storage": Array<"a" | "b" | "c">; "recovery_rounds": Array<"a" | "b" | "c">; "recovery_interface": Array<"a" | "b" | "c">; };
+export type GameConfirmInput = { "expected_revision": number; "sale_id": string; "recovery_id": string | null; "source_ids": Array<string>; "measures": GameMeasures; "confirmed": boolean; };
+export type GameConfirmation = { "parent_id": string; "sale_id": string; "recovery_id": string | null; "source_ids": Array<string>; "measures": GameMeasures; "formats": Array<string>; "actor": string; "confirmed_at": string; };
+export type GameUsage = { "build_id": string; "status": "enabled" | "stopped" | "pending" | "deleted"; "stopped_at": string | null; "elapsed": boolean; "current": Array<string>; "scheduled": Array<string>; "last": Array<string>; "recovery": Array<string>; "expires_at": string | null; "can_queue": boolean; };
+export type GameLifecycle = { "builds": Array<GameUsage>; "parents": Array<{ "parent_id": string; "source_ids": Array<string>; "recovery_id": string | null; "sale_id": string | null; }>; "confirmations": Array<GameConfirmation>; };
+export type GameProbeInput = { "expected_revision": number; "user_id": string; "mode": "fixed" | "fail_debit" | "delay" | "short_storage" | "hold_exchange" | "fail_exchange" | "sms_off" | "sms_on" | "shipping_minimum" | "expire" | "purge" | "clear"; "tier_id"?: string; "prize_id"?: string; "round_id"?: string; "seed"?: number; };
 export type GameProductInput = { "key": string; "name": string; };
 export type GameBuildInput = { "game_id": string; "version": string; "interface_versions": Array<number>; "memo": string | null; };
 export type GameBuild = { "game_id": string; "version": string; "interface_versions": Array<number>; "memo": string | null; "id": string; "path": string; "enabled": boolean; "revision": number; "created_at": string; "registered_by": string; };
@@ -3072,6 +3080,31 @@ export type AdminPrizeDisplayValues = { "grade_label": string | null; "display_n
 export type AdminPrizeDisplayPlan = { "rows": Array<{ "id": string; "external_id": string; "registered_name": string; "revision": number; "before": AdminPrizeDisplayValues; "after": AdminPrizeDisplayValues; }>; "plan_checksum": string; };
 export type AdminPrizeDisplayApplied = { "data": { "id": string; "changed_count": number; }; "idempotent_replay": boolean; };
 export const GAME_ROUTES = {
+  "gameLifecycle": {
+    "method": "GET",
+    "path": "/catalog/game-registry/lifecycle",
+    "write": false
+  },
+  "gameRetire": {
+    "method": "POST",
+    "path": "/catalog/game-registry/builds/{build_id}/retire",
+    "write": true
+  },
+  "gameRecovery": {
+    "method": "POST",
+    "path": "/catalog/game-gachas/{parent_id}/recovery",
+    "write": true
+  },
+  "gameConfirm": {
+    "method": "POST",
+    "path": "/catalog/game-gachas/{parent_id}/confirm",
+    "write": true
+  },
+  "gameProbe": {
+    "method": "POST",
+    "path": "/catalog/game-gachas/{parent_id}/probe",
+    "write": true
+  },
   "gameList": {
     "method": "GET",
     "path": "/catalog/game-gachas",
@@ -3164,6 +3197,11 @@ export const GAME_ROUTES = {
   }
 } as const;
 export interface GameOperations {
+  gameLifecycle: { ids: {  }; input: undefined; output: GameLifecycle };
+  gameRetire: { ids: { build_id: string }; input: GameRetireInput; output: GameResult };
+  gameRecovery: { ids: { parent_id: string }; input: GameRecoveryInput; output: GameResult };
+  gameConfirm: { ids: { parent_id: string }; input: GameConfirmInput; output: GameResult };
+  gameProbe: { ids: { parent_id: string }; input: GameProbeInput; output: GameResult };
   gameList: { ids: {  }; input: undefined; output: GameList };
   gameRegister: { ids: {  }; input: GameProductInput; output: GameResult };
   gameBuild: { ids: {  }; input: GameBuildInput; output: GameResult };

@@ -5,6 +5,7 @@ import test from "node:test";
 import {
   ApiProblemError,
   StorefrontTransportError,
+  createBrowserGameClient,
   createBrowserStorefrontClient,
   createBrowserStorefrontContentContactClient,
   isAuthProblemError,
@@ -75,6 +76,7 @@ import {
   assertPublicRequestBoundary,
   assertResponseMetadata,
   assertServerSafeRequest,
+  PUBLIC_GAME_FIXTURES,
   createMockFetch,
 } from "../dist/index.js";
 
@@ -123,6 +125,23 @@ test("Testkit VersionとClient bundle metadataを一致させる", async () => {
     packageManifest.dependencies["@oripa/storefront-client"],
     `workspace:${packageManifest.version}`,
   );
+});
+
+test("game recovery preserves typed stages, optional balances and uncertain responses", async () => {
+  const mock = createMockFetch();
+  const game = createBrowserGameClient({
+    base_url: "/api/v2", site_version: "1.0.0", default_timeout_ms: 1000, fetch: mock.fetch,
+    csrf_initializer: async () => "a".repeat(64),
+  });
+  const id = "00000000-0000-4000-8000-000000000001";
+  const url = "/api/v2/game-gachas/" + id + "/rounds/status";
+  for (const [name, body] of Object.entries(PUBLIC_GAME_FIXTURES)) {
+    if (name === "session" || name === "balance") continue;
+    mock.enqueueJson({method: "POST", url}, {body});
+    const result = await game.status(id, {playerKey: PUBLIC_GAME_FIXTURES.session.playerKey, spinRequestId: "spin-001"});
+    assert.deepEqual(result.data, body);
+  }
+  mock.assertExhausted();
 });
 
 test("Paidy fixture and mock preserve authorization correlation and processing uncertainty", async () => {
@@ -1046,9 +1065,9 @@ test("Advertising fixtures keep validity minimal and new registration candidates
   assert.deepEqual(Object.keys(fixtures.external_new_user).sort(), ["authenticated", "provider", "purpose", "return_path", "user"]);
 });
 
-test("Public OpenAPIは3.1.1かつStripe決済を含むOperation 101件である", () => {
+test("Public OpenAPIは3.1.1かつStripe決済を含むOperation 107件である", () => {
   assert.equal(PUBLIC_CONTRACT_FIXTURE.openapi, "3.1.1");
-  assert.equal(PUBLIC_CONTRACT_FIXTURE.operation_count, 101);
+  assert.equal(PUBLIC_CONTRACT_FIXTURE.operation_count, 107);
   assert.ok(PUBLIC_CONTRACT_FIXTURE.operation_ids.includes("listPaymentMethods"));
   assert.ok(PUBLIC_CONTRACT_FIXTURE.operation_ids.includes("recordPaymentClientEvent"));
   assert.deepEqual(PUBLIC_CONTRACT_FIXTURE.operation_ids, [
@@ -1076,6 +1095,12 @@ test("Public OpenAPIは3.1.1かつStripe決済を含むOperation 101件である
     "deleteShippingAddress",
     "deliverConversionEvent",
     "exchangeUserPrizes",
+    "gameBalance",
+    "gameCardAction",
+    "gameRoundEnd",
+    "gameRoundStatus",
+    "gameSession",
+    "gameSpin",
     "getAccountClosurePreview",
     "getCanonicalPresentationAssetContent",
     "getContentNotice",
@@ -1330,6 +1355,7 @@ test("実Networkを使わず固定Export Surfaceだけを公開する", async ()
     "PUBLIC_FULFILLMENT_PROBLEM_FIXTURES",
     "PUBLIC_GACHA_CATALOG_DISPLAY_FIXTURES",
     "PUBLIC_GACHA_PRESENTATION_FIXTURE",
+    "PUBLIC_GAME_FIXTURES",
     "PUBLIC_IDENTITY_RECOVERY_FIXTURE",
     "PUBLIC_LINE_FRIEND_STATE_FIXTURES",
     "PUBLIC_LINE_FRIEND_STATE_PROBLEM_FIXTURES",

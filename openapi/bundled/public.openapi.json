@@ -2,12 +2,12 @@
   "openapi": "3.1.1",
   "info": {
     "title": "Oripa Public API",
-    "version": "2.0.0-alpha.57",
+    "version": "2.0.0-alpha.58",
     "license": {
       "name": "UNLICENSED",
       "identifier": "LicenseRef-Proprietary"
     },
-    "description": "Storefront向けPublic API v2の認証Contract Alpha。 会員操作・会員専用Readは現在の電話番号所有権によるSMS認証が必要。未認証は403 SMS_VERIFICATION_REQUIRED。 Session・SMS・認証復旧・ログアウト・お問い合わせは対象外。お問い合わせは既存のログイン必須条件を維持する。 公開Catalog・排出率・お知らせ・コイン商品は閲覧可能だがSMS未認証には匿名投影を返し、会員固有情報を含めない。 既存決済・カード登録の照会と安全な完了は継続し、SMS未認証にはnext_actionを返さない。 初回購入資格は初回SMS成功から連続24時間。過去SMS認証済み会員への遡及付与は行わない。",
+    "description": "Storefront向けPublic API v2の認証Contract Alpha。 会員操作・会員専用Readは現在の電話番号所有権によるSMS認証が必要。未認証は403 SMS_VERIFICATION_REQUIRED。 Session・SMS・認証復旧・ログアウト・お問い合わせは対象外。お問い合わせは既存のログイン必須条件を維持する。 公開Catalog・排出率・お知らせ・コイン商品は閲覧可能だがSMS未認証には匿名投影を返し、会員固有情報を含めない。 既存決済・カード登録の照会と安全な完了は継続し、SMS未認証にはnext_actionを返さない。 初回購入資格は初回SMS成功から連続24時間。過去SMS認証済み会員への遡及付与は行わない。 ゲームは新規の抽選・交換時にSMS認証を判定。未ログインは401 LOGIN_REQUIRED、形式不正は422。自動再試行なし。",
     "x-status": "alpha"
   },
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
@@ -17,6 +17,394 @@
     }
   ],
   "paths": {
+    "/game-gachas/{id}/session": {
+      "get": {
+        "operationId": "gameSession",
+        "summary": "公開状態・接続情報と現在の残高を取得",
+        "x-idempotency": "none",
+        "x-rate-limit": "none",
+        "x-cache-policy": "no-store",
+        "x-stability": "alpha",
+        "security": [
+          {
+            "userSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "公開状態・接続情報と現在の残高を取得",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GameSession"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
+    },
+    "/game-gachas/{id}/balance": {
+      "get": {
+        "operationId": "gameBalance",
+        "summary": "会員と親を照合して利用可能な残高を再取得",
+        "x-idempotency": "none",
+        "x-rate-limit": "none",
+        "x-cache-policy": "no-store",
+        "x-stability": "alpha",
+        "security": [
+          {
+            "userSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "X-Game-Player-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "会員と親を照合して利用可能な残高を再取得",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/GameBalance"
+                    },
+                    {
+                      "$ref": "#/components/schemas/GamePlayerError"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
+    },
+    "/game-gachas/{id}/spins": {
+      "post": {
+        "operationId": "gameSpin",
+        "summary": "抽選を受付または再取得。Idempotency-Key は game-spin: と spinRequestId の連結",
+        "x-idempotency": "required",
+        "x-rate-limit": "none",
+        "x-cache-policy": "no-store",
+        "x-stability": "alpha",
+        "security": [
+          {
+            "userSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          },
+          {
+            "$ref": "#/components/parameters/XsrfToken"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GameSpinInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "抽選を受付または再取得。Idempotency-Key は game-spin: と spinRequestId の連結",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/GameSpinResult"
+                    },
+                    {
+                      "$ref": "#/components/schemas/GamePending"
+                    },
+                    {
+                      "$ref": "#/components/schemas/GameRoundError"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
+    },
+    "/game-gachas/{id}/rounds/status": {
+      "post": {
+        "operationId": "gameRoundStatus",
+        "summary": "回の状態を確認。回IDを指定せず未受付なら無効化。課金なし",
+        "x-idempotency": "none",
+        "x-rate-limit": "none",
+        "x-cache-policy": "no-store",
+        "x-stability": "alpha",
+        "security": [
+          {
+            "userSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/XsrfToken"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GameStatusInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "回の状態を確認。回IDを指定せず未受付なら無効化。課金なし",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/GameSpinResult"
+                    },
+                    {
+                      "$ref": "#/components/schemas/GameCardResult"
+                    },
+                    {
+                      "$ref": "#/components/schemas/GameCardAck"
+                    },
+                    {
+                      "$ref": "#/components/schemas/GamePending"
+                    },
+                    {
+                      "$ref": "#/components/schemas/GameRoundError"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
+    },
+    "/game-gachas/{id}/rounds/{roundId}/end": {
+      "post": {
+        "operationId": "gameRoundEnd",
+        "summary": "初回の演出結果を照合し現在の状態を取得",
+        "x-idempotency": "none",
+        "x-rate-limit": "none",
+        "x-cache-policy": "no-store",
+        "x-stability": "alpha",
+        "security": [
+          {
+            "userSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "roundId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/XsrfToken"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GameEndInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "初回の演出結果を照合し現在の状態を取得",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/GameCardResult"
+                    },
+                    {
+                      "$ref": "#/components/schemas/GameCardAck"
+                    },
+                    {
+                      "$ref": "#/components/schemas/GamePending"
+                    },
+                    {
+                      "$ref": "#/components/schemas/GameRoundError"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
+    },
+    "/game-gachas/{id}/rounds/{roundId}/card-action": {
+      "post": {
+        "operationId": "gameCardAction",
+        "summary": "保持または交換。Idempotency-Key は game-action: と requestId の連結",
+        "x-idempotency": "required",
+        "x-rate-limit": "none",
+        "x-cache-policy": "no-store",
+        "x-stability": "alpha",
+        "security": [
+          {
+            "userSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "roundId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          },
+          {
+            "$ref": "#/components/parameters/XsrfToken"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GameActionInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "保持または交換。Idempotency-Key は game-action: と requestId の連結",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/GameCardAck"
+                    },
+                    {
+                      "$ref": "#/components/schemas/GamePending"
+                    },
+                    {
+                      "$ref": "#/components/schemas/GameRoundError"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
+    },
     "/me/account-closure": {
       "get": {
         "operationId": "getAccountClosurePreview",
@@ -4884,6 +5272,726 @@
       }
     },
     "schemas": {
+      "GameSpinInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "playerKey",
+          "spinRequestId",
+          "betCoin"
+        ],
+        "properties": {
+          "playerKey": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "spinRequestId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9-]{8,64}$"
+          },
+          "betCoin": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          }
+        }
+      },
+      "GameStatusInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "playerKey",
+          "spinRequestId"
+        ],
+        "properties": {
+          "playerKey": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "spinRequestId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9-]{8,64}$"
+          },
+          "roundId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "GameEndInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "playerKey",
+          "spinRequestId",
+          "winCoin",
+          "multiplier"
+        ],
+        "properties": {
+          "playerKey": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "spinRequestId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9-]{8,64}$"
+          },
+          "winCoin": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "multiplier": {
+            "type": "number"
+          }
+        }
+      },
+      "GameActionInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "playerKey",
+          "spinRequestId",
+          "action",
+          "requestId"
+        ],
+        "properties": {
+          "playerKey": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "spinRequestId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9-]{8,64}$"
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "keep",
+              "convert"
+            ]
+          },
+          "requestId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9-]{8,64}$"
+          }
+        }
+      },
+      "GameRanks": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "no",
+            "threshold"
+          ],
+          "properties": {
+            "no": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 6
+            },
+            "threshold": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "color": {
+              "type": "string"
+            }
+          }
+        },
+        "minItems": 6,
+        "maxItems": 6
+      },
+      "GameBet": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "betCoin",
+          "ranks",
+          "available"
+        ],
+        "properties": {
+          "betCoin": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "ranks": {
+            "$ref": "#/components/schemas/GameRanks"
+          },
+          "available": {
+            "type": "boolean"
+          }
+        }
+      },
+      "GameSession": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "outcome",
+          "mode",
+          "gamePath",
+          "gameVersion",
+          "interfaceVersions",
+          "playerKey",
+          "publicationRevisionId",
+          "publicState",
+          "stateVersion",
+          "bets",
+          "balanceCoin",
+          "balanceSeq"
+        ],
+        "properties": {
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "session"
+            ]
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "sale",
+              "recovery"
+            ]
+          },
+          "gamePath": {
+            "type": "string",
+            "pattern": "^[a-z0-9-]{1,32}/[0-9A-Za-z._-]{1,32}$"
+          },
+          "gameVersion": {
+            "type": "string"
+          },
+          "interfaceVersions": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            },
+            "minItems": 1
+          },
+          "playerKey": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "publicationRevisionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "publicState": {
+            "type": "string",
+            "enum": [
+              "selling",
+              "paused",
+              "ended"
+            ]
+          },
+          "stateVersion": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "bets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GameBet"
+            },
+            "minItems": 1
+          },
+          "seed": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "balanceCoin": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "balanceSeq": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          }
+        }
+      },
+      "GameBalance": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "outcome",
+          "playerKey",
+          "balanceCoin",
+          "balanceSeq"
+        ],
+        "properties": {
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "balance"
+            ]
+          },
+          "playerKey": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "balanceCoin": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "balanceSeq": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          }
+        }
+      },
+      "GameSpinResult": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "outcome",
+          "spinRequestId",
+          "roundId",
+          "betCoin",
+          "gameVersion",
+          "ranks",
+          "result",
+          "balanceCoin",
+          "balanceSeq"
+        ],
+        "properties": {
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "spin_result"
+            ]
+          },
+          "spinRequestId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9-]{8,64}$"
+          },
+          "roundId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "betCoin": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "gameVersion": {
+            "type": "string"
+          },
+          "ranks": {
+            "$ref": "#/components/schemas/GameRanks"
+          },
+          "result": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "winCoin",
+              "rankIndex",
+              "ranks"
+            ],
+            "properties": {
+              "winCoin": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "rankIndex": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 5
+              },
+              "ranks": {
+                "$ref": "#/components/schemas/GameRanks"
+              }
+            }
+          },
+          "balanceCoin": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "balanceSeq": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          }
+        }
+      },
+      "GameCardResult": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "outcome",
+          "spinRequestId",
+          "roundId",
+          "betCoin",
+          "gameVersion",
+          "ranks",
+          "rankIndex",
+          "scoreCoin",
+          "action",
+          "prizeStatus",
+          "convertAllowed",
+          "prizeActions",
+          "card"
+        ],
+        "properties": {
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "card_result"
+            ]
+          },
+          "spinRequestId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9-]{8,64}$"
+          },
+          "roundId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "betCoin": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "gameVersion": {
+            "type": "string"
+          },
+          "ranks": {
+            "$ref": "#/components/schemas/GameRanks"
+          },
+          "rankIndex": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 5
+          },
+          "scoreCoin": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "action": {
+            "type": "null"
+          },
+          "prizeStatus": {
+            "type": "string",
+            "enum": [
+              "held"
+            ]
+          },
+          "convertAllowed": {
+            "type": "boolean"
+          },
+          "prizeActions": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "convert",
+              "ship"
+            ],
+            "properties": {
+              "convert": {
+                "type": "boolean"
+              },
+              "ship": {
+                "type": "boolean"
+              }
+            }
+          },
+          "card": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name",
+              "imageUrl",
+              "gradeLabel"
+            ],
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "imageUrl": {
+                "type": "string",
+                "format": "uri",
+                "pattern": "^https://"
+              },
+              "gradeLabel": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          }
+        }
+      },
+      "GameCardAck": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "outcome",
+          "spinRequestId",
+          "roundId",
+          "action",
+          "roundPhase",
+          "prizeStatus",
+          "convertAllowed",
+          "prizeActions"
+        ],
+        "properties": {
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "card_action_ack"
+            ]
+          },
+          "spinRequestId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9-]{8,64}$"
+          },
+          "roundId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "action": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "keep",
+              "convert",
+              null
+            ]
+          },
+          "roundPhase": {
+            "type": "string",
+            "enum": [
+              "playing",
+              "choosing",
+              "ended"
+            ]
+          },
+          "prizeStatus": {
+            "type": "string",
+            "enum": [
+              "held",
+              "converted",
+              "shipping",
+              "expired",
+              "other"
+            ]
+          },
+          "convertAllowed": {
+            "type": "boolean"
+          },
+          "prizeActions": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "convert",
+              "ship"
+            ],
+            "properties": {
+              "convert": {
+                "type": "boolean"
+              },
+              "ship": {
+                "type": "boolean"
+              }
+            }
+          },
+          "balanceCoin": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "balanceSeq": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          }
+        },
+        "dependentRequired": {
+          "balanceCoin": [
+            "balanceSeq"
+          ],
+          "balanceSeq": [
+            "balanceCoin"
+          ]
+        }
+      },
+      "GamePlayerError": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "outcome",
+          "code",
+          "message"
+        ],
+        "properties": {
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "error"
+            ]
+          },
+          "code": {
+            "type": "string",
+            "enum": [
+              "PLAYER_MISMATCH"
+            ]
+          },
+          "message": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "GamePending": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "outcome",
+          "code",
+          "message",
+          "spinRequestId"
+        ],
+        "properties": {
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "error"
+            ]
+          },
+          "code": {
+            "type": "string",
+            "enum": [
+              "RESULT_PENDING"
+            ]
+          },
+          "message": {
+            "type": "string",
+            "minLength": 1
+          },
+          "spinRequestId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9-]{8,64}$"
+          },
+          "roundId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "GameRoundError": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "outcome",
+          "code",
+          "message",
+          "spinRequestId"
+        ],
+        "properties": {
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "error"
+            ]
+          },
+          "code": {
+            "type": "string",
+            "enum": [
+              "INSUFFICIENT_BALANCE",
+              "BET_UNAVAILABLE",
+              "NOT_ELIGIBLE",
+              "SMS_REQUIRED",
+              "REQUEST_MISMATCH",
+              "ROUND_NOT_FOUND",
+              "CONVERT_FAILED",
+              "ROUND_EXPIRED",
+              "PLAYER_MISMATCH"
+            ]
+          },
+          "message": {
+            "type": "string",
+            "minLength": 1
+          },
+          "spinRequestId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9-]{8,64}$"
+          },
+          "roundId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "prizeStatus": {
+            "type": "string",
+            "enum": [
+              "held",
+              "converted",
+              "shipping",
+              "expired",
+              "other"
+            ]
+          },
+          "convertAllowed": {
+            "type": "boolean"
+          },
+          "prizeActions": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "convert",
+              "ship"
+            ],
+            "properties": {
+              "convert": {
+                "type": "boolean"
+              },
+              "ship": {
+                "type": "boolean"
+              }
+            }
+          },
+          "balanceCoin": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "balanceSeq": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          }
+        },
+        "dependentRequired": {
+          "balanceCoin": [
+            "balanceSeq"
+          ],
+          "balanceSeq": [
+            "balanceCoin"
+          ]
+        }
+      },
       "ConversionEvent": {
         "type": "object",
         "additionalProperties": false,

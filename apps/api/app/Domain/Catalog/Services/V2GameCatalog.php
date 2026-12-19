@@ -119,10 +119,14 @@ final class V2GameCatalog
 
     public function read(string $op, array $ids, array $input): array
     {
+        if ($op === 'Lifecycle') {
+            return V2GameLifecycle::overview();
+        }
         if ($op === 'List') {
             $builds = DB::table('game_builds as b')->join('game_products as g', 'g.id', '=', 'b.game_id')
                 ->orderByDesc('b.created_at')->get(['b.*', DB::raw("g.key || '/' || b.version as path")]);
             foreach ($builds as $build) {
+                unset($build->removal, $build->stopped_at);
                 $build->interface_versions = array_map('intval', explode(',', trim($build->interface_versions, '{}')));
                 $build->created_at = CarbonImmutable::parse($build->created_at)->toISOString();
             }
@@ -200,7 +204,8 @@ final class V2GameCatalog
         } else {
             $this->validate($input, ['expected_revision' => 'required|integer', 'enabled' => 'required|boolean']);
             $build = DB::table('game_builds')->where('id', $id)->lockForUpdate()->first() ?? self::missing();
-            if ($build->revision !== $input['expected_revision']) {
+            if ($build->revision !== $input['expected_revision'] || $build->removal
+                || (! $input['enabled'] && DB::table('game_parents')->where('recovery_id', $id)->exists())) {
                 self::conflict();
             }
             if (! $input['enabled'] && DB::table('game_releases as r')->where('r.build_id', $id)
@@ -209,7 +214,8 @@ final class V2GameCatalog
                 self::conflict('公開中または予約中の版です。');
             }
             $revision = $build->revision + 1;
-            $ok = DB::table('game_builds')->where('id', $id)->update(['enabled' => $input['enabled'], 'revision' => $revision]);
+            $ok = DB::table('game_builds')->where('id', $id)->update(['enabled' => $input['enabled'],
+                'stopped_at' => $input['enabled'] ? null : ($build->stopped_at ?? DB::raw('clock_timestamp()')), 'revision' => $revision]);
         }
         if (! $ok) {
             self::conflict('登録済みです。');
@@ -261,12 +267,18 @@ final class V2GameCatalog
     public function write(string $op, array $ids, array $input, Admin $admin): object
     {
         $actor = $admin->public_id;
+        if ($op === 'Retire') {
+            $this->validate($input, ['expected_revision' => 'required|integer', 'transition' => 'required|in:pending,deleted',
+                'files_removed' => 'required|boolean']);
+
+            return V2GameLifecycle::retire($ids['build_id'], $input, $actor);
+        }
         if (in_array($op, ['Register', 'Build', 'Enable'], true)) {
             return $this->registry($op, $ids, $input, $actor);
         }
         $id = $ids['parent_id'] ?? (string) Str::uuid7();
         $p = $op === 'Create' ? null : $this->parent($id, $input);
-        if ($p?->ended) {
+        if ($p?->ended && ! in_array($op, ['Recovery', 'Confirm', 'Probe'], true)) {
             self::conflict('終了済みです。');
         }
         $revision = ($p?->revision ?? 0) + 1;
@@ -283,6 +295,13 @@ final class V2GameCatalog
             if ($op === 'Create' || $op === 'Edit') {
                 $this->settings($id, $p, $input);
                 $detail = '上限 '.($p->daily_limit ?? '未設定').' → '.$input['daily_limit'];
+            } elseif ($op === 'Confirm') {
+                $detail = V2GameLifecycle::confirm($p, $input, $actor);
+            } elseif ($op === 'Recovery') {
+                $this->validate($input, ['recovery_id' => 'nullable|uuid']);
+                $detail = V2GameLifecycle::recovery($p, $input['recovery_id'], $this->release->pending($p->id, true));
+            } elseif ($op === 'Probe') {
+                $detail = V2GameProbe::apply($p, $input);
             } elseif ($op === 'Act') {
                 $op = $input['action'] ?? '';
                 $rules = ['action' => 'required|string'];

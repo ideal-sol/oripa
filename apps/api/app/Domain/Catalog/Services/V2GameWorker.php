@@ -41,7 +41,8 @@ final class V2GameWorker
                 return false;
             }
             $r = DB::table('game_releases')->where('id', $job->release_id)->firstOrFail();
-            $build = DB::table('game_builds')->where('id', $r->build_id)->lockForUpdate()->firstOrFail();
+            $compatible = V2GameLifecycle::compatible($p, $r->build_id, $p->recovery_id);
+            $build = DB::table('game_builds')->where('id', $r->build_id)->firstOrFail();
             $tiers = $this->release->lockTiers($p->id, $r->id);
             $issues = $this->release->referenceIssues($p, $tiers, true, $r);
             $now = DB::scalar('SELECT clock_timestamp()');
@@ -53,6 +54,7 @@ final class V2GameWorker
                 $p->current_id !== $job->expected_id => 'stale',
                 ! $this->release->within($p, $now) => 'outside_period',
                 ! $build->enabled => 'disabled',
+                ! $compatible => 'incompatible',
                 count($tiers) !== $r->tier_count => 'incomplete',
                 $issues !== [] => str_starts_with(array_key_first($issues), 'invalid_prize_') ? 'invalid_prize' : array_key_first($issues),
                 $failure => 'execution_failed',

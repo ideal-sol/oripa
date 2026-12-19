@@ -20,6 +20,9 @@ use Tests\TestCase;
 
 final class GameAdminTest extends TestCase
 {
+    use GameRoundsCases;
+    use GameConcurrencyCases;
+
     private string $sessionToken;
     private const ROOT = '/admin/api/v2/catalog/game-gachas';
     private const REG = '/admin/api/v2/catalog/game-registry';
@@ -89,6 +92,16 @@ final class GameAdminTest extends TestCase
         }
 
         return $r->json();
+    }
+
+    private function confirmBuild(string $sale, ?string $recovery = null): void
+    {
+        $parent = DB::table('game_parents')->find(basename($this->url));
+        $sources = \App\Domain\Catalog\Services\V2GameLifecycle::sources($parent);
+        $measures = array_fill_keys(['sale_storage', 'sale_rounds', 'open_frames', 'sale_interface',
+            'recovery_storage', 'recovery_rounds', 'recovery_interface'], []);
+        $this->mutate('/confirm', ['sale_id' => $sale, 'recovery_id' => $recovery,
+            'source_ids' => $sources, 'confirmed' => true, 'measures' => $measures]);
     }
 
     private function act(string $action, int $status = 200, array $input = []): void
@@ -350,6 +363,7 @@ final class GameAdminTest extends TestCase
         $tiers = $this->liveTiers();
         self::assertCount(2, $tiers);
         foreach ([$second, $this->settings['build_id']] as $build) {
+            $this->confirmBuild($build);
             $this->act('switch', 200, ['build_id' => $build]);
             self::assertSame($build, DB::table('game_releases')->where('id', $this->detail()['current_id'])->value('build_id'));
             self::assertEquals($tiers, $this->liveTiers());
@@ -526,7 +540,9 @@ final class GameAdminTest extends TestCase
         $this->revision = $current['revision'];
         self::assertSame($draft['rank_ids'], $current['rank_ids']);
         self::assertSame($this->settings['rank_ids'], $current['releases'][0]['rank_ids']);
-        $this->act('switch', 200, ['build_id' => $this->build('another')]);
+        $another = $this->build('another');
+        $this->confirmBuild($another);
+        $this->act('switch', 200, ['build_id' => $another]);
         self::assertSame([$frozen], DB::table('game_releases')->distinct()->pluck('rank_revisions')->all());
         $this->disableRank($id, true, true)->assertConflict();
         $this->protectedUpdate('catalog_rank_masters', $id, ['status' => 'inactive', 'revision' => 2]);
@@ -988,6 +1004,7 @@ final class GameAdminTest extends TestCase
         $this->act('cancel');
         $this->act('switch', 422, ['build_id' => null]);
         $this->act('switch', 409, ['build_id' => $v2]);
+        $this->confirmBuild($v3);
         $this->act('switch', 200, ['build_id' => $v3]);
     }
 
@@ -997,6 +1014,7 @@ final class GameAdminTest extends TestCase
         $this->save($this->add(1000, false));
         $this->act('publish');
         $this->mutate('', ['daily_limit' => 12] + $this->settings, 200, 'PUT');
+        $this->confirmBuild($build);
         $this->act('switch', 200, ['build_id' => $build, 'scheduled_at' => now()->addHour()->toISOString()]);
         $this->act('switch', 409, ['build_id' => $build]);
         foreach ([$build, $this->settings['build_id']] as $id) {
@@ -1006,6 +1024,7 @@ final class GameAdminTest extends TestCase
         self::assertNull(app(V2GameWorker::class)->claim());
         $this->act('switch', 200, ['build_id' => $build]);
         $this->act('publish', 409);
+        $this->confirmBuild($this->settings['build_id']);
         $this->act('switch', 200, ['build_id' => $this->settings['build_id']]);
         $after = $this->detail();
         self::assertSame(12, $after['daily_limit']);
@@ -1196,6 +1215,13 @@ final class GameAdminTest extends TestCase
             $this->save($this->add($n, false));
         }
         $this->act('publish');
+        $user = $this->member();
+        $session = $this->callGame($user, 'session');
+        self::assertSame('sale', $session['mode']);
+        self::assertSame('paused', $session['publicState']);
+        self::assertCount(20, $session['bets']);
+        self::assertFalse($session['bets']->contains('available', true));
+        self::assertSame('BET_UNAVAILABLE', $this->spin($user, 'stopped1', 5)['code']);
         $this->save($this->add(21));
         $this->act('publish', 409);
         $this->reserve(409);
@@ -1397,6 +1423,7 @@ final class GameAdminTest extends TestCase
         self::assertSame($export, $snapshot());
         $this->mutate($tiers[0].'/remove', []);
         $this->save($this->add(10000));
+        $this->confirmBuild($build);
         $this->mutate('', ['build_id' => $build] + $this->settings, 200, 'PUT');
         $default = DB::getDefaultConnection();
         config(['database.connections.game_observer' => config('database.connections.'.$default)]);
@@ -1444,6 +1471,8 @@ final class GameAdminTest extends TestCase
         self::assertStringContainsString("CARD-001,0\n", stream_get_contents($csv));
         fclose($csv);
 
+        $this->reserve(409);
+        $this->confirmBuild($build);
         $this->reserve();
         $claim = $this->due();
         $current = $this->detail()['current_id'];

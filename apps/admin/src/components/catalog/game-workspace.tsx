@@ -6,9 +6,10 @@ import { AdminPageHeader } from "@/components/shell/admin-page-header";
 import { AdminApiClient, AdminApiError } from "@/lib/admin-api/client";
 import type {
   AdminCatalogCategory, AdminCatalogCollection, AdminCatalogRank, AdminCatalogTag, GameAction, GameCreate,
-  GameDetail, GameEvent, GameList, GameResult, GameSummary, GameTier,
+  GameDetail, GameEvent, GameList, GameLifecycle, GameResult, GameSummary, GameTier,
 } from "@/lib/admin-api/generated";
 import { uploadGachaThumbnail } from "./catalog-gacha-forms";
+import { GameCompatibility, GameRetirement } from "./game-lifecycle";
 import { GameImport, GamePrizes } from "./game-prizes";
 import styles from "./game.module.css";
 
@@ -17,6 +18,7 @@ const labels = { draft: "下書き", scheduled: "初回公開の予約", live: "
 const actions = { reset: "公開中の内容から作り直す", publish: "全段を即時公開", schedule: "全段を予約",
   switch: "ゲーム版だけを切替", cancel: "予約を取り消す", pause: "全段を一時停止", resume: "全段を再開", end: "終了" };
 const eventLabels: Record<string, string> = { ...actions, Register: "ゲーム登録", Build: "版登録", Enable: "版の使用設定",
+  Confirm: "互換確認", Recovery: "復旧版指定", Retire: "版の削除管理", Probe: "検証設定",
   Create: "作成", Edit: "編集", Import: "CSV保存", AddTier: "段の追加", RemoveTier: "段の除外",
   EditTier: "段の変更", completed: "予約実行", expired: "予約失効" };
 const text = (form: FormData, key: string) => String(form.get(key) ?? "").trim();
@@ -64,6 +66,12 @@ async function load() {
 
 export function GameWorkspace() {
   const { expireSession } = useAdminAuth();
+  const [lifecycle, setLifecycle] = useState<GameLifecycle>();
+  const refreshRegistry = async () => {
+    const [data, state] = await Promise.all([load(), client.game("gameLifecycle", {}, undefined)]);
+    setData(data);
+    setLifecycle(state);
+  };
   const [data, setData] = useState<Data>();
   const [parent, setParent] = useState<GameDetail>();
   const [mode, modeSet] = useState<"list" | "create" | "edit" | "registry">("list");
@@ -101,6 +109,10 @@ export function GameWorkspace() {
         setCsv(e.errorCsv);
         if (e.status === 409) {
           setError("更新できません。最新の公開状態・予約・版の使用状況を確認してください。");
+          if (mode === "registry") await refreshRegistry().catch(() => {
+            setLifecycle(undefined);
+            setError("版の状態を再取得できません。");
+          });
           if (parent && mode === "edit") await open(parent.id).catch(() => setError("再取得できません。画面を更新してください。"));
         } else setError(e.status === 422 ? "入力形式、重複、画像、公開期間を確認してください。" : e.message);
       } else setError("処理できませんでした。入力と接続を確認してください。");
@@ -111,7 +123,8 @@ export function GameWorkspace() {
   const save: Save = (job, select = false) => run(async () => {
     const result = await job();
     try {
-      setData(await load());
+      if (mode === "registry") await refreshRegistry();
+      else setData(await load());
     } catch (e) {
       setData(undefined);
       modeSet("list");
@@ -123,7 +136,7 @@ export function GameWorkspace() {
     setMessage(result.data.warnings.join(" / ") || "保存しました。");
   });
   return <div className={"workspace " + styles.game}>
-    <AdminPageHeader eyebrow="ガチャ管理" title="ゲームガチャ" description="段ごとの景品を準備し、全段をまとめて公開します。会員向けの抽選はまだ利用できません。" />
+    <AdminPageHeader eyebrow="ガチャ管理" title="ゲームガチャ" description="段ごとの景品を準備し、全段をまとめて公開します。配信版の互換確認・復旧版の指定は「ゲームと版」で行います。" />
     <nav className="catalog-toolbar" aria-label="ゲームガチャ操作">
       <button disabled={busy || (!data && !error)} onClick={() => run(async () => {
         setData(undefined);
@@ -131,7 +144,7 @@ export function GameWorkspace() {
         setData(await load());
       })}>一覧を更新</button>
       <button disabled={busy || !data} onClick={() => { modeSet("create"); setError(""); setMessage(""); }}>新規作成</button>
-      <button disabled={busy || !data} onClick={() => { modeSet("registry"); setError(""); setMessage(""); }}>ゲームと版</button>
+      <button disabled={busy || !data} onClick={() => run(async () => { modeSet("registry"); setLifecycle(undefined); await refreshRegistry(); })}>ゲームと版</button>
     </nav>
     <div id="game-feedback">{error && <p className="notice notice-error" role="alert">{error} {csv && <a download="errors.csv" href={"data:text/csv;base64,"+csv}>エラーCSV</a>}</p>}
     <div role="status">{busy ? "処理中…" : message || (!data && !error ? "読み込み中…" : "")}</div></div>
@@ -143,7 +156,7 @@ export function GameWorkspace() {
           <span>{status(p)}</span><span>{p.scheduled_at && tokyo(p.scheduled_at).replace("T", " ") + " JST"}</span>
         </div>)}
       </section>}
-      {mode === "registry" && <Registry list={data.list} save={save}/>}
+      {mode === "registry" && <Registry list={data.list} save={save} lifecycle={lifecycle}/>}
       {mode === "create" && <Settings data={data} save={save}/>}
       {mode === "edit" && parent && <Editor key={parent.id + parent.revision} p={parent} data={data} run={run} save={save} reload={() => open(parent.id)}/>}
     </fieldset>}
@@ -156,7 +169,7 @@ function Events({ events }: { events: GameEvent[] }) {
   </details>;
 }
 
-function Registry({ list, save }: { list: GameList; save: Save }) {
+function Registry({ list, save, lifecycle }: { list: GameList; save: Save; lifecycle?: GameLifecycle }) {
   return <>
     <section><h2>ゲームを登録</h2><p>登録後のキー・版名は変更できません。配信ファイルの配置を別途確認してください。</p>
       <form onSubmit={e => {
@@ -180,13 +193,17 @@ function Registry({ list, save }: { list: GameList; save: Save }) {
       <button>版を登録</button>
     </form></section>
     <section><h2>登録済みの版</h2>
-      {list.builds.map(b => <div key={b.id} className={styles.line}>
+      {list.builds.map(b => {
+        const usage = lifecycle?.builds?.find(u => u.build_id === b.id);
+        return <div key={b.id} className={styles.line}>
         <strong>{b.path}</strong> 通信仕様 {b.interface_versions.join(", ")}　{b.enabled ? "使用可" : "停止中"}
-        <button onClick={() => save(() => client.game("gameEnable", { build_id: b.id },
+        <button disabled={!lifecycle || !!(usage && ["pending", "deleted"].includes(usage.status))} onClick={() => save(() => client.game("gameEnable", { build_id: b.id },
           { expected_revision: b.revision, enabled: !b.enabled }))}>{b.enabled ? "使用停止" : "使用可能にする"}</button>
         <small>{tokyo(b.created_at)} JST　{b.registered_by}　{b.memo}</small>
-      </div>)}
+        {usage && <GameRetirement build={b} usage={usage} save={save} list={list} client={client}/>}
+      </div>; })}
     </section>
+    {lifecycle?.parents && <GameCompatibility list={list} state={lifecycle} client={client} save={save}/>}
     <Events events={list.events}/>
   </>;
 }

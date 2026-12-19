@@ -9,6 +9,7 @@ import {
   StorefrontTransportError,
   createBrowserStorefrontClient,
   createBrowserStorefrontContentContactClient,
+  createBrowserGameClient,
   createBrowserStorefrontDrawClient,
   createBrowserStorefrontPrizeShippingClient,
   createBrowserStorefrontPaymentClient,
@@ -244,6 +245,33 @@ test("advertising validity and optional identity candidates preserve exact input
   }
   await identity.register({ full_name: "Synthetic Member", birth_date: "1990-01-01", email: "organic@example.test", password: "synthetic password" });
   assert.equal(Object.hasOwn(calls.at(-1).body, "advertising_code"), false);
+});
+
+test("game transport never repeats a request or puts playerKey in a URL", async () => {
+  const calls = [];
+  const game = createBrowserGameClient({
+    ...browserConfig(async (url, init) => {
+      calls.push({ url, init });
+      return new Response("", { status: 503 });
+    }),
+    csrf_initializer: async () => "a".repeat(64),
+  });
+  const id = "00000000-0000-4000-8000-000000000001";
+  const body = { playerKey: "test-user-key", spinRequestId: "spin-001" };
+  const requests = [
+    () => game.session(id),
+    () => game.balance(id, body.playerKey),
+    () => game.spin(id, { ...body, betCoin: 1000 }),
+    () => game.status(id, body),
+    () => game.end(id, id, { ...body, winCoin: 100, multiplier: 0.1 }),
+    () => game.cardAction(id, id, { ...body, action: "keep", requestId: "card-001" }),
+  ];
+  for (const request of requests) await assert.rejects(request());
+  assert.equal(calls.length, 6);
+  assert.ok(calls.every(({ url }) => !url.includes(body.playerKey)));
+  assert.equal(calls[1].init.headers.get("X-Game-Player-Key"), body.playerKey);
+  assert.equal(calls[2].init.headers.get("Idempotency-Key"), "game-spin:spin-001");
+  assert.equal(calls[5].init.headers.get("Idempotency-Key"), "game-action:card-001");
 });
 
 const browserConfig = (fetch) => ({

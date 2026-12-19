@@ -9,6 +9,35 @@ export {
   PUBLIC_CONTRACT_FIXTURE,
 } from "./generated/public-contract.js";
 
+type GameResponse = PublicOperations["gameRoundStatus"]["responses"][200]["content"]["application/json"];
+const gameIds = { roundId: "00000000-0000-4000-8000-000000000002", spinRequestId: "spin-001" };
+const gameRanks = [50000, 10000, 5000, 2000, 1200, 100].map((threshold, i) => ({ no: i + 1, threshold }));
+const atDraw = { ...gameIds, gameVersion: "sample.1", betCoin: 1000, ranks: gameRanks };
+const gameHeld = { prizeStatus: "held", action: null, convertAllowed: true, prizeActions: { ship: true, convert: true } } as const;
+const gameConverted = {
+  ...gameIds, outcome: "card_action_ack", action: "convert", roundPhase: "ended", prizeStatus: "converted",
+  convertAllowed: false, prizeActions: { ship: false, convert: false },
+} as const;
+export const PUBLIC_GAME_FIXTURES = Object.freeze({
+  session: { outcome: "session", mode: "sale", playerKey: "synthetic-player", gamePath: "sample/sample.1",
+    interfaceVersions: [1], gameVersion: "sample.1", publicationRevisionId: "00000000-0000-4000-8000-000000000003",
+    publicState: "selling", stateVersion: 1, balanceCoin: 10000, balanceSeq: 1,
+    bets: [{ betCoin: 1000, ranks: gameRanks, available: true }] },
+  balance: { outcome: "balance", balanceCoin: 9100, balanceSeq: 4, playerKey: "synthetic-player" },
+  playing: { outcome: "spin_result", ...atDraw, balanceCoin: 9000, balanceSeq: 2,
+    result: { winCoin: 100, rankIndex: 5, ranks: gameRanks } },
+  choosing: { outcome: "card_result", ...atDraw, ...gameHeld, scoreCoin: 100, rankIndex: 5,
+    card: { name: "Sample", imageUrl: "https://storefront.example.test/image", gradeLabel: null } },
+  converted: { ...gameConverted, balanceCoin: 9100, balanceSeq: 3 },
+  missingBalance: gameConverted,
+  kept: { ...gameIds, ...gameHeld, action: "keep", convertAllowed: false, outcome: "card_action_ack", roundPhase: "ended" },
+  pending: { outcome: "error", code: "RESULT_PENDING", message: "Pending", ...gameIds },
+  invalid: { outcome: "error", code: "ROUND_NOT_FOUND", message: "Not found", spinRequestId: gameIds.spinRequestId },
+  expired: { outcome: "error", code: "ROUND_EXPIRED", message: "Expired", ...gameIds, prizeStatus: "held" },
+  sms: { outcome: "error", code: "SMS_REQUIRED", message: "SMS", ...gameIds, prizeStatus: "held",
+    prizeActions: gameHeld.prizeActions, convertAllowed: false },
+} satisfies Record<string, GameResponse | PublicComponents["schemas"]["GameSession"] | PublicComponents["schemas"]["GameBalance"]>);
+
 export const PUBLIC_ACCOUNT_CLOSURE_FIXTURES = Object.freeze({
   password: { data: { point_balance: 12500, unclaimed_prize_count: 3, shipping_in_progress_count: 1,
     can_close: true, blocked_reason: null, verification_method: "password", masked_email: null } },
