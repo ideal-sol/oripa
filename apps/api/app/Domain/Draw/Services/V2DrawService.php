@@ -495,9 +495,77 @@ final class V2DrawService
         }
     }
 
-    /**
-     * @return array<string, mixed>
-     */
+    /** Called only after admission, key, publication, draw state, member and point locks. */
+    public function awardGame(
+        User $user,
+        object $key,
+        object $detail,
+        GachaDrawState $state,
+        CarbonImmutable $at,
+        ?object $fixed,
+        bool $shortStorage
+    ): object {
+        if (! DB::transactionLevel() || $state->gacha_version_id !== $detail->version_id
+            || $state->probability_version_id !== $detail->probability_id || $state->status !== 'selling') {
+            throw new \LogicException('Game draw context is unavailable.');
+        }
+        [$stage, $ticket, $selected] = app(V2GameSelection::class)->pick($detail, $fixed);
+        $row = DB::table('catalog_gacha_version_prizes as v')
+            ->join('catalog_prizes as p', 'p.id', '=', 'v.prize_id')
+            ->leftJoin('catalog_gacha_version_prize_display as c', 'c.gacha_version_prize_id', '=', 'v.id')
+            ->join('catalog_rank_master_revisions as r', 'r.id', '=', 'v.published_rank_revision_id')
+            ->join('catalog_rank_masters as m', 'm.id', '=', 'r.rank_master_id')
+            ->join('catalog_presentation_assets as a', 'a.id', '=', 'v.presentation_asset_id')
+            ->where('v.id', $selected)->where('a.is_public', true)->where('a.media_type', 'image')
+            ->firstOrFail(['v.*', 'p.public_id as prize_public_id', 'c.grade_label', 'r.rank_name',
+                DB::raw('coalesce(c.display_name,v.display_name) as corrected_name'), 'm.public_id as rank_public_id',
+                'a.public_id as asset_public_id', 'a.checksum_sha256 as asset_checksum', 'a.media_type as asset_media_type',
+                'a.mime_type as asset_mime_type', 'a.alt_text as asset_alt_text']);
+        $prize = ['prize_public_id' => $row->prize_public_id, 'prize_name' => $row->corrected_name,
+            'rank_public_id' => $row->rank_public_id, 'rank_name' => $row->rank_name,
+            'rank_master_revision_id' => $row->published_rank_revision_id, 'grade_label' => $row->grade_label,
+            'exchange_only' => $row->exchange_only, 'shipping_only' => $row->shipping_only,
+            'exchange_points' => $row->exchange_points, 'asset' => ['path' => '/api/v2/content/assets/'.$row->asset_public_id] + $this->prefixedAsset($row, 'asset'),
+            'animation_video' => null, 'animation_image' => null, 'gacha_rank_video_revision_id' => null];
+        $price = $detail->price_points;
+        $result = $this->prizeOutcomeRow(1, $state->sold_count + 1, $stage, $ticket, $selected, $price, $at, $prize);
+        $result['gacha_rank_video_item_id'] = null;
+        $claim = $this->idempotency->claim('game.spin', 'user', $user->public_id,
+            hash('sha256', json_encode([$key->parent_id, $key->spin_id])), ['bet' => $price]);
+        if ($claim->replay) {
+            throw new \LogicException('Unresolved game receipt.');
+        }
+        $requestId = (string) Str::uuid7();
+        $probability = DB::table('catalog_probability_versions')->find($detail->probability_id);
+        $request = new DrawRequest();
+        $request->forceFill(['user_id' => $user->id, 'gacha_draw_state_id' => $state->id,
+            'gacha_version_id' => $detail->version_id, 'probability_version_id' => $detail->probability_id,
+            'idempotency_record_id' => $claim->record->id, 'request_id' => $requestId,
+            'request_hash' => $claim->record->request_hash, 'catalog_snapshot_sha256' => $probability->snapshot_sha256,
+            'requested_count' => 1, 'executed_count' => 0, 'point_cost_total' => $price,
+            'status' => 'processing', 'is_qa_draw' => false, 'created_at' => $at])->save();
+        $this->audit->record('draw.started', ['request_id' => $requestId, 'actor_type' => 'user',
+            'actor_public_id' => $user->public_id, 'auth_realm' => 'user', 'target_type' => 'draw_request',
+            'target_public_id' => $request->public_id, 'metadata' => ['requested_count' => 1]]);
+        $cost = $this->points->consumeForDraw($user->id, $price, $request->id, $request->public_id, $at);
+        $state->forceFill(['sold_count' => $state->sold_count + 1, 'lock_version' => $state->lock_version + 1])->save();
+        $results = $this->persistResults($request, $user, $state, compact('probability'), [$result], $at);
+        $this->persistUserPrizes($user, $results, [$result], $at, $shortStorage ? $at->addSeconds(10) : null);
+        $response = ['id' => $request->public_id, 'result_id' => $result['public_id']];
+        $request->forceFill(['executed_count' => 1, 'consumed_paid_points' => $cost['paid'],
+            'consumed_free_points' => $cost['free'], 'wallet_paid_after' => $cost['wallet_paid_after'],
+            'wallet_free_after' => $cost['wallet_free_after'], 'point_back_total' => 0,
+            'status' => 'completed', 'processing_duration_ms' => 0, 'response_data' => $response, 'completed_at' => $at])->save();
+        $this->idempotency->complete($claim->record, 'draw_request', $request->public_id, $response);
+        $this->auditSuccess($user, $request, $state, $cost, ['rows' => [$result]], 1, $requestId);
+
+        return (object) ['id' => (string) Str::uuid7(), 'key_id' => $key->id, 'user_id' => $user->id,
+            'parent_id' => $key->parent_id, 'detail_id' => $detail->id, 'draw_request_id' => $request->id,
+            'draw_result_id' => $results[1]->id, 'user_prize_id' => DB::table('user_prizes')
+                ->where('draw_result_id', $results[1]->id)->value('id'), 'bet' => $price, 'score' => $row->exchange_points,
+            'rank_index' => $row->game_rank - 1, 'grade_label' => $row->grade_label, 'occurred_at' => $at->toISOString()];
+    }
+
     public function get(User $user, string $drawRequestPublicId): array
     {
         if (! Str::isUuid($drawRequestPublicId)) {
@@ -509,6 +577,7 @@ final class V2DrawService
         }
         $request = DrawRequest::query()
             ->where('public_id', $drawRequestPublicId)
+            ->whereNotIn('gacha_version_id', DB::table('game_sets')->select('version_id'))
             ->where('user_id', $user->id)
             ->first();
         if (! $request instanceof DrawRequest || $request->status !== 'completed') {
@@ -680,6 +749,7 @@ final class V2DrawService
                         ->where('asset.is_public', true);
                 }
             )
+            ->where('gacha.gacha_type', '<>', 'game')
             ->where('request.user_id', $userId)
             ->where('request.status', 'completed')
             ->select([
@@ -707,6 +777,7 @@ final class V2DrawService
             return;
         }
         $row = DB::table('draw_requests')
+            ->whereNotIn('gacha_version_id', DB::table('game_sets')->select('version_id'))
             ->where('user_id', $userId)
             ->where('status', 'completed')
             ->where('public_id', $publicId)
@@ -1636,7 +1707,8 @@ final class V2DrawService
         User $user,
         Collection $results,
         array $rows,
-        CarbonImmutable $occurredAt
+        CarbonImmutable $occurredAt,
+        ?CarbonImmutable $gameDeadline = null
     ): int {
         $insertRows = [];
         foreach ($rows as $row) {
@@ -1662,7 +1734,7 @@ final class V2DrawService
                 'exchange_only_snapshot' => $row['prize']['exchange_only'],
                 'exchanged_point_amount' => null,
                 'acquired_at' => V2DatabaseTimestamp::format($occurredAt),
-                'storage_expires_at' => V2DatabaseTimestamp::format($occurredAt->copy()->addDays(
+                'storage_expires_at' => V2DatabaseTimestamp::format($gameDeadline ?? $occurredAt->copy()->addDays(
                     config('v2_prize_shipping.seven_day_auto_convert_enabled') === true ? 7 : (int) config('v2_prize_shipping.storage_days', 60)
                 )),
                 'terminal_at' => null,

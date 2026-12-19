@@ -4,6 +4,111 @@
  */
 
 export interface paths {
+    "/game-gachas/{id}/session": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 公開状態・接続情報と現在の残高を取得 */
+        get: operations["gameSession"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/game-gachas/{id}/balance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 会員と親を照合して利用可能な残高を再取得 */
+        get: operations["gameBalance"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/game-gachas/{id}/spins": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 抽選を受付または再取得。Idempotency-Key は game-spin: と spinRequestId の連結
+         * @description 通常抽選と会員ごとに60秒20回の枠を共有し、同一IDの再送も数えます。 超過時はHTTP 429（RATE_LIMITED）。Retry-After と retry_after_seconds は再試行までの秒数です。 再送への429では初回の成立有無を確定できません。元のspinRequestIdで照会してください。
+         */
+        post: operations["gameSpin"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/game-gachas/{id}/rounds/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 回の状態を確認。回IDを指定せず未受付なら無効化。課金なし */
+        post: operations["gameRoundStatus"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/game-gachas/{id}/rounds/{roundId}/end": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 初回の演出結果を照合し現在の状態を取得 */
+        post: operations["gameRoundEnd"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/game-gachas/{id}/rounds/{roundId}/card-action": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 保持または交換。Idempotency-Key は game-action: と requestId の連結 */
+        post: operations["gameCardAction"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/me/account-closure": {
         parameters: {
             query?: never;
@@ -1733,6 +1838,165 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        GameSpinInput: {
+            playerKey: string;
+            spinRequestId: string;
+            betCoin: number;
+        };
+        GameStatusInput: {
+            playerKey: string;
+            spinRequestId: string;
+            /** Format: uuid */
+            roundId?: string;
+        };
+        GameEndInput: {
+            playerKey: string;
+            spinRequestId: string;
+            winCoin: number;
+            multiplier: number;
+        };
+        GameActionInput: {
+            playerKey: string;
+            spinRequestId: string;
+            /** @enum {string} */
+            action: "keep" | "convert";
+            requestId: string;
+        };
+        GameRanks: {
+            no: number;
+            threshold: number;
+            color?: string;
+        }[];
+        GameBet: {
+            betCoin: number;
+            ranks: components["schemas"]["GameRanks"];
+            available: boolean;
+        };
+        GameSession: {
+            /** @enum {string} */
+            outcome: "session";
+            /** @enum {string} */
+            mode: "sale" | "recovery";
+            gamePath: string;
+            gameVersion: string;
+            interfaceVersions: number[];
+            playerKey: string;
+            /** Format: uuid */
+            publicationRevisionId: string;
+            /** @enum {string} */
+            publicState: "selling" | "paused" | "ended";
+            stateVersion: number;
+            bets: components["schemas"]["GameBet"][];
+            seed?: number;
+            balanceCoin: number;
+            balanceSeq: number;
+        };
+        GameBalance: {
+            /** @enum {string} */
+            outcome: "balance";
+            playerKey: string;
+            balanceCoin: number;
+            balanceSeq: number;
+        };
+        GameSpinResult: {
+            /** @enum {string} */
+            outcome: "spin_result";
+            spinRequestId: string;
+            /** Format: uuid */
+            roundId: string;
+            betCoin: number;
+            gameVersion: string;
+            ranks: components["schemas"]["GameRanks"];
+            result: {
+                winCoin: number;
+                rankIndex: number;
+                ranks: components["schemas"]["GameRanks"];
+            };
+            balanceCoin: number;
+            balanceSeq: number;
+        };
+        GameCardResult: {
+            /** @enum {string} */
+            outcome: "card_result";
+            spinRequestId: string;
+            /** Format: uuid */
+            roundId: string;
+            betCoin: number;
+            gameVersion: string;
+            ranks: components["schemas"]["GameRanks"];
+            rankIndex: number;
+            scoreCoin: number;
+            action: null;
+            /** @enum {string} */
+            prizeStatus: "held";
+            convertAllowed: boolean;
+            prizeActions: {
+                convert: boolean;
+                ship: boolean;
+            };
+            card: {
+                name: string;
+                /** Format: uri */
+                imageUrl: string;
+                gradeLabel: string | null;
+            };
+        };
+        GameCardAck: {
+            /** @enum {string} */
+            outcome: "card_action_ack";
+            spinRequestId: string;
+            /** Format: uuid */
+            roundId: string;
+            /** @enum {string|null} */
+            action: "keep" | "convert" | null;
+            /** @enum {string} */
+            roundPhase: "playing" | "choosing" | "ended";
+            /** @enum {string} */
+            prizeStatus: "held" | "converted" | "shipping" | "expired" | "other";
+            convertAllowed: boolean;
+            prizeActions: {
+                convert: boolean;
+                ship: boolean;
+            };
+            balanceCoin?: number;
+            balanceSeq?: number;
+        };
+        GamePlayerError: {
+            /** @enum {string} */
+            outcome: "error";
+            /** @enum {string} */
+            code: "PLAYER_MISMATCH";
+            message: string;
+        };
+        GamePending: {
+            /** @enum {string} */
+            outcome: "error";
+            /** @enum {string} */
+            code: "RESULT_PENDING";
+            message: string;
+            spinRequestId: string;
+            /** Format: uuid */
+            roundId?: string;
+        };
+        GameRoundError: {
+            /** @enum {string} */
+            outcome: "error";
+            /** @enum {string} */
+            code: "INSUFFICIENT_BALANCE" | "BET_UNAVAILABLE" | "NOT_ELIGIBLE" | "SMS_REQUIRED" | "REQUEST_MISMATCH" | "ROUND_NOT_FOUND" | "CONVERT_FAILED" | "ROUND_EXPIRED" | "PLAYER_MISMATCH";
+            message: string;
+            spinRequestId: string;
+            /** Format: uuid */
+            roundId?: string;
+            /** @enum {string} */
+            prizeStatus?: "held" | "converted" | "shipping" | "expired" | "other";
+            convertAllowed?: boolean;
+            prizeActions?: {
+                convert: boolean;
+                ship: boolean;
+            };
+            balanceCoin?: number;
+            balanceSeq?: number;
+        };
         ConversionEvent: {
             /** Format: uuid */
             id: string;
@@ -3603,6 +3867,175 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    gameSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 公開状態・接続情報と現在の残高を取得 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GameSession"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    gameBalance: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-Game-Player-Key": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 会員と親を照合して利用可能な残高を再取得 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GameBalance"] | components["schemas"]["GamePlayerError"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    gameSpin: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                "X-XSRF-TOKEN": components["parameters"]["XsrfToken"];
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GameSpinInput"];
+            };
+        };
+        responses: {
+            /** @description 抽選を受付または再取得。Idempotency-Key は game-spin: と spinRequestId の連結 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GameSpinResult"] | components["schemas"]["GamePending"] | components["schemas"]["GameRoundError"];
+                };
+            };
+            429: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    gameRoundStatus: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-XSRF-TOKEN": components["parameters"]["XsrfToken"];
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GameStatusInput"];
+            };
+        };
+        responses: {
+            /** @description 回の状態を確認。回IDを指定せず未受付なら無効化。課金なし */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GameSpinResult"] | components["schemas"]["GameCardResult"] | components["schemas"]["GameCardAck"] | components["schemas"]["GamePending"] | components["schemas"]["GameRoundError"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    gameRoundEnd: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-XSRF-TOKEN": components["parameters"]["XsrfToken"];
+            };
+            path: {
+                id: string;
+                roundId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GameEndInput"];
+            };
+        };
+        responses: {
+            /** @description 初回の演出結果を照合し現在の状態を取得 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GameCardResult"] | components["schemas"]["GameCardAck"] | components["schemas"]["GamePending"] | components["schemas"]["GameRoundError"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    gameCardAction: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                "X-XSRF-TOKEN": components["parameters"]["XsrfToken"];
+            };
+            path: {
+                id: string;
+                roundId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GameActionInput"];
+            };
+        };
+        responses: {
+            /** @description 保持または交換。Idempotency-Key は game-action: と requestId の連結 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GameCardAck"] | components["schemas"]["GamePending"] | components["schemas"]["GameRoundError"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
     getAccountClosurePreview: {
         parameters: {
             query?: never;

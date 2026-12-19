@@ -244,6 +244,17 @@ final class V2DrawEligibilityService
         ];
     }
 
+    public function eligibleForGame(User $user, object $parent, CarbonImmutable $at): bool
+    {
+        if ($user->state !== \App\Domain\Identity\Enums\V2UserState::Active || ! $this->isAudienceEligible($user, 'all_users', 0, $at)) {
+            return false;
+        }
+
+        return ! $parent->daily_limit || DB::table('game_rounds')->where('user_id', $user->id)
+            ->where('parent_id', $parent->id)->where('business_day', $at->setTimezone('Asia/Tokyo')->toDateString())
+            ->count() < $parent->daily_limit;
+    }
+
     private function isAudienceEligible(
         object $user,
         string $audienceCode,

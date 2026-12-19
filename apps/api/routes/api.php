@@ -37,6 +37,17 @@ use App\Http\Controllers\V2\V2PaymentController;
 use App\Http\Controllers\V2\V2FincodeCardRegistrationReturnController;
 use App\Http\Controllers\V2\V2FincodeReturnController;
 
+Route::prefix('v2/game-gachas/{id}')->where(['id' => '[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}'])
+    ->middleware(['v2.browser:user', 'v2.realm:user'])->group(function (): void {
+        $controller = \App\Http\Controllers\V2\V2GameController::class;
+        Route::get('/session', $controller)->name('v2.public.game.session');
+        Route::get('/balance', $controller)->name('v2.public.game.balance');
+        Route::post('/spins', $controller)->name('v2.public.game.spin');
+        Route::post('/rounds/status', $controller)->name('v2.public.game.status');
+        Route::post('/rounds/{roundId}/end', $controller)->whereUuid('roundId')->name('v2.public.game.end');
+        Route::post('/rounds/{roundId}/card-action', $controller)->whereUuid('roundId')->name('v2.public.game.action');
+    });
+
 Route::prefix('v2')->group(function (): void {
     Route::get('/me/account-closure', [\App\Http\Controllers\V2\V2AccountClosureController::class, 'preview'])
         ->middleware(['v2.browser:user', 'auth:v2_user', 'v2.realm:user,sms']);

@@ -18,6 +18,8 @@ import {
   createIdempotencyKey,
   createTransport,
 } from "./transport.js";
+import { gameClient, type BrowserGameClient } from "./game.js";
+export type { BrowserGameClient } from "./game.js";
 import {
   createCsrfManagedStorefrontDrawClient,
   type BrowserStorefrontDrawClient,
@@ -163,6 +165,10 @@ export function createBrowserStorefrontClient(
     credentials: "include",
     server_safe_only: false,
   });
+}
+
+export function createBrowserGameClient(configuration: BrowserStorefrontClientConfig): BrowserGameClient {
+  return gameClient(createBrowserStorefrontClient(configuration));
 }
 
 export function createBrowserStorefrontDrawClient(

@@ -260,16 +260,33 @@ final class V2PrizeShippingService
         return $this->exchangePrizes($user, $publicIds, $idempotencyKey, $requestId, false);
     }
 
+    /** @return array<string, mixed> */
+    public function exchangeGamePrize(User $user, string $prize, string $key, string $requestId, CarbonImmutable $decision): array
+    {
+        if (DB::transactionLevel() < 1) {
+            throw new \LogicException('Game exchange requires the owning transaction.');
+        }
+
+        return $this->exchangePrizes($user, [$prize], $key, $requestId, false, $decision);
+    }
+
+    public function gamePrizeActions(object $prize, CarbonImmutable $at): array
+    {
+        return $this->prizeAllowedActions($prize, $at, $this->activePaymentHoldQuery()
+            ->where('user_prize_id', $prize->id)->exists());
+    }
+
     /** @param list<string> $publicIds @return array<string, mixed> */
-    private function exchangePrizes(User $user, array $publicIds, string $idempotencyKey, string $requestId, bool $system): array
+    private function exchangePrizes(User $user, array $publicIds, string $idempotencyKey, string $requestId, bool $system, ?CarbonImmutable $decision = null): array
     {
         if (! $system) $this->assertSmsVerified($user);
         $ids = $this->publicIds($publicIds);
         $this->idempotencyKey($idempotencyKey);
 
         return $this->transactionWithHoldAudit(
-            function () use ($user, $ids, $idempotencyKey, $requestId, $system): array {
-            $claim = $this->claim($system ? 'prize.auto_exchange' : 'prize.exchange', $user, $idempotencyKey, ['prize_ids' => $ids]);
+            function () use ($user, $ids, $idempotencyKey, $requestId, $system, $decision): array {
+            $scope = $decision ? 'game.prize.exchange' : ($system ? 'prize.auto_exchange' : 'prize.exchange');
+            $claim = $this->claim($scope, $user, $idempotencyKey, ['prize_ids' => $ids]);
             if ($claim->replay) {
                 $request = PrizeExchangeRequest::query()
                     ->where('public_id', $claim->record->resource_public_id)
@@ -299,7 +316,7 @@ final class V2PrizeShippingService
                 throw $this->notFound('USER_PRIZE_NOT_FOUND');
             }
             $this->assertNoActiveHold($prizes->pluck('id')->map(fn ($id): int => (int) $id)->all());
-            $now = CarbonImmutable::parse(now())->startOfSecond();
+            $now = $decision ?? CarbonImmutable::parse(now())->startOfSecond();
             foreach ($prizes as $prize) {
                 if ($system ? ! $this->autoExchangeEligible($prize, $now) : ! $this->prizeAllowedActions($prize, $now, false)['point_exchange']['allowed']) {
                     throw new V2PrizeShippingException(

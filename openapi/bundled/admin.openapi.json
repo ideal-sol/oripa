@@ -2,7 +2,7 @@
   "openapi": "3.1.1",
   "info": {
     "title": "Oripa Admin API",
-    "version": "2.0.0-alpha.51",
+    "version": "2.0.0-alpha.52",
     "license": {
       "name": "UNLICENSED",
       "identifier": "LicenseRef-Proprietary"
@@ -17,6 +17,252 @@
     }
   ],
   "paths": {
+    "/catalog/game-registry/lifecycle": {
+      "get": {
+        "operationId": "gameLifecycle",
+        "summary": "版ごとの利用・互換確認状況を取得",
+        "x-idempotency": "none",
+        "x-rate-limit": "none",
+        "x-cache-policy": "no-store",
+        "x-stability": "alpha",
+        "security": [
+          {
+            "adminSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "版ごとの利用・互換確認状況を取得",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GameLifecycle"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
+    },
+    "/catalog/game-registry/builds/{build_id}/retire": {
+      "post": {
+        "operationId": "gameRetire",
+        "summary": "削除待ち、または手動削除完了を記録",
+        "x-idempotency": "required",
+        "x-rate-limit": "none",
+        "x-cache-policy": "no-store",
+        "x-stability": "alpha",
+        "security": [
+          {
+            "adminSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "build_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GameRetireInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "削除待ち、または手動削除完了を記録",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GameResult"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
+    },
+    "/catalog/game-gachas/{parent_id}/recovery": {
+      "post": {
+        "operationId": "gameRecovery",
+        "summary": "復旧版の指定または解除",
+        "x-idempotency": "required",
+        "x-rate-limit": "none",
+        "x-cache-policy": "no-store",
+        "x-stability": "alpha",
+        "security": [
+          {
+            "adminSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "parent_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GameRecoveryInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "復旧版の指定または解除",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GameResult"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
+    },
+    "/catalog/game-gachas/{parent_id}/confirm": {
+      "post": {
+        "operationId": "gameConfirm",
+        "summary": "販売版と復旧版、使用履歴の組に対する全条件の確認を記録",
+        "x-idempotency": "required",
+        "x-rate-limit": "none",
+        "x-cache-policy": "no-store",
+        "x-stability": "alpha",
+        "security": [
+          {
+            "adminSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "parent_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GameConfirmInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "販売版と復旧版、使用履歴の組に対する全条件の確認を記録",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GameResult"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
+    },
+    "/catalog/game-gachas/{parent_id}/probe": {
+      "post": {
+        "operationId": "gameProbe",
+        "summary": "隔離検証専用のゲーム試験設定。本番には経路なし",
+        "x-idempotency": "required",
+        "x-rate-limit": "none",
+        "x-cache-policy": "no-store",
+        "x-stability": "alpha",
+        "security": [
+          {
+            "adminSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "parent_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GameProbeInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "隔離検証専用のゲーム試験設定。本番には経路なし",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GameResult"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
+    },
     "/catalog/game-gachas": {
       "get": {
         "operationId": "gameList",
@@ -16513,6 +16759,447 @@
       }
     },
     "schemas": {
+      "GameRetireInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "expected_revision",
+          "transition",
+          "files_removed"
+        ],
+        "properties": {
+          "expected_revision": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "transition": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "deleted"
+            ]
+          },
+          "files_removed": {
+            "type": "boolean"
+          }
+        }
+      },
+      "GameRecoveryInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "expected_revision",
+          "recovery_id"
+        ],
+        "properties": {
+          "expected_revision": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "recovery_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "GameMeasures": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "sale_storage",
+          "sale_rounds",
+          "open_frames",
+          "sale_interface",
+          "recovery_storage",
+          "recovery_rounds",
+          "recovery_interface"
+        ],
+        "properties": {
+          "sale_storage": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "a",
+                "b",
+                "c"
+              ]
+            },
+            "uniqueItems": true
+          },
+          "sale_rounds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "a",
+                "b",
+                "c"
+              ]
+            },
+            "uniqueItems": true
+          },
+          "open_frames": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "a",
+                "b",
+                "c"
+              ]
+            },
+            "uniqueItems": true
+          },
+          "sale_interface": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "a",
+                "b",
+                "c"
+              ]
+            },
+            "uniqueItems": true
+          },
+          "recovery_storage": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "a",
+                "b",
+                "c"
+              ]
+            },
+            "uniqueItems": true
+          },
+          "recovery_rounds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "a",
+                "b",
+                "c"
+              ]
+            },
+            "uniqueItems": true
+          },
+          "recovery_interface": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "a",
+                "b",
+                "c"
+              ]
+            },
+            "uniqueItems": true
+          }
+        }
+      },
+      "GameConfirmInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "expected_revision",
+          "sale_id",
+          "recovery_id",
+          "source_ids",
+          "measures",
+          "confirmed"
+        ],
+        "properties": {
+          "expected_revision": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "sale_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "recovery_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "source_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "uniqueItems": true
+          },
+          "measures": {
+            "$ref": "#/components/schemas/GameMeasures"
+          },
+          "confirmed": {
+            "type": "boolean"
+          }
+        }
+      },
+      "GameConfirmation": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "parent_id",
+          "sale_id",
+          "recovery_id",
+          "source_ids",
+          "measures",
+          "formats",
+          "actor",
+          "confirmed_at"
+        ],
+        "properties": {
+          "parent_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sale_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "recovery_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "source_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "uniqueItems": true
+          },
+          "measures": {
+            "$ref": "#/components/schemas/GameMeasures"
+          },
+          "formats": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "actor": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "confirmed_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "GameUsage": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "build_id",
+          "status",
+          "stopped_at",
+          "elapsed",
+          "current",
+          "scheduled",
+          "last",
+          "recovery",
+          "expires_at",
+          "can_queue"
+        ],
+        "properties": {
+          "build_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "enabled",
+              "stopped",
+              "pending",
+              "deleted"
+            ]
+          },
+          "stopped_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "elapsed": {
+            "type": "boolean"
+          },
+          "current": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "scheduled": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "last": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "recovery": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "expires_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "can_queue": {
+            "type": "boolean"
+          }
+        }
+      },
+      "GameLifecycle": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "builds",
+          "parents",
+          "confirmations"
+        ],
+        "properties": {
+          "builds": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GameUsage"
+            }
+          },
+          "parents": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "parent_id",
+                "source_ids",
+                "recovery_id",
+                "sale_id"
+              ],
+              "properties": {
+                "parent_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "source_ids": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "format": "uuid"
+                  }
+                },
+                "recovery_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid"
+                },
+                "sale_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid"
+                }
+              }
+            }
+          },
+          "confirmations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GameConfirmation"
+            }
+          }
+        }
+      },
+      "GameProbeInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "expected_revision",
+          "user_id",
+          "mode"
+        ],
+        "properties": {
+          "expected_revision": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "user_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "fixed",
+              "fail_debit",
+              "delay",
+              "short_storage",
+              "hold_exchange",
+              "fail_exchange",
+              "sms_off",
+              "sms_on",
+              "shipping_minimum",
+              "expire",
+              "purge",
+              "clear"
+            ]
+          },
+          "tier_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "prize_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "round_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "seed": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          }
+        }
+      },
       "GameProductInput": {
         "type": "object",
         "additionalProperties": false,

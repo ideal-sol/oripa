@@ -1,6 +1,8 @@
 <?php
 
 return [
+    'player_key' => env('V2_GAME_PLAYER_KEY'),
+    'game_probes' => env('GAME_PROBES', false),
     'allowed_counts' => [1, 5, 10, 100, 1000],
     'bulk_threshold' => 100,
     'insert_chunk_size' => 250,

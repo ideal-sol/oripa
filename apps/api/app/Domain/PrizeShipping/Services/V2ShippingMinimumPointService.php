@@ -3,6 +3,7 @@
 namespace App\Domain\PrizeShipping\Services;
 
 use App\Domain\Audit\V2\Services\V2AuditLogService;
+use App\Domain\Catalog\Services\V2GameProbe;
 use App\Domain\Identity\Contracts\V2AdminAuthorizationContext;
 use App\Domain\Identity\Enums\V2Permission;
 use App\Domain\Identity\Services\V2AdminFreshMfaAuthorizer;
@@ -54,7 +55,12 @@ final class V2ShippingMinimumPointService
         $setting = $this->setting(true);
         $total = 0;
         $count = 0;
+        $probe = V2GameProbe::enabled();
+        $ids = [];
         foreach ($prizes as $prize) {
+            if ($probe && isset($prize->id)) {
+                $ids[] = $prize->id;
+            }
             $points = $this->integer($prize->exchange_point_snapshot, self::MAX_POINTS);
             if ($points === null || ++$count > 100 || $total > self::MAX_TOTAL - $points) {
                 throw $this->unavailable();
@@ -62,6 +68,15 @@ final class V2ShippingMinimumPointService
             $total += $points;
         }
         $minimum = (int) $setting->minimum_points;
+        // The locked user owns the entire selection. Never discount a mixed
+        // shipment or mutate the common setting and its revision.
+        if ($minimum > 1 && $count > 0 && count($ids) === $count) {
+            $rounds = DB::table('game_rounds')->whereIn('user_prize_id', $ids)
+                ->groupBy('parent_id', 'user_id')->havingRaw('count(*) = ?', [$count])->first(['parent_id', 'user_id']);
+            if ($rounds && isset(V2GameProbe::modes($rounds->parent_id, $rounds->user_id)['shipping_minimum'])) {
+                $minimum = 1;
+            }
+        }
         $required = max(1, $minimum);
         if ($total < $required) {
             throw new V2PrizeShippingException(

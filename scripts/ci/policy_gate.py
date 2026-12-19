@@ -74,6 +74,7 @@ STOREFRONT_CLIENT_REQUIRED_FILES = {
     "packages/storefront-client/src/catalog.ts",
     "packages/storefront-client/src/constants.ts",
     "packages/storefront-client/src/draw.ts",
+    "packages/storefront-client/src/game.ts",
     "packages/storefront-client/src/errors.ts",
     "packages/storefront-client/src/generated/public.ts",
     "packages/storefront-client/src/identity.ts",
@@ -330,6 +331,7 @@ V2_IDENTITY_REQUIRED_FILES = {
     "apps/api/database/migrations-v2/2026_12_15_000124_add_current_gacha_effect_series.php",
     "apps/api/database/migrations-v2/2026_12_15_000125_add_gacha_purchase_rights.php",
     "apps/api/database/migrations-v2/2026_12_18_000126_add_game_gachas.php",
+    "apps/api/database/migrations-v2/2026_12_19_000127_add_game_rounds.php",
     "apps/api/database/migrations-v2/2026_10_11_000082_create_v2_banner_imports.php",
     "apps/api/database/migrations-v2/2026_10_12_000083_add_v2_signup_sms_gate.php",
     "apps/api/database/migrations-v2/2026_10_13_000084_create_v2_banner_asset_operations.php",
@@ -1054,6 +1056,7 @@ GAME_ADMIN_20261218_FILES = {
     "apps/admin/src/app/catalog/game-gachas/page.tsx",
     "apps/admin/src/components/catalog/game-prizes.tsx",
     "apps/admin/src/components/catalog/game-workspace.tsx",
+    "apps/admin/src/components/catalog/game-lifecycle.tsx",
     "apps/admin/src/components/catalog/game.module.css",
 }
 
@@ -2876,7 +2879,7 @@ def validate_storefront_testkit(repository: Path, paths: Iterable[str]) -> None:
         "generated from openapi/bundled/public.openapi.json",
         'openapi: "3.1.1"',
         f"operation_count: {release['public_api_operation_count']}",
-        '"abandonPaidyCheckout","cancelPayment","cancelPaymentCardRegistration","cancelStripeCheckout","changeUserPassword","claimConversionEvent","closeAccount","completeEmailChange","completeGoogleOidc","completeLineLogin","completePaymentCardRegistration","confirmPaidyAuthorization","confirmPasswordReset","createContactInquiry","createDraw","createEmailChangeRequest","createPayment","createPaymentCardRegistrationIntent","createShippingAddress","createShippingRequest","deletePaymentCard","deleteShippingAddress","deliverConversionEvent","exchangeUserPrizes","getAccountClosurePreview","getCanonicalPresentationAssetContent","getContentNotice","getContentStaticPage","getDrawRequest","getGacha","getGachaBySlug","getGachaPresentation","getLineFriendState","getLoginGacha","getMyMemberRank","getMyPreRegistrationBonus","getPayment","getPaymentCardRegistration","getPaymentCardUiBootstrap","getPendingConversionEvents","getPreRegistrationCampaign","getShippingAddress","getShippingPolicy","getShippingRequest","getSmsVerificationStatus","getUserPrize","getUserSession","getWallet","listContentBanners","listContentFooterPages","listContentNotices","listDrawHistory","listExternalIdentities","listGachaCategories","listGachaTags","listGachas","listLoginGachas","listMemberRanks","listMyPayments","listPaymentCards","listPaymentMethods","listPointLedgerEntries","listPointProducts","listShippingAddresses","listShippingRequests","listUserPrizes","loginUser","logoutUser","normalizeFincodePaymentFailureReturn","normalizeFincodePaymentReturn","normalizeTechcoinPaymentFailureReturn","normalizeTechcoinPaymentReturn","preRegisterUser","reauthenticateUserPassword","reconcileFincodeCardRegistrationFailureReturn","reconcileFincodeCardRegistrationReturn","reconcilePaymentCardRegistration","recordPaymentClientEvent","registerUser","reportUnivapayCharge","requestPasswordReset","resendSmsVerification","resendUserEmailVerification","resumeStripeCheckout","resumeUnpaidPayment","sendAccountClosureEmailCode","sendSmsVerification","startGoogleIdentityLink","startGoogleLogin","startGoogleReauthentication","startLineIdentityLink","startLineLogin","startLineReauthentication","startPaymentCardRegistration","syncStripePayment","unlinkGoogleIdentity","unlinkLineIdentity","updateShippingAddress","validateAdvertisingCode","verifySmsCode","verifyUserEmail"',
+        '"abandonPaidyCheckout","cancelPayment","cancelPaymentCardRegistration","cancelStripeCheckout","changeUserPassword","claimConversionEvent","closeAccount","completeEmailChange","completeGoogleOidc","completeLineLogin","completePaymentCardRegistration","confirmPaidyAuthorization","confirmPasswordReset","createContactInquiry","createDraw","createEmailChangeRequest","createPayment","createPaymentCardRegistrationIntent","createShippingAddress","createShippingRequest","deletePaymentCard","deleteShippingAddress","deliverConversionEvent","exchangeUserPrizes","gameBalance","gameCardAction","gameRoundEnd","gameRoundStatus","gameSession","gameSpin","getAccountClosurePreview","getCanonicalPresentationAssetContent","getContentNotice","getContentStaticPage","getDrawRequest","getGacha","getGachaBySlug","getGachaPresentation","getLineFriendState","getLoginGacha","getMyMemberRank","getMyPreRegistrationBonus","getPayment","getPaymentCardRegistration","getPaymentCardUiBootstrap","getPendingConversionEvents","getPreRegistrationCampaign","getShippingAddress","getShippingPolicy","getShippingRequest","getSmsVerificationStatus","getUserPrize","getUserSession","getWallet","listContentBanners","listContentFooterPages","listContentNotices","listDrawHistory","listExternalIdentities","listGachaCategories","listGachaTags","listGachas","listLoginGachas","listMemberRanks","listMyPayments","listPaymentCards","listPaymentMethods","listPointLedgerEntries","listPointProducts","listShippingAddresses","listShippingRequests","listUserPrizes","loginUser","logoutUser","normalizeFincodePaymentFailureReturn","normalizeFincodePaymentReturn","normalizeTechcoinPaymentFailureReturn","normalizeTechcoinPaymentReturn","preRegisterUser","reauthenticateUserPassword","reconcileFincodeCardRegistrationFailureReturn","reconcileFincodeCardRegistrationReturn","reconcilePaymentCardRegistration","recordPaymentClientEvent","registerUser","reportUnivapayCharge","requestPasswordReset","resendSmsVerification","resendUserEmailVerification","resumeStripeCheckout","resumeUnpaidPayment","sendAccountClosureEmailCode","sendSmsVerification","startGoogleIdentityLink","startGoogleLogin","startGoogleReauthentication","startLineIdentityLink","startLineLogin","startLineReauthentication","startPaymentCardRegistration","syncStripePayment","unlinkGoogleIdentity","unlinkLineIdentity","updateShippingAddress","validateAdvertisingCode","verifySmsCode","verifyUserEmail"',
         "bundle_sha256:",
     ):
         if required not in generated:
@@ -3328,6 +3331,7 @@ def validate_v2_identity_boundary(repository: Path, paths: Iterable[str]) -> Non
         "2026_12_15_000124_add_current_gacha_effect_series.php",
         "2026_12_15_000125_add_gacha_purchase_rights.php",
         "2026_12_18_000126_add_game_gachas.php",
+        "2026_12_19_000127_add_game_rounds.php",
     ]
     if migration_files != expected_migrations:
         raise PolicyFailure("V2 Identity migration set is not exact")
@@ -4868,6 +4872,11 @@ def validate_v2_catalog_boundary(repository: Path, paths: Iterable[str]) -> None
         "/catalog/gachas/core": {"post"},
         "/catalog/game-gachas": {"get", "post"},
         "/catalog/game-registry/games": {"post"},
+        "/catalog/game-registry/lifecycle": {"get"},
+        "/catalog/game-registry/builds/{build_id}/retire": {"post"},
+        "/catalog/game-gachas/{parent_id}/confirm": {"post"},
+        "/catalog/game-gachas/{parent_id}/probe": {"post"},
+        "/catalog/game-gachas/{parent_id}/recovery": {"post"},
         "/catalog/game-registry/builds": {"post"},
         "/catalog/game-registry/builds/{build_id}": {"put"},
         "/catalog/game-gachas/{parent_id}": {"get", "put"},
