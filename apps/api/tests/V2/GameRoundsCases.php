@@ -891,6 +891,9 @@ trait GameRoundsCases
 
     public function test_review_shared_spin_limit_and_recovery_after_lost_response(): void
     {
+        // Laravel's test clock advances the array store, but not a Redis server's TTL.
+        config(['cache.limiter' => 'array']);
+        $this->app->forgetInstance(\Illuminate\Cache\RateLimiter::class);
         $this->openGame();
         $user = $this->member(100000);
         $other = $this->member();
