@@ -244,15 +244,27 @@ final class V2DrawEligibilityService
         ];
     }
 
-    public function eligibleForGame(User $user, object $parent, CarbonImmutable $at): bool
+    public function gameSnapshot(User $user, object $parent, object $version, CarbonImmutable $at): ?array
     {
-        if ($user->state !== \App\Domain\Identity\Enums\V2UserState::Active || ! $this->isAudienceEligible($user, 'all_users', 0, $at)) {
-            return false;
+        if ($user->state !== \App\Domain\Identity\Enums\V2UserState::Active
+            || ($parent->daily_limit && DB::table('game_rounds')->where('user_id', $user->id)
+                ->where('parent_id', $parent->id)->where('business_day', $at->setTimezone('Asia/Tokyo')->toDateString())
+                ->count() >= $parent->daily_limit)) {
+            return null;
         }
+        if ($version->daily_draw_limit !== 0 || $version->purchase_right_unit_amount !== null) {
+            throw new \LogicException('Invalid game tier.');
+        }
+        try {
+            return $this->assertForDraw($user, (object) ['gacha_type' => 'game', 'id' => $version->gacha_id], $version, 1, $at);
+        } catch (V2DrawException $e) {
+            if (! in_array($e->errorCode, ['GACHA_AUDIENCE_NOT_ELIGIBLE', 'GACHA_MEMBER_RANK_NOT_ELIGIBLE',
+                'GACHA_PURCHASE_COUNT_NOT_ELIGIBLE', 'GACHA_PURCHASE_AMOUNT_NOT_ELIGIBLE'], true)) {
+                throw $e;
+            }
 
-        return ! $parent->daily_limit || DB::table('game_rounds')->where('user_id', $user->id)
-            ->where('parent_id', $parent->id)->where('business_day', $at->setTimezone('Asia/Tokyo')->toDateString())
-            ->count() < $parent->daily_limit;
+            return null;
+        }
     }
 
     private function isAudienceEligible(

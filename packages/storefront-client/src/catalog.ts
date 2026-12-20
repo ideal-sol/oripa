@@ -15,6 +15,9 @@ export interface GachaListQuery {
 }
 
 export interface StorefrontCatalogClient {
+  listGameGachas(query?: Pick<GachaListQuery, "category" | "cursor" | "limit">): Promise<StorefrontResponse<Schemas["GameCatalogPage"]>>;
+  getGameGacha(id: string): Promise<StorefrontResponse<Schemas["GameCatalogDetail"]>>;
+  getGameLineup(id: string, betCoin: number, publicationRevisionId: string): Promise<StorefrontResponse<Schemas["GameLineup"]>>;
   listLoginGachas(): Promise<StorefrontResponse<Schemas["LoginGachaCollection"]>>;
   getLoginGacha(gachaId: string): Promise<StorefrontResponse<Schemas["LoginGachaDetailResponse"]>>;
   listGachaCategories(): Promise<
@@ -70,6 +73,14 @@ export function createStorefrontCatalogClient(
   transport: StorefrontTransport,
 ): StorefrontCatalogClient {
   return {
+    listGameGachas: ({ category, cursor, limit } = {}) =>
+      transport.request({ path: "/game-gachas" + queryString({ category, cursor, limit }) }),
+    getGameGacha: (id) => transport.request({ path: "/game-gachas/" + pathSegment(id, "id") }),
+    getGameLineup: (id, betCoin, publicationRevisionId) => {
+      if (!Number.isSafeInteger(betCoin) || betCoin < 1) throw new TypeError("Invalid betCoin");
+      const params = new URLSearchParams({ betCoin: String(betCoin), publicationRevisionId });
+      return transport.request({ path: "/game-gachas/" + pathSegment(id, "id") + "/lineups?" + params.toString() });
+    },
     listLoginGachas: () => transport.request({ path: "/login-gachas" }),
     getLoginGacha: (gachaId) => transport.request({ path: `/login-gachas/${pathSegment(gachaId, "gacha_id")}` }),
     listGachaCategories: () =>

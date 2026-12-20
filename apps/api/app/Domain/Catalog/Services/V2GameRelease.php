@@ -30,12 +30,19 @@ final class V2GameRelease
 
     public static function mismatches(string $parent, ?int $except = null, ?int $price = null, array $rows = []): array
     {
-        $seen = $warnings = [];
-        $check = function ($price, $row, $id, $points) use (&$seen, &$warnings) {
+        $seen = $stocks = $warnings = [];
+        $check = function ($price, $row, $id, $points, $stock) use (&$seen, &$stocks, &$warnings) {
             $place = "{$price}コイン {$row}行目";
             if (isset($seen[$id]) && $points !== $seen[$id][1]) {
                 [$other, $amount] = $seen[$id];
                 $warnings[] = "{$id} の交換ポイントが異なります。{$other} は {$amount}、{$place} は {$points}";
+            }
+            if ($stock !== null) {
+                if (isset($stocks[$id]) && $stock !== $stocks[$id][1]) {
+                    [$other, $amount] = $stocks[$id];
+                    $warnings[] = "{$id} の在庫参考値が異なります。{$other} は {$amount}、{$place} は {$stock}";
+                }
+                $stocks[$id] ??= [$place, $stock];
             }
             $seen[$id] ??= [$place, $points];
         };
@@ -43,12 +50,12 @@ final class V2GameRelease
             ->join('catalog_gacha_version_prizes as r', 'r.gacha_version_id', '=', 'c.version_id')
             ->join('catalog_prizes as p', 'p.id', '=', 'r.prize_id')->where('c.parent_id', $parent)
             ->when($except, fn ($q) => $q->where('c.gacha_id', '<>', $except))->orderBy('c.gacha_id')->orderBy('r.id')
-            ->get(['c.price_points', 'r.game_csv_row', 'p.external_id', 'r.exchange_points']);
+            ->get(['c.price_points', 'r.game_csv_row', 'p.external_id', 'r.exchange_points', 'r.game_reference']);
         foreach ($existing as $row) {
-            $check($row->price_points, $row->game_csv_row, $row->external_id, $row->exchange_points);
+            $check($row->price_points, $row->game_csv_row, $row->external_id, $row->exchange_points, $row->game_reference);
         }
         foreach ($rows as $row) {
-            $check($price, $row['row'], $row['external_id'], $row['exchange_points']);
+            $check($price, $row['row'], $row['external_id'], $row['exchange_points'], $row['reference_stock']);
         }
 
         return $warnings;
@@ -177,7 +184,7 @@ final class V2GameRelease
         $r = DB::table('game_releases')->where('id', $p->current_id)->first();
         DB::table('game_candidates')->where('parent_id', $p->id)->delete();
         if ($r) {
-            $columns = ['parent_id', 'gacha_id', 'version_id', 'price_points', 'sort_order', 'available'];
+            $columns = ['parent_id', 'gacha_id', 'version_id', 'price_points', 'sort_order', 'available', 'show_lineup'];
             DB::table('game_candidates')->insertUsing($columns,
                 DB::table('game_details')->where('release_id', $r->id)->select($columns));
         }
@@ -185,7 +192,7 @@ final class V2GameRelease
             'build_id' => $r->build_id ?? $p->build_id, 'rank_ids' => $r->rank_ids ?? $p->rank_ids]);
     }
 
-    public function act(object $p, string $action, array $input): string
+    public function act(object $p, string $action, array $input, string $actor): string
     {
         $schedule = $this->pending($p->id, true);
         $parent = DB::table('game_parents')->where('id', $p->id);
@@ -242,8 +249,10 @@ final class V2GameRelease
             V2GameCatalog::conflict('公開期間内の日時を指定してください。予約は未来の日時に限ります。');
         }
         $id = (string) Str::uuid7();
+        $plan = $switch ? null : V2GameReferences::freeze($p->id, $input['references'] ?? []);
         DB::table('game_releases')->insert(['id' => $id, 'parent_id' => $p->id, 'build_id' => $build,
-            'rank_ids' => $tiers[0]->rank_ids, 'rank_revisions' => $tiers[0]->rank_revisions, 'tier_count' => count($tiers)]);
+            'rank_ids' => $tiers[0]->rank_ids, 'rank_revisions' => $tiers[0]->rank_revisions, 'tier_count' => count($tiers),
+            'reference_plan' => $plan, 'reference_actor' => $switch ? null : $actor]);
         foreach ($tiers as $tier) {
             if ($tier->status === 'draft') {
                 DB::table('catalog_probability_versions')->where('id', $tier->probability_id)
@@ -253,16 +262,19 @@ final class V2GameRelease
             }
             DB::table('game_details')->insert(['id' => Str::uuid7(), 'parent_id' => $p->id, 'release_id' => $id,
                 'gacha_id' => $tier->gacha_id, 'version_id' => $tier->version_id, 'probability_id' => $tier->probability_id,
-                'price_points' => $tier->price_points, 'sort_order' => $tier->sort_order, 'available' => $tier->available]);
+                'price_points' => $tier->price_points, 'sort_order' => $tier->sort_order, 'available' => $tier->available, 'show_lineup' => $tier->show_lineup]);
         }
         if ($at) {
             DB::table('game_schedules')->insert(['id' => Str::uuid7(), 'parent_id' => $p->id, 'release_id' => $id,
                 'expected_id' => $p->current_id, 'scheduled_at' => $at, 'status' => 'scheduled']);
         } else {
             $this->activate($p, $id, ! $switch);
+            if (! $this->within($p, DB::scalar('SELECT clock_timestamp()'))) {
+                V2GameCatalog::conflict('公開期間が終了しました。');
+            }
         }
 
-        return $id.' '.$build.' '.($at ?? '');
+        return $id.' '.$build.' '.($at ?? '').($plan ? ' '.$plan : '');
     }
 
     // Parent and schedule precede build, then old and new tiers in one stable order.
@@ -295,6 +307,7 @@ final class V2GameRelease
         }
         DB::table('game_parents')->where('id', $parent->id)->update(['current_id' => $release]
             + ($advance ? ['source_id' => $release] : []));
+        V2GameReferences::apply($parent->id, $release);
         V2GameProbe::recordStaleTargets($parent->id, $release);
     }
 

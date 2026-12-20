@@ -97,6 +97,9 @@ Route::prefix('v2')->group(function (): void {
     Route::get('/point-products', [V2PointProductController::class, 'index'])
         ->middleware('v2.browser:user')
         ->name('v2.public.point-products.index');
+    Route::get('/game-gachas', [V2CatalogController::class, 'games'])->name('v2.public.games.index');
+    Route::get('/game-gachas/{id}', [V2CatalogController::class, 'games'])->whereUuid('id')->name('v2.public.games.detail');
+    Route::get('/game-gachas/{id}/lineups', [V2CatalogController::class, 'games'])->whereUuid('id')->name('v2.public.games.lineup');
     Route::get('/login-gachas', [V2CatalogController::class, 'loginGachas'])->name('v2.public.login-gachas.index');
     Route::get('/login-gachas/{gachaId}', [V2CatalogController::class, 'loginGacha'])
         ->whereUuid('gachaId')->middleware(['v2.browser:user', 'auth:v2_user', 'v2.realm:user,sms'])->name('v2.public.login-gachas.show');
@@ -143,6 +146,7 @@ Route::prefix('v2')
         Route::get('/draw-requests/{drawRequestId}', [V2DrawController::class, 'show'])
             ->whereUuid('drawRequestId')
             ->name('v2.public.draws.show');
+        Route::get('/me/game-draws', [V2CatalogController::class, 'games'])->name('v2.public.games.history');
         Route::get('/me/draws', [V2DrawController::class, 'history'])
             ->name('v2.public.draws.history');
         Route::get('/me/wallet', [V2CurrentUserPointController::class, 'wallet'])

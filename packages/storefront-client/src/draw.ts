@@ -29,6 +29,7 @@ export interface BrowserCreateDrawOptions {
 }
 
 export interface StorefrontDrawClient {
+  listGameDraws(query?: DrawHistoryQuery): Promise<StorefrontResponse<Schemas["GameHistoryPage"]>>;
   listDrawHistory(
     query?: DrawHistoryQuery,
   ): Promise<StorefrontResponse<Schemas["DrawHistoryCollection"]>>;
@@ -44,6 +45,7 @@ export interface StorefrontDrawClient {
 }
 
 export interface BrowserStorefrontDrawClient {
+  listGameDraws(query?: DrawHistoryQuery): Promise<StorefrontResponse<Schemas["GameHistoryPage"]>>;
   listDrawHistory(
     query?: DrawHistoryQuery,
   ): Promise<StorefrontResponse<Schemas["DrawHistoryCollection"]>>;
@@ -85,6 +87,8 @@ export function createStorefrontDrawClient(
   transport: StorefrontTransport,
 ): StorefrontDrawClient {
   return {
+    listGameDraws: (query = {}) =>
+      transport.request({ path: "/me/game-draws" + historyQueryString(query) }),
     listDrawHistory: (query = {}) =>
       transport.request({ path: `/me/draws${historyQueryString(query)}` }),
     createDraw: (gachaId, drawCount, options) => {
@@ -118,6 +122,8 @@ export function createCsrfManagedStorefrontDrawClient(
   transport: StorefrontTransport,
 ): BrowserStorefrontDrawClient {
   return {
+    listGameDraws: (query = {}) =>
+      transport.request({ path: "/me/game-draws" + historyQueryString(query) }),
     listDrawHistory: (query = {}) =>
       transport.request({ path: `/me/draws${historyQueryString(query)}` }),
     createDraw: (gachaId, drawCount, options) => {

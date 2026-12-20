@@ -49,9 +49,9 @@ final class V2GameCatalog
             })->all();
     }
 
-    private function summary(object $parent): array
+    private function summary(object $parent, ?object $schedules = null): array
     {
-        $schedule = $this->release->pending($parent->id);
+        $schedule = $schedules ? $schedules->get($parent->id) : $this->release->pending($parent->id);
         $state = $parent->ended ? 'ended' : ($parent->current_id ? ($parent->paused ? 'paused' : 'live')
             : ($schedule ? 'scheduled' : 'draft'));
 
@@ -61,7 +61,7 @@ final class V2GameCatalog
             'processing' => $schedule?->status === 'processing'];
     }
 
-    private function tiers(string $id, bool $published): array
+    private function tiers(string $id, bool $published, array $returns = []): array
     {
         return DB::table($published ? 'game_details as t' : 'game_candidates as t')
             ->where($published ? 't.release_id' : 't.parent_id', $id)
@@ -71,9 +71,23 @@ final class V2GameCatalog
             ->leftJoin('catalog_probability_versions as p', 'p.id', '=', 's.probability_id')
             ->orderBy('t.sort_order')->orderBy('t.gacha_id')
             ->get(['g.public_id as id', 'v.public_id as version_id', 'p.public_id as probability_id',
-                't.sort_order', 't.available', 't.price_points', 's.return_percent', 's.ranks',
+                't.sort_order', 't.available', 't.show_lineup',
+                DB::raw(($published ? 'NULL' : 't.conditions').' as candidate_conditions'),
+                ...array_map(fn ($field) => 'v.'.$field, array_keys(V2GameCsv::DEFAULTS)),
+                DB::raw("(select json_agg(pr.external_id order by vp.id) from catalog_gacha_version_prizes vp
+                    join catalog_prizes pr on pr.id=vp.prize_id where vp.gacha_version_id=t.version_id and not vp.is_visible) as hidden_ids"), 't.price_points', 's.return_percent', 's.ranks',
                 DB::raw('coalesce(s.prize_count,0) as count'), DB::raw(($published ? 't.id' : 'NULL').' as detail_id')])
-            ->map(function ($tier) {
+            ->map(function ($tier) use ($returns) {
+                $tier->conditions = $tier->version_id ? array_intersect_key((array) $tier, V2GameCsv::DEFAULTS)
+                    : json_decode($tier->candidate_conditions, true) + V2GameCsv::DEFAULTS;
+                foreach (array_keys(V2GameCsv::DEFAULTS) as $field) {
+                    unset($tier->$field);
+                }
+                unset($tier->candidate_conditions);
+                if ($returns) {
+                    $tier->actual_return = $returns[$tier->price_points] ?? $returns[0];
+                }
+                $tier->hidden_ids = json_decode($tier->hidden_ids ?? '[]');
                 $tier->ranks = json_decode($tier->ranks ?? '[]');
 
                 return $tier;
@@ -93,12 +107,12 @@ final class V2GameCatalog
     {
         $prizes = V2PrizeDisplay::rows($version->id)
             ->join('catalog_probability_entries as e', 'e.gacha_version_prize_id', '=', 'r.id')
-            ->addSelect(['e.rate_units', 'r.game_rank', 'r.exchange_points', 'r.cost_price'])->orderBy('r.sort_order')->get();
+            ->addSelect(['e.rate_units', 'r.game_rank', 'r.exchange_points', 'r.cost_price', 'r.is_visible', 'r.game_reference'])->orderBy('r.sort_order')->get();
 
         return ['prizes' => $prizes->map(fn ($p) => ['id' => $p->public_id, 'registered_name' => $p->registered_name,
             'display_name' => $p->display_name, 'grade_label' => $p->grade_label, 'revision' => $p->revision ?? 0,
             'rank' => $p->game_rank, 'external_id' => $p->external_id, 'exchange_points' => $p->exchange_points,
-            'cost_price' => $p->cost_price, 'percentage' => V2FixedPercentage::format($p->rate_units)])->all()];
+            'cost_price' => $p->cost_price, 'reference_stock' => $p->game_reference, 'is_visible' => $p->is_visible, 'percentage' => V2FixedPercentage::format($p->rate_units)])->all()];
     }
 
     private function parent(string $id, ?array $input): object
@@ -131,8 +145,12 @@ final class V2GameCatalog
                 $build->created_at = CarbonImmutable::parse($build->created_at)->toISOString();
             }
 
+            $warnings = V2GameReferences::warnings();
+            $schedules = DB::table('game_schedules')->whereIn('status', ['scheduled', 'processing'])->get()->keyBy('parent_id');
+
             return ['games' => DB::table('game_products')->orderBy('key')->get(), 'builds' => $builds,
-                'parents' => DB::table('game_parents')->orderByDesc('id')->get()->map($this->summary(...)),
+                'parents' => DB::table('game_parents')->orderByDesc('id')->get()->map(
+                    fn ($row) => $this->summary($row, $schedules) + ['stock_warnings' => $warnings->get($row->id, [])]),
                 'events' => $this->events(null)];
         }
         $p = $this->parent($ids['parent_id'], $op === 'Detail' ? null : $input);
@@ -141,7 +159,12 @@ final class V2GameCatalog
         }
         $releases = DB::table('game_releases')->where('parent_id', $p->id)->orderByDesc('created_at')->get();
 
+        $actual = V2GameRead::returns($p->id);
+
         return $this->summary($p) + [
+            'how_to_play' => $p->how_to_play, 'important_notes' => $p->important_notes, 'sort_order' => $p->sort_order,
+            'references' => V2GameReferences::overview($p->id),
+            'current_tiers' => $p->current_id ? $this->tiers($p->current_id, true, $actual) : [],
             'description' => $p->description, 'notices' => $p->notices, 'presentation_asset_id' => $p->presentation_asset_id,
             'category_id' => $p->category_id, 'tag_ids' => DB::table('game_tags')->where('parent_id', $p->id)->pluck('tag_id'),
             'daily_limit' => $p->daily_limit, 'publish_start_at' => CarbonImmutable::parse($p->publish_start_at)->toISOString(),
@@ -227,7 +250,10 @@ final class V2GameCatalog
 
     private function settings(string $id, ?object $parent, array $input): void
     {
-        $this->validate($input, ['title' => 'required|string|max:191', 'description' => 'nullable|string|max:10000',
+        $input += ['how_to_play' => $parent?->how_to_play, 'important_notes' => $parent?->important_notes,
+            'sort_order' => $parent?->sort_order ?? 0];
+        $this->validate($input, ['how_to_play' => 'nullable|string|max:10000', 'important_notes' => 'nullable|string|max:10000',
+            'sort_order' => 'required|integer|min:0|max:2147483647', 'title' => 'required|string|max:191', 'description' => 'nullable|string|max:10000',
             'notices' => 'nullable|string|max:10000', 'presentation_asset_id' => 'required|uuid', 'category_id' => 'nullable|uuid',
             'tag_ids' => 'array|list|max:100', 'tag_ids.*' => 'uuid|distinct', 'rank_ids' => 'required|array|list|size:6',
             'rank_ids.*' => 'uuid|distinct', 'daily_limit' => 'required|integer|min:0|max:2147483647', 'build_id' => 'nullable|uuid',
@@ -302,9 +328,16 @@ final class V2GameCatalog
                 $detail = V2GameLifecycle::recovery($p, $input['recovery_id'], $this->release->pending($p->id, true));
             } elseif ($op === 'Probe') {
                 $detail = V2GameProbe::apply($p, $input);
+            } elseif ($op === 'Reference') {
+                $this->validate($input, ['external_id' => 'required|string', 'action' => 'required|in:set,add,clear,restart',
+                    'value' => 'nullable', 'expected_remaining' => 'nullable']);
+                $detail = V2GameReferences::direct($id, $input);
             } elseif ($op === 'Act') {
                 $op = $input['action'] ?? '';
                 $rules = ['action' => 'required|string'];
+                if (in_array($op, ['publish', 'schedule'], true) && array_key_exists('references', $input)) {
+                    $rules['references'] = 'array|list|max:4000';
+                }
                 if ($op === 'switch') {
                     $rules['build_id'] = 'required|uuid';
                 }
@@ -312,10 +345,15 @@ final class V2GameCatalog
                     $rules['scheduled_at'] = 'required|string|date';
                 }
                 $this->validate($input, $rules);
-                $detail = $this->release->act($p, $op, $input);
+                $detail = $this->release->act($p, $op, $input, $actor);
             } else {
                 $rules = ['available' => 'required|boolean', 'sort_order' => 'required|integer|min:0|max:2147483647'];
+                if (array_key_exists('show_lineup', $input)) {
+                    $rules['show_lineup'] = 'required|boolean';
+                }
                 if ($op === 'AddTier') {
+                    $this->csv->configure($p, (object) ['version_id' => null, 'conditions' => '{}'], $input, $admin);
+                    $rules['conditions'] = 'required|string';
                     $this->validate($input, $rules + ['price_points' => 'required|integer|min:1|max:2147483647']);
                     $detail = (string) Str::uuid7();
                     $code = str_replace('-', '', $detail);
@@ -327,6 +365,12 @@ final class V2GameCatalog
                     DB::table('game_candidates')->insert(['parent_id' => $id, 'gacha_id' => $gacha] + $input);
                 } else {
                     $tier = $this->tier($id, $detail);
+                    if ($op !== 'RemoveTier') {
+                        $this->csv->configure($p, $tier, $input, $admin);
+                        if (isset($input['conditions'])) {
+                            $rules['conditions'] = 'required|string';
+                        }
+                    }
                     $this->validate($input, $op === 'RemoveTier' ? [] : $rules);
                     $query = DB::table('game_candidates')->where('gacha_id', $tier->gacha_id);
                     $op === 'RemoveTier' ? $query->delete() : $query->update($input);

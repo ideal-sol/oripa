@@ -23,3 +23,8 @@
 .scroll table { min-width: 100%; font-size: 14px; white-space: nowrap; }
 .scroll th, .scroll td { text-align: left; padding: 10px; border-bottom: 1px solid var(--line); }
 .scroll th { background: var(--surface-muted); position: sticky; top: 0; }
+
+.wide { flex: 1 0 100%; min-width: 0; }
+.stock { padding: 16px 4px; border-top: 1px solid var(--line); }
+.stock strong { font-variant-numeric: tabular-nums; }
+.stock form { margin-top: 8px; }
