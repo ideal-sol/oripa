@@ -2436,75 +2436,73 @@
         "github_digest": "sha256:2913175668973bbcf1a5bc0fea2e302455abcd078062aadd411d721b1194d931",
         "sha256sums_sha256": "fde83ef695612317e8b754a812208c15e2803f7a7597d9e486f893dec57e884a"
       }
+    },
+    {
+      "bundle_version": "2.0.0-alpha.64",
+      "release_mode": "contract-additive",
+      "breaking_change": false,
+      "platform_version": "2.0.0-alpha.23",
+      "application_versions": {
+        "admin": "2.0.0-alpha.23",
+        "workspace": "2.0.0-alpha.23"
+      },
+      "contract_versions": {
+        "public": "2.0.0-alpha.58",
+        "admin": "2.0.0-alpha.52",
+        "webhook": "2.0.0-alpha.48"
+      },
+      "packages": {
+        "@oripa/storefront-client": {
+          "version": "2.0.0-alpha.64",
+          "minimum_public_api_contract": "2.0.0-alpha.58",
+          "required_capabilities": [
+            "draw.browser-mutation.v2",
+            "gacha.catalog-display.v2",
+            "gacha.presentation.v2",
+            "gacha.rank-master.v2",
+            "identity.sms-phone-ownership.v2",
+            "payment.fincode.v2",
+            "prize.fulfillment-browser-mutation.v2",
+            "user-draw-history.read.v2",
+            "user-point.read.v2",
+            "user-prize.presentation.v2"
+          ],
+          "sha256": "90714ecbab6937f3e92d0faa92c91ba629d380526af0b73ba93937ea55cd0bb8"
+        },
+        "@oripa/site-schema": {
+          "sha256": "b4ca0ddb0ec8a6f4bda6dfec40fb5f3f5098a837160310be64de97cab36740c2",
+          "source_bundle_version": "2.0.0-alpha.23",
+          "source_tree": "11f6bee77dd463c2f90352537f817404cf3042bd",
+          "version": "2.0.0-alpha.23"
+        },
+        "@oripa/storefront-testkit": {
+          "version": "2.0.0-alpha.64",
+          "storefront_client_version": "2.0.0-alpha.64",
+          "site_schema_version": "2.0.0-alpha.23",
+          "public_api_operation_count": 111,
+          "sha256": "445b62b0cc56ce1ef68f141113808e99181467ab376561d1f3e4a93afa0ebad8"
+        }
+      },
+      "source_commit": "f3f2ee3c04f42dafaaacf5bd6cf6e893de0d1897",
+      "manifest_sha256": "3e4e3a97c0df39d7f74267eec6d6bf509c0a7d057f272b21749b3e0c6c912ec5",
+      "handoff_status": "released",
+      "public_openapi": {
+        "version": "2.0.0-alpha.58",
+        "sha256": "7a436155d16aa6dd058f4a2d1af8c53b72b94a07dec641941573c65f3974ce13",
+        "operation_count": 111
+      },
+      "publication": {
+        "workflow_run_id": 50605478260,
+        "workflow_run_attempt": 1,
+        "artifact_id": 17357264450,
+        "artifact_name": "oripa-storefront-contract-2.0.0-alpha.64",
+        "github_digest": "sha256:4d9e96cef8744d557e3fa15088d098bc96856cb59a994358eb70039409ca5ed0",
+        "sha256sums_sha256": "addf1b314c32a706618052478b1186d764e0de269b945d00df0fd29052e5c327"
+      }
     }
   ],
   "latest_immutable": {
-    "bundle_version": "2.0.0-alpha.63",
-    "release_mode": "contract-additive",
-    "breaking_change": false,
-    "platform_version": "2.0.0-alpha.23",
-    "application_versions": {
-      "admin": "2.0.0-alpha.23",
-      "workspace": "2.0.0-alpha.23"
-    },
-    "contract_versions": {
-      "public": "2.0.0-alpha.57",
-      "admin": "2.0.0-alpha.51",
-      "webhook": "2.0.0-alpha.48"
-    },
-    "packages": {
-      "@oripa/storefront-client": {
-        "version": "2.0.0-alpha.63",
-        "minimum_public_api_contract": "2.0.0-alpha.57",
-        "required_capabilities": [
-          "draw.browser-mutation.v2",
-          "gacha.catalog-display.v2",
-          "gacha.presentation.v2",
-          "gacha.rank-master.v2",
-          "identity.sms-phone-ownership.v2",
-          "payment.fincode.v2",
-          "prize.fulfillment-browser-mutation.v2",
-          "user-draw-history.read.v2",
-          "user-point.read.v2",
-          "user-prize.presentation.v2"
-        ],
-        "sha256": "0e1336e2f3c1c1cd57ac247e3366e93e7534f5636603793aa18773006f08f941"
-      },
-      "@oripa/site-schema": {
-        "sha256": "b4ca0ddb0ec8a6f4bda6dfec40fb5f3f5098a837160310be64de97cab36740c2",
-        "source_bundle_version": "2.0.0-alpha.23",
-        "source_tree": "11f6bee77dd463c2f90352537f817404cf3042bd",
-        "version": "2.0.0-alpha.23"
-      },
-      "@oripa/storefront-testkit": {
-        "version": "2.0.0-alpha.63",
-        "storefront_client_version": "2.0.0-alpha.63",
-        "site_schema_version": "2.0.0-alpha.23",
-        "public_api_operation_count": 101,
-        "sha256": "4aae60e9c86a543270e9b845421b3c494885e481fccf4eeeeef0def4009f0ddb"
-      }
-    },
-    "source_commit": "7102daca526a3f2ce3bf23ccf16b90b0ddde0025",
-    "manifest_sha256": "a9741dcd5e5eb0d36a038b0d7311efb6febb6f60f4145763acdf94996bd1cb4f",
-    "handoff_status": "released",
-    "public_openapi": {
-      "version": "2.0.0-alpha.57",
-      "sha256": "1d92a0d0b558ecfc6d552c4da7783408f00bfc7f9532061c59865c6fd1f99c54",
-      "operation_count": 101
-    },
-    "publication": {
-      "workflow_run_id": 49989171019,
-      "workflow_run_attempt": 1,
-      "artifact_id": 17085837754,
-      "artifact_name": "oripa-storefront-contract-2.0.0-alpha.63",
-      "github_digest": "sha256:2913175668973bbcf1a5bc0fea2e302455abcd078062aadd411d721b1194d931",
-      "sha256sums_sha256": "fde83ef695612317e8b754a812208c15e2803f7a7597d9e486f893dec57e884a"
-    }
-  },
-  "candidate": {
-    "release_state": "pending",
     "bundle_version": "2.0.0-alpha.64",
-    "predecessor_bundle_version": "2.0.0-alpha.63",
     "release_mode": "contract-additive",
     "breaking_change": false,
     "platform_version": "2.0.0-alpha.23",
@@ -2517,8 +2515,6 @@
       "admin": "2.0.0-alpha.52",
       "webhook": "2.0.0-alpha.48"
     },
-    "public_openapi_sha256": "7a436155d16aa6dd058f4a2d1af8c53b72b94a07dec641941573c65f3974ce13",
-    "public_api_operation_count": 111,
     "packages": {
       "@oripa/storefront-client": {
         "version": "2.0.0-alpha.64",
@@ -2535,22 +2531,38 @@
           "user-point.read.v2",
           "user-prize.presentation.v2"
         ],
-        "disposition": "publish"
+        "sha256": "90714ecbab6937f3e92d0faa92c91ba629d380526af0b73ba93937ea55cd0bb8"
       },
       "@oripa/site-schema": {
         "sha256": "b4ca0ddb0ec8a6f4bda6dfec40fb5f3f5098a837160310be64de97cab36740c2",
         "source_bundle_version": "2.0.0-alpha.23",
         "source_tree": "11f6bee77dd463c2f90352537f817404cf3042bd",
-        "version": "2.0.0-alpha.23",
-        "disposition": "reference"
+        "version": "2.0.0-alpha.23"
       },
       "@oripa/storefront-testkit": {
         "version": "2.0.0-alpha.64",
         "storefront_client_version": "2.0.0-alpha.64",
         "site_schema_version": "2.0.0-alpha.23",
         "public_api_operation_count": 111,
-        "disposition": "publish"
+        "sha256": "445b62b0cc56ce1ef68f141113808e99181467ab376561d1f3e4a93afa0ebad8"
       }
+    },
+    "source_commit": "f3f2ee3c04f42dafaaacf5bd6cf6e893de0d1897",
+    "manifest_sha256": "3e4e3a97c0df39d7f74267eec6d6bf509c0a7d057f272b21749b3e0c6c912ec5",
+    "handoff_status": "released",
+    "public_openapi": {
+      "version": "2.0.0-alpha.58",
+      "sha256": "7a436155d16aa6dd058f4a2d1af8c53b72b94a07dec641941573c65f3974ce13",
+      "operation_count": 111
+    },
+    "publication": {
+      "workflow_run_id": 50605478260,
+      "workflow_run_attempt": 1,
+      "artifact_id": 17357264450,
+      "artifact_name": "oripa-storefront-contract-2.0.0-alpha.64",
+      "github_digest": "sha256:4d9e96cef8744d557e3fa15088d098bc96856cb59a994358eb70039409ca5ed0",
+      "sha256sums_sha256": "addf1b314c32a706618052478b1186d764e0de269b945d00df0fd29052e5c327"
     }
-  }
+  },
+  "candidate": null
 }

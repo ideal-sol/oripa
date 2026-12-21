@@ -269,3 +269,47 @@ class LineAlpha54ReleaseTest(unittest.TestCase):
         self.assertEqual(release['packages']['@oripa/storefront-client']['sha256'], '0e1336e2f3c1c1cd57ac247e3366e93e7534f5636603793aa18773006f08f941')
         self.assertEqual(release['packages']['@oripa/storefront-testkit']['sha256'], '4aae60e9c86a543270e9b845421b3c494885e481fccf4eeeeef0def4009f0ddb')
         self.assertEqual(release['packages']['@oripa/site-schema'], source['latest_immutable']['packages']['@oripa/site-schema'])
+
+    def test_game_alpha64_matches_published_artifact_and_predecessors(self):
+        history = ARTIFACT['governance'](ROOT)['immutable_history']
+        source = json.loads(subprocess.check_output([
+            'git', 'show', 'f3f2ee3c04f42dafaaacf5bd6cf6e893de0d1897:manifests/storefront-contract-releases.json',
+        ], cwd=ROOT))
+        index = len(source['immutable_history'])
+        self.assertEqual(history[:index], source['immutable_history'])
+        self.assertIs(history[index - 2]['breaking_change'], True)
+        self.assertEqual(history[index - 2]['bundle_version'], '2.0.0-alpha.62')
+        release = history[index]
+        self.assertEqual(release['bundle_version'], '2.0.0-alpha.64')
+        self.assertIs(release['breaking_change'], False)
+        self.assertEqual(index, 43)
+        self.assertEqual(release['handoff_status'], 'released')
+        self.assertEqual(release['publication']['workflow_run_id'], 50605478260)
+        self.assertEqual(release['publication']['workflow_run_attempt'], 1)
+        self.assertEqual(release['publication']['artifact_name'], 'oripa-storefront-contract-2.0.0-alpha.64')
+        self.assertEqual(release['contract_versions'], source['candidate']['contract_versions'])
+        self.assertEqual(release['public_openapi']['operation_count'], 111)
+        self.assertEqual(release['packages']['@oripa/storefront-client']['minimum_public_api_contract'], '2.0.0-alpha.58')
+        self.assertEqual(release['packages']['@oripa/storefront-testkit']['storefront_client_version'], release['bundle_version'])
+        released = dict(immutable_history=history[:index + 1], latest_immutable=release, candidate=None)
+        target = ARTIFACT['verification_target'](released)
+        self.assertEqual(target['release_state'], 'released')
+        self.assertEqual(target['source_commit'], release['source_commit'])
+        self.assertEqual(target['manifest_sha256'], release['manifest_sha256'])
+        candidate = source['candidate']
+        for field, expected in candidate.items():
+            if field not in ('release_state', 'packages'):
+                self.assertEqual(target[field], expected, field)
+        for name, expected in candidate['packages'].items():
+            for field, value in expected.items():
+                self.assertEqual(target['packages'][name][field], value, (name, field))
+        self.assertEqual(release['release_mode'], 'contract-additive')
+        self.assertEqual(release['source_commit'], 'f3f2ee3c04f42dafaaacf5bd6cf6e893de0d1897')
+        self.assertEqual(release['manifest_sha256'], '3e4e3a97c0df39d7f74267eec6d6bf509c0a7d057f272b21749b3e0c6c912ec5')
+        self.assertEqual(release['publication']['artifact_id'], 17357264450)
+        self.assertEqual(release['publication']['github_digest'], 'sha256:4d9e96cef8744d557e3fa15088d098bc96856cb59a994358eb70039409ca5ed0')
+        self.assertEqual(release['publication']['sha256sums_sha256'], 'addf1b314c32a706618052478b1186d764e0de269b945d00df0fd29052e5c327')
+        self.assertEqual(release['public_openapi']['sha256'], '7a436155d16aa6dd058f4a2d1af8c53b72b94a07dec641941573c65f3974ce13')
+        self.assertEqual(release['packages']['@oripa/storefront-client']['sha256'], '90714ecbab6937f3e92d0faa92c91ba629d380526af0b73ba93937ea55cd0bb8')
+        self.assertEqual(release['packages']['@oripa/storefront-testkit']['sha256'], '445b62b0cc56ce1ef68f141113808e99181467ab376561d1f3e4a93afa0ebad8')
+        self.assertEqual(release['packages']['@oripa/site-schema'], source['latest_immutable']['packages']['@oripa/site-schema'])
