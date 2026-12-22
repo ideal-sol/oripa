@@ -15665,3 +15665,11 @@ policy tests passed. Shell syntax, unchanged non-production stages and four
 simulated version mismatches were checked locally. Leave the PR in draft.
 Record candidate CI and review on the PR. No formal artifact, migration,
 runtime activation or merge.
+
+The first #811 ARM64 run built the API and verified all four installed
+versions, then failed to resolve the Admin BusyBox r32 pins. Human approval
+extends the same draft to Admin and Agency production aarch64 pins and the
+exact policy test. The Alpine 3.24 aarch64 index and downloaded package
+metadata confirm busybox, busybox-binsh and ssl_client 1.37.0-r35. Retain
+x86_64, unknown-architecture rejection, base digests and all other pins.
+Require fresh candidate checks and review for the updated head.
