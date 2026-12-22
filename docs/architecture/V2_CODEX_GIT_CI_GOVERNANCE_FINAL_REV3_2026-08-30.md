@@ -36,7 +36,9 @@ The default lifecycle is:
 Change or Task ID, one fixed base authority, one declared Risk, one Lane, one
 Application Runtime Activation mode, and one final PR head.
 
-The following are conditional controls, not universal prerequisites:
+At start, Codex selects the following controls autonomously. Reassess when
+scope, risk, concurrency or instructions change and confirm the result at
+handoff and before merge. Required or selected controls are binding.
 
 - **Issue:** create one when coordination, a durable defect/follow-up record, a
   pending Human decision, cross-Change dependency, or post-merge operational
@@ -55,30 +57,48 @@ The following are conditional controls, not universal prerequisites:
   release it only after the canonical handoff or cleanup. This control is not
   optional for migration work.
 
-When a conditional control is used, its identity and disposition are recorded
-in the PR and Worklog. Absence of an optional control is not a merge failure.
+Normally omit `Allowed paths` from the PR. When needed, use the scope approved
+in advance. Never infer permission from the completed diff. Always list the
+exact Git diff under `Changed files`, including deletions. Stop for a scope
+decision before exceeding the approved boundary.
+
+Separately, the installed GitHub App wrappers require a temporary Task Policy
+for writes. Platform Codex creates and updates it within the authorization
+using the [Git wrapper runbook](../operations/codex-access/github-app-git-wrapper.md#status-and-scope).
+Bind the exact Change metadata, permitted paths and operations in a root-owned
+non-symlink file (mode `0600`). Remove it at closeout. This transport requirement
+neither mandates a PR allowlist nor grants additional authority.
 
 ## Change Lifecycle
 
-1. Verify the Repository, clean base, live protected `main`, Remote refs, Change
-   ID, Risk, Lane, Activation mode, scope, and required validation.
-2. Decide whether an Issue, dedicated Worktree, Task Policy, exact
-   `allowed_paths`, Source Lock, or Migration Allocation Lock is actually
-   required.
-3. Create one task branch from the fixed full SHA of latest protected `main`.
-4. Implement only the authorized Change and preserve all out-of-scope systems.
-5. Keep the PR changed-file inventory equal to the actual Git diff. If an exact
-   path policy is used, the diff must also remain inside that policy.
-6. Run applicable local validation and all Required Checks.
-7. Fix the final PR head SHA and produce lane-valid machine-readable self-review
-   evidence for exactly that head.
-8. Re-read the PR, changed paths, checks, evidence, mergeability, and protected
-   base immediately before merge.
-9. Squash merge through the approved GitHub App path without bypass.
-10. Verify protected `main`, delete the merged task branch, synchronize local
-    `main`, and remove a dedicated Worktree only when one was created.
-11. Record merge, deployment, migration, artifact, Production, and cleanup state
-    separately.
+The Human sets scope and stopping point. Codex may suggest that work is minor.
+Only the Human can delegate merge, regardless of Lane or diff size. Record the
+decision and its limits in the PR. GitHub's zero required approvals and disabled
+Code Owner approval do not confer this delegation.
+
+1. Verify the Repository, clean work area, Remote refs and unique Change ID.
+   Fix the full SHA of latest protected `main`, Risk, Lane, Activation, scope,
+   exclusions, controls and validation. Branch once from that base.
+2. Implement within scope. Before commit and push, review the diff, generated
+   files, binaries, submodules, dependencies, contract impact, secrets and PII.
+   Apply [validation and reuse](../operations/ci/README.md#validation-and-reuse)
+   before first push and on fixes. Use the approved GitHub App for delivery.
+3. Open a Draft targeting protected `main`. Verify the inventory, applicable
+   local validation and all five Required Checks. Perform machine-readable
+   self-review on the fixed final head. Correct in-scope failures and renew
+   affected evidence. Report unresolved blockers and hold.
+4. Unless step 5 applies, ordinary feature work stops here. Confirm Draft, leave
+   Ready and auto-merge off and await Human review and explicit merge GO.
+   Self-review cannot replace requested Human review.
+5. If the Human explicitly authorized completion through merge in advance,
+   proceed without repeated approval within its target, conditions and time
+   limit. Honor any required review or earlier stop. For unclear, exceeded or
+   expired authority, obtain confirmation before the affected operation.
+6. With valid authority, re-fetch PR state, head, base, changed paths, controls,
+   checks, evidence and mergeability immediately before merge. Apply the Merge
+   Gate and squash through the approved GitHub App wrapper without bypass.
+   Verify the result and complete closeout. Merge never authorizes deployment,
+   migration or Runtime Activation.
 
 Do not switch or repurpose a worktree that contains another active Change. Stop
 on an unrecognized local change or unexpected Remote movement.
@@ -117,7 +137,8 @@ the canonical safety criteria. It requires affected-domain tests and normal CI.
 
 ### Strict Change
 
-Production, workflow/CI, schema migration, Auth/Session/CSRF/MFA, Payment,
+Production, deployment/network, workflow/CI, dependencies/lockfiles, schema or
+migration, Auth/Session/CSRF/MFA/email-verification core, Payment,
 Coin/Point, Draw/Inventory, secrets/credentials, security boundaries, immutable
 history, destructive contracts, and ambiguous or non-rollbackable data mutation
 remain Strict. Strict retains all current Required Checks, applicable security
@@ -144,7 +165,8 @@ blocker that can be resolved and reviewed within the original PR.
 
 ## Merge Gate
 
-Every autonomous merge requires:
+Every merge requires valid Human authority under Change Lifecycle and the
+following conditions, in addition to the Release Gates severity rules.
 
 - one Change ID, one task branch, and one PR targeting protected `main`;
 - fixed full base and current head SHAs;
@@ -160,23 +182,24 @@ Every autonomous merge requires:
 - no merge conflict or unexpected protected-base movement;
 - squash merge selected.
 
-An Issue, dedicated Worktree, Task Policy, exact `allowed_paths`, or Source Lock
-is a merge requirement only when the Change explicitly selected that control.
-If the head changes, all head-dependent checks, Build authority, and self-review
-evidence expire.
+Confirm all applicable controls under Canonical Change Unit. Omit optional
+controls only when their selection criteria do not apply. A changed head invalidates all head-dependent
+checks, Build authority and self-review evidence. Revalidate on the new head.
 
 ## Self-review Evidence
 
-Every Lane requires evidence for exactly the final PR head. Lite and Standard
-evidence remains valid while the reviewed final head is unchanged and all
-evidence fields pass. Strict evidence also satisfies the configured freshness
-window. A changed head invalidates evidence in every Lane.
+Every Lane requires evidence for exactly the final PR head. While that head
+is unchanged and all conditions and evidence fields remain valid, time alone
+does not expire Lite or Standard evidence. Strict evidence must also be no
+more than 30 minutes old when required. On expiry, repeat the actual review
+and issue new evidence. Never refresh only the timestamp. A Draft awaiting
+Human review needs no periodic renewal. Recheck freshness before merge.
 
 Evidence records the Change ID, Risk, Lane, Activation mode, base and reviewed
 head SHAs, actual changed paths, optional scope-control result, local and GitHub
 checks, secret/PII result, domain and migration impact, findings by severity,
-UTC creation time, and merge recommendation. It matches a Task Policy when one
-is used; it does not require a Task Policy to exist as a governance principle.
+UTC creation time and merge recommendation. Match any Task Policy in use.
+The technical recommendation grants no authority to advance the PR.
 
 ## Reviewed Tree Authority
 
@@ -238,11 +261,33 @@ by their dedicated gates and Human checkpoints.
 
 ## Completion and Audit
 
-Completion means the PR was gate-compliantly squash merged, protected `main`
-contains the result, the Remote and local task branch are cleaned, any dedicated
-Worktree and selected locks are cleaned, and local `main` equals Remote `main`.
+Use the PR and linked evidence as the Change record. Link the Issue when used.
+Keep existing history intact. Routine work requires neither reading nor
+appending to `worklogs/new_ver_main.md`. Create no replacement daily log.
+Maintain required ledgers, ADRs, deployment records and audit evidence.
+Keep all records free of secrets and PII. Summarize key results, holds and
+links in chat.
 
-Record Issue or `none`, worktree mode, Task Policy or `none`, Source Lock or
-`none`, Migration Allocation Lock disposition, base/final head/merge SHAs,
-changed paths, checks, self-review, merge actor, cleanup, Build/Activation counts,
-and Runtime/Migration/Artifact/Production state separately.
+At the authorized stop, record the reason for the change, scope and exclusions,
+Risk, Lane, Activation, Issue or `none`, branch, worktree mode, control identities
+and dispositions, base, commit and Remote SHAs, changed files and scope result.
+Record checks and self-review links, impacts, risks, open decisions and rollback.
+Separate passed, failed and unexecuted tests with reasons. Document-only
+changes imply no Backend, Frontend, Build or E2E success. Claim browser, visual,
+E2E or build results only when performed. Distinguish implementation, commit,
+push, merge, migration creation and application, Build, Artifact, Runtime,
+Staging and Production. At Draft handoff retain the branch and any dedicated
+Worktree and identify outstanding controls and next required authorization.
+
+After authorized squash merge, verify protected `main` contains the result.
+Record actor, method and squash SHA. Compare head and merge trees and verify
+zero content diff. Hold on discrepancies. Retain applicable Reviewed Tree
+evidence. Clean Remote and local task branches and any dedicated Worktree,
+close selected controls per their handoff rules, remove temporary policy and
+verify synchronized local and Remote `main`. Record cleanup and equality.
+
+Use the existing PR metrics for a stated interval. Report elapsed wall time,
+active work and actual CI and Human waits separately. Count overlapping time
+once. Count same-head check reruns separately from automatic CI on new heads.
+Record Build and Runtime Activation counts. Mark unknown values unmeasured.
+Do not estimate, add dedicated measurement work or gate on metrics.
