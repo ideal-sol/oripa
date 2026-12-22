@@ -87,6 +87,9 @@ RUN apt-get update \
         apache2-bin=2.4.72-1~deb12u1 \
         apache2-data=2.4.72-1~deb12u1 \
         apache2-utils=2.4.72-1~deb12u1 \
+        libexpat1=2.5.0-1+deb12u6 \
+        login=1:4.13.1+dfsg1-0+deb12u1 \
+        passwd=1:4.13.1+dfsg1-0+deb12u1 \
         libc-bin=2.36-9+deb12u15 \
         libc-dev-bin=2.36-9+deb12u15 \
         libc6=2.36-9+deb12u15 \
@@ -111,6 +114,11 @@ RUN apt-get update \
         libswresample4 \
         libswscale6 \
         util-linux \
+    && test "$(dpkg-query -W -f='${Status} ${Version}' linux-libc-dev)" = 'install ok installed 6.1.195-1' \
+    && test "$(dpkg-query -W -f='${Status} ${Version}' libexpat1)" = 'install ok installed 2.5.0-1+deb12u6' \
+    && for package in login passwd; do \
+        test "$(dpkg-query -W -f='${Status} ${Version}' "$package")" = 'install ok installed 1:4.13.1+dfsg1-0+deb12u1' || exit 1; \
+    done \
     && for package in libpam0g libpam-modules libpam-modules-bin libpam-runtime; do \
         test "$(dpkg-query -W -f='${Status} ${Version}' "$package")" = 'install ok installed 1.5.2-6+deb12u3' || exit 1; \
     done \
