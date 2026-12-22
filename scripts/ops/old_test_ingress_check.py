@@ -117,6 +117,11 @@ def check(plan, journal, phase, guard):
     # Inspect it before replacing its container; never execute artisan up.
     if phase != "unchanged":
         simple.require_api_available(current["Id"], host.run)
+    if phase == "accepted":
+        from old_test_game import selected
+        if selected(plan, plan["migration"]["files"]):
+            from old_test_game_runtime import verify_live
+            verify_live(current, journal["assets"]["api"]["identity"])
     baseline = {"api_id": current["Id"], "image": current["Image"]}
     if plan["migration"]["files"]:
         baseline["ledger"] = migration.inventory(plan, "api", None, guard)["ledger"]

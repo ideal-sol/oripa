@@ -1,0 +1,14 @@
+[Unit]
+Description=OLD Test game %i
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+User=root
+Environment=DOCKER_HOST=unix:///var/run/docker.sock
+ExecStart=/usr/bin/python3 -I -S -B /usr/local/lib/oripa-old-test-simple/scripts/ops/old_test_game_timer.py %i
+TimeoutStartSec=10min
+UMask=0077
+NoNewPrivileges=yes
+ProtectHome=yes

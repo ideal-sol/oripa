@@ -4,6 +4,7 @@ import json
 import re
 from pathlib import Path
 
+import old_test_game as game
 import old_test_host as host
 import old_test_simple as simple
 from old_test_simple_source import PLATFORM, require
@@ -43,6 +44,10 @@ def files(settings, sha):
 def classification(settings, sha, name, blob):
     policy = settings["database"]
     enrolled = policy["reviewed_additions"].get(blob)
+    if name in game.MIGRATIONS:
+        expected = game.registration(name, blob, sha)
+        require(enrolled == expected, "game_migration_registration_required")
+        return expected
     if enrolled:
         require(
             enrolled["kind"] == "additive" and enrolled["file"] == name, "migration_classification_changed"
@@ -81,6 +86,18 @@ def prepare(plan, settings, states, migration):
     require(previous.items() <= requested.items(), "previous_migrations_changed")
     additions = sorted(requested.keys() - previous.keys())
     require(all(name in migration["files"] for name in additions), "approved_migration_missing_from_plan")
+    if game.selected(plan, migration["files"]):
+        from old_test_game_runtime import registration
+
+        require(registration(host.container(settings, "api")) == settings["containers"]["api"].get("game_mount"),
+                "game_projection_not_enrolled")
+        require(previous == files(settings, game.BASE) and migration["backup"] is False
+                and all(states.get(w) == "active" for w in game.WRITERS), "game_baseline_changed")
+        api = host.container(settings, "api")
+        current = api["Config"]["Labels"]["org.opencontainers.image.revision"]
+        require(current == game.BASE, "game_previous_source_changed")
+        game.transition(settings, current)
+        game.inspect(settings, requested)
     if not migration["files"]:
         return migration
     writers = set()
@@ -158,7 +175,7 @@ def verify_preview(settings, entries, current):
     return sorted(verified)
 
 
-def inventory(plan, target, data, guard):
+def inventory(plan, target, data, guard, *, executing=None):
     host.approved(plan, guard)
     require(
         target == "api" and "api" in plan["targets"] and plan["migration"]["files"], "migration_not_selected"
@@ -170,6 +187,11 @@ def inventory(plan, target, data, guard):
         classification(settings, source, name, entries[name])
     reading = read_database(settings, LEDGER)
     current = [name + ".php" for name in reading["ledger"]]
+    if game.selected(plan, plan["migration"]["files"]):
+        require(plan["migration"]["writers"] == game.WRITERS and not plan["migration"]["backup"],
+                "game_drain_plan_changed")
+        require(reading["ledger"] == game.inspect(settings, entries, plan, executing),
+                "game_ledger_race")
     preview = None
     if reading["preview"]:
         verified = verify_preview(settings, entries, current)
@@ -201,13 +223,14 @@ def database_binding(plan, target, data, guard):
         "migration_effect_outside_plan",
     )
     settings = host.config(plan)
-    state = inventory(plan, "api", None, guard)
+    state = inventory(plan, "api", None, guard, executing=target)
     next_file = simple.migration_suffix(state["inventory"], state["ledger"], plan["migration"]["files"], state.get("preview"))[0]
     scope = host.pinned(settings["warm"])["active_info"](plan["migration"]["writers"])
     api = host.container(settings, "api")
     require(
         next_file == target
         and simple.asset(plan, "api", host.cached(plan, "api")) == data["image"]
+        and set(scope) == set(plan["migration"]["writers"])
         and all(s == "inactive" for s in scope.values()),
         "migration_writers_or_image_changed",
     )

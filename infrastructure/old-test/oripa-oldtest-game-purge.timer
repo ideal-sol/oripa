@@ -1,0 +1,11 @@
+[Unit]
+Description=OLD Test game purge schedule
+
+[Timer]
+Unit=oripa-oldtest-game@purge.service
+OnCalendar=hourly
+AccuracySec=1s
+Persistent=true
+
+[Install]
+WantedBy=timers.target

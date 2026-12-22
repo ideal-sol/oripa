@@ -271,6 +271,7 @@ def installed_entry():
 
 
 def canonical_idle(session=None):
+    require(not (SESSIONS / ".game-running.json").exists(), "game_job_requires_reconciliation")
     entry = Path("/etc/oripa-old-safe-deploy/entry.json")
     trusted(entry)
     require(json.loads(entry.read_bytes())["execution"] == "disabled", "canonical_entry_active")
@@ -740,12 +741,21 @@ def switch_service(target, identity, session, binding, spec, guard, *, env_plan=
     switch.runtime[target] = current
     if env_plan is None:
         override = switch.path.with_suffix("." + target + ".json")
-        persist(override, {"services": {service: {"image": identity}}})
+        change = {"image": identity}
+        if spec.get("game_mount"):
+            from old_test_game_runtime import mount_change
+
+            change.update(mount_change(target, current, identity, binding, session))
+        persist(override, {"services": {service: change}})
         command += ["-f", str(override)]
         new_config = canonical.decoded(command + ["config", "--format", "json"], environment=env)
         service_config = new_config["services"][service]
         expected = json.loads(config)
         expected["services"][service]["image"] = identity
+        if spec.get("game_mount"):
+            from old_test_game_runtime import project_mount
+
+            project_mount(expected)
         require(new_config == expected, "compose_scope_changed")
         metadata = canonical.decoded(["docker", "image", "inspect", identity])[0]
         effective_env = dict(entry.split("=", 1) for entry in metadata["Config"].get("Env", []))
@@ -778,6 +788,10 @@ def switch_service(target, identity, session, binding, spec, guard, *, env_plan=
         execute(["docker", "network", "disconnect", net, name])
     execute(command + ["up", "-d", "--no-build", "--no-deps", "--pull", "never", service], env)
     switch.wait(lambda: switch.readiness(target, identity, private, private=True))
+    if spec.get("game_mount"):
+        from old_test_game_runtime import verify_live
+
+        verify_live(canonical.inspect(name), identity)
     for net in egress:
         live = switch.runtime_identity(target, identity, private, private=True)
         if env_plan is not None:
