@@ -890,6 +890,7 @@ def deploy(plan, targets, approval, journal, save, site, lock_check, now=time.ti
     resume_storefront = delegated and targets == ["storefront"] and completed.get("switch/storefront") == "STARTED"
     fence = None
     fence_active = False
+    repairing_game = False
 
     def guard():
         lock_check()
@@ -1012,7 +1013,7 @@ def deploy(plan, targets, approval, journal, save, site, lock_check, now=time.ti
             expected = [plan["previous"][target]]
             # The snapshot reports the active API image for a pin consumer.
             # observe() separately validates its actual pin before each write.
-            api_switched = WORKERS.get(target) == "pin" and completed.get("switch/api") == "PASS"
+            api_switched = WORKERS.get(target) == "pin" and (completed.get("switch/api") == "PASS" or repairing_game)
             if ("switch/" + target in completed or api_switched) and asset_role(target) in acquired:
                 expected.append(acquired[asset_role(target)]["identity"])
             require(live in expected, "runtime_identity_changed")
@@ -1024,6 +1025,36 @@ def deploy(plan, targets, approval, journal, save, site, lock_check, now=time.ti
             proofs = journal.setdefault("sources", {})
             if repo not in proofs:
                 proofs[repo] = merged_source(repo, src["pr"], src["sha"], lambda path: call("github-read", data=path))
+
+        def secure(role, operation, subject):
+            nonlocal security_role, security_details, valid_until
+            security_role, valid_until = role, 0
+            security_details = {"source": acquired[role]["source"], "identity": acquired[role]["identity"],
+                                "configuration": plan["configuration"], "contract": plan["contract"], "plan": binding,
+                                "operation": operation, "target": subject,
+                                "deadline": 0 if delegated else approval["expires"]}
+            if role in ("api", "admin"):
+                security_details.update(artifact_id=acquired[role]["artifact_id"],
+                                        artifact_digest=acquired[role]["artifact_digest"])
+            guard()
+
+        if delegated and completed.get("switch/api") == "STARTED" and plan["session"] == "OLDTEST-GAME-20261222":
+            import old_test_game_http as game_http
+
+            require(enter_runtime is not None and isinstance(site, Site), "game_repair_lock_required")
+            step, target = "game-http", "api"
+            runtime_check = enter_runtime()
+            guard()
+            repairing_game = True
+            for role in roles:
+                require(call("verify-retained", role, acquired[role]) == acquired[role], "game_asset_changed")
+            from old_test_image_reports import prepared_image_evidence
+            with prepared_image_evidence(plan, acquired, guard) as verify:
+                verify()
+            game_http.repair(plan, journal, save, guard, inspect_host, secure)
+            repairing_game = False
+            effect("switch", "api", acquired["api"]["identity"])
+            security_role = ""
         if resume_storefront:
             require(enter_runtime is not None and set(acquired) == {"storefront"}, "storefront_resume_scope")
             runtime_check = enter_runtime()
@@ -1114,18 +1145,6 @@ def deploy(plan, targets, approval, journal, save, site, lock_check, now=time.ti
                 from old_test_image_reports import prepared_image_evidence
                 with prepared_image_evidence(plan, acquired, guard) as check_security:
                     check_security()
-
-        def secure(role, operation, subject):
-            nonlocal security_role, security_details, valid_until
-            security_role, valid_until = role, 0
-            security_details = {"source": acquired[role]["source"], "identity": acquired[role]["identity"],
-                                "configuration": plan["configuration"], "contract": plan["contract"], "plan": binding,
-                                "operation": operation, "target": subject,
-                                "deadline": 0 if delegated else approval["expires"]}
-            if role in ("api", "admin"):
-                security_details.update(artifact_id=acquired[role]["artifact_id"],
-                                        artifact_digest=acquired[role]["artifact_digest"])
-            guard()
 
         migration = plan["migration"]
         if migration["files"]:

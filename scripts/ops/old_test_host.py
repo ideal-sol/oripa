@@ -204,6 +204,9 @@ def container(settings, role):
             from old_test_game_runtime import admitted
 
             admitted(current, game.SOURCE)
+            from old_test_game_http import measured as measure_api
+
+            measured = measure_api(current)
             spec = dict(spec, configuration=spec["game_mount"]["configuration"])
         else:
             require(current["Config"]["Labels"]["org.opencontainers.image.revision"] == game.BASE,
@@ -215,7 +218,7 @@ def container(settings, role):
     return current
 
 
-def compose_identity(current):
+def compose_identity(current, *, transition=False):
     unsafe = {
         "DOCKER_HOST",
         "DOCKER_CONTEXT",
@@ -250,11 +253,17 @@ def compose_identity(current):
     selected = model["services"][service]
     require(not selected.get("privileged") and not selected.get("network_mode"), "unsafe_service_configuration")
     selected["image"] = "approved-runtime-image"
+    if transition:
+        from old_test_game_http import FIXED, ORIGINAL
+
+        require(selected["command"] == current["Config"]["Cmd"] and selected["command"] in (ORIGINAL, FIXED),
+                "game_http_command_changed")
+        selected["command"] = ORIGINAL
     return "sha256:" + hashlib.sha256(raw).hexdigest(), simple.digest(model)
 
 
 def compose_binding(current, policy):
-    exact, normalized = compose_identity(current)
+    transition = False
     if "game_mount" in policy:
         import old_test_game as game
 
@@ -263,6 +272,8 @@ def compose_binding(current, policy):
 
             admitted(current, game.SOURCE)
             policy = policy["game_mount"]
+            transition = True
+    exact, normalized = compose_identity(current, transition=transition)
     require(normalized == policy["compose"], "enrolled_compose_configuration_changed")
     return exact
 
