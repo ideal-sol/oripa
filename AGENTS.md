@@ -69,15 +69,15 @@ Platform Codex owns changes to:
 - Site schema and Storefront testkit
 - Infrastructure, CI, release, compatibility, and version policy
 
-Platform Codex may implement, test, commit, push, create and ready a PR, inspect
-CI, create fixed-head self-review evidence, squash merge, clean task branches
-and worktrees, synchronize `main`, and manage approved GitHub Rulesets,
-settings, workflows, environments, deployments, releases, and tags.
+Within the Human-authorized scope and stopping point, Platform Codex handles
+implementation, validation, GitHub App delivery and approved GitHub, release
+and deployment operations. Ordinary feature work stops at a verified Draft for
+Human review. Require explicit merge GO after review unless an explicit advance
+delegation still covers the operation. Merge grants no deployment authority.
+See Governance § Change Lifecycle before advancing a PR.
 
-Platform Codex must satisfy every applicable gate and must not bypass CI,
-direct-push `main`, force-push, update Archive refs, or move/delete Stable Tags.
-Initial commercial Production GO and legal, accounting, and undecided provider
-judgments remain human decisions.
+Initial commercial Production GO and unresolved legal, accounting, security
+and provider decisions remain Human-only.
 
 ### Site Codex
 
@@ -90,49 +90,22 @@ judgments remain human decisions.
 
 ## Core Invariants
 
-### Change Lanes
+### Change decisions
 
-- Every Change and PR declares exactly one of `Lite Maintenance`, `Standard Change`,
-  or `Strict Change`, plus Application Runtime Activation as `none`, `deferred`,
-  or `immediate`. A Task Policy or Issue, when used, declares the same values.
-- Codex may escalate `Lite Maintenance` to `Standard Change` or `Strict Change`,
-  and may escalate `Standard Change` to `Strict Change`. Codex must never lower
-  a Lane. Missing, invalid, or unclassifiable metadata and paths fail closed.
-- `Lite Maintenance` is limited to low-risk presentation work such as wording,
-  CSS, layout, icons, display order, filter defaults, and light UI use of an
-  already accepted value or existing API. Workflow/CI, dependencies/lockfiles,
-  schema/migrations, Auth/Session/CSRF/MFA/email-verification core, Payment,
-  Coin/Point, Draw/Inventory, secrets/credentials, Production, deployment,
-  network, security boundaries, and immutable history require `Strict Change`.
-- `Standard Change` covers ordinary Admin UI logic, non-destructive API and
-  additive contract changes, and only bounded Shared Preview data maintenance
-  that satisfies the canonical Governance criteria.
-- `Strict Change` retains every current Required Check, security requirement,
-  and self-review freshness requirement. GOV-017 itself remains governed by the
-  pre-GOV-017 Strict gates through merge.
-- Lite and Standard self-review is valid while the reviewed final head remains
-  unchanged and all evidence fields pass; elapsed time alone does not expire it.
-  Strict self-review retains the configured current freshness window.
-- Ruleset bypass is prohibited for ordinary acceleration. It is limited to an
-  emergency, GitHub/CI outage, or explicit Human approval and must be separately
-  evidenced. Codex must never infer bypass authority.
-
-### Engineering Safety Strict / Git Lite
-
-- The default lifecycle is `1 Change = 1 Branch = 1 PR`.
-- Create an Issue only when coordination, durable follow-up, or a pending
-  decision requires one.
-- Create a dedicated Worktree only for parallel work or required isolation.
-- Use a Task Policy or exact `allowed_paths` only when scope risk, a privileged
-  operation, or explicit Human direction requires it.
-- Acquire a Source Lock only for a real semantic or file-level collision risk.
-- Acquire and retain the Migration Allocation Lock for every migration
-  reservation or creation.
-- A small directly necessary CI/Git blocker may be fixed in the same PR only
-  when Security, permissions, protections, tests, and domain safeguards are not
-  weakened. Re-run every head-dependent gate on the new final head.
-- Do not create a repeating `Task -> GOV -> Task -> GOV` chain for such a bounded
-  blocker.
+- Use `1 Change = 1 Branch = 1 PR`. Declare Risk (`R1`–`R4`), one Lane and
+  Application Runtime Activation (`none`, `deferred` or `immediate`) consistently
+  across the PR and any Issue or Task Policy. Codex may raise Risk or Lane,
+  never lower either. Invalid or missing metadata and unknown paths fail closed.
+- Use Governance § Risk-based Change Lanes and the changed-path minimum.
+  Limit `Lite Maintenance` to low-risk presentation and `Standard Change` to
+  ordinary Admin UI logic, non-destructive APIs, additive contracts and
+  qualifying Shared Preview data maintenance.
+  Use `Strict Change` for workflow/CI, dependencies/lockfiles, schema/migrations,
+  identity and session core, payment, points, draws, inventory, secrets,
+  Production, deployment, network, security boundaries and immutable history.
+- Select conditional controls under Governance § Canonical Change Unit. Always
+  acquire and retain the Migration Allocation Lock for reservation or creation.
+  Follow the GitHub App wrapper's temporary policy requirements for writes.
 
 ### Site Isolation
 
@@ -229,32 +202,17 @@ Platform Codex must start from the
 and the latest Production state handoff. Use its stage order, scope rules and
 handoff format across operator, model and session changes.
 
-1. Use one Change, one branch, and one PR. Add conditional controls only when
-   their risk criteria require them.
-2. Read this file and every applicable nested `AGENTS.md`.
-3. Re-read the finalized V2 documents relevant to the Task.
-4. Confirm Repository root, `git status`, current branch, HEAD, and Remote refs.
-5. Confirm Change ID, Risk, base SHA, actual scope, forbidden areas, and tests;
-   confirm Issue and exact allowed paths only when used.
-6. Confirm Lane and Application Runtime Activation before implementation.
-7. Stop if the worktree contains an unrecognized change or the Remote moved.
-8. Use a dedicated Worktree for parallel work or isolation; otherwise use a
-   clean task branch without disturbing another active Change.
-9. Do not infer undecided provider, legal, security, or accounting behavior.
-10. Do not use Production secrets, credentials, or real-user PII.
-11. Record work in `worklogs/new_ver_main.md`, the PR, and the Issue when one
-    exists.
-12. Fix the PR head SHA before review and merge.
-13. Require lane-valid machine-readable self-review evidence for that exact head.
-14. Merge only after all available required checks and applicable local tests
-    pass with no SEV-0 or SEV-1 finding.
-15. Squash merge through the approved GitHub App wrapper, then verify `main`,
-    clean the Remote/local task branch, and remove a dedicated Worktree only when
-    one was created.
-
-The latest human decision adopts the GitHub PR and `worklogs/new_ver_main.md` as
-records, plus the GitHub Issue when one is used. Keep every record free of
-secrets and PII.
+1. Read this file and applicable nested `AGENTS.md` files. Use the architecture
+   index to consult relevant finalized sections for the affected domains.
+2. Confirm Repository root, status, branch, HEAD, Remote refs and latest
+   protected `main` full SHA. Preserve other work and locks. Stop on unknown
+   changes, unexpected Remote movement or unresolved conflicts.
+3. Confirm unique Change ID, Risk, Lane, Activation, authorized scope, exclusions,
+   stopping point and tests. Follow Governance § Change Lifecycle. Stop before
+   exceeding authority or acting on an undecided policy. Use no Production
+   secrets, credentials or real-user PII.
+4. For a directly necessary CI/Git fix, apply Governance § Engineering Blockers
+   in the Same PR. Never weaken safeguards or expand the approved scope.
 
 ## Git and Command Prohibitions
 
@@ -285,7 +243,7 @@ Never weaken a security control to make a check pass.
 
 Platform Codex currently runs as root, and human approval permits access to the
 GitHub App credential files. That approval does not permit outputting secret
-values, recording them in the Worklog, storing them in the Repository, placing
+values, recording them in logs, storing them in the Repository, placing
 them in process arguments, or persisting them in Git configuration.
 
 ## Public Repository Policy
@@ -299,46 +257,19 @@ them in process arguments, or persisting them in Git configuration.
 - Treat every committed file, Issue, PR, log, and artifact as publicly readable.
 - If public-safe disclosure is uncertain, stop and request human review.
 
-## Verification
+## Verification and handoff
 
-- Run the checks required by the Change, any Issue used, and the applicable
-  Release Gate.
-- Keep executed, passed, failed, and not-run tests separate.
-- Keep migration creation separate from migration application.
-- Keep implementation, commit, push, Staging, and Production status separate.
-- Do not claim Browser/E2E or visual verification unless it was executed.
-- Documentation-only tasks do not imply Backend, Frontend, Build, or E2E PASS.
-- Review changed paths, generated files, binary files, submodules, secrets, PII,
-  and contract impact before commit and push.
-- Revalidate the current GitHub PR head, changed paths, checks, mergeability, and
-  self-review evidence immediately before merge.
-- A changed head invalidates prior review evidence.
-- Before GOV-009, require all available local validation and emitted GitHub
-  checks. After GOV-009, require `policy-gate`, `quality-gate`,
-  `security-gate`, `integration-gate`, and `ci-gate`.
-
-## Completion and Reporting
-
-Codex completion is a gate-compliant squash merge followed by Remote/local
-branch cleanup, cleanup of any dedicated Worktree and selected locks, and local
-`main` synchronization.
-
-At completion, report:
-
-- Issue or `none`, and Risk
-- branch, worktree mode, base SHA, commit SHA, and Remote SHA
-- changed files and explicit out-of-scope areas
-- tests/checks run, PASS/FAIL, and tests not run with reasons
-- migrations created and migrations applied
-- API, database, auth, point, payment, draw, and infrastructure impact
-- known risks, unresolved decisions, and rollback notes
-- PR URL, self-review evidence, check summary, merge actor, and squash SHA
-- Remote/local task branch and any dedicated Worktree cleanup
-- local and Remote `main` equality
-- Lane, Activation mode, Task elapsed time, CI wait time, Check rerun count,
-  Build count, Runtime Activation count, and Human wait time
-
-GitHub Approval and Code Owner Review are not required merge gates. Platform
-Codex may create a new Stable Tag or Release only after its Release Gate passes;
-it may never move or delete a Stable Tag. Initial commercial Production GO
-remains human-only.
+- Select local validation and check reuse under
+  [CI operations](docs/operations/ci/README.md#validation-and-reuse). Require
+  all five contexts to succeed on the final head in every Lane (`policy-gate`,
+  `quality-gate`, `security-gate`, `integration-gate`, `ci-gate`).
+- Require machine-readable self-review for that head under Governance
+  § Self-review Evidence. Stop on failed gates or open SEV-0/1 findings.
+  Never infer Ruleset bypass authority or use bypass for acceleration.
+  See Governance § Repository and GitHub Safety for exceptions and evidence.
+- At the authorized stop, record results and remaining work per Governance
+  § Completion and Audit. With merge authority, revalidate § Merge Gate
+  immediately before GitHub App squash merge. Verify tree equality and zero
+  content diff, then complete cleanup. For image reuse consult Governance
+  § Reviewed Tree Authority. Require the applicable Release Gate before
+  creating a Release or Stable Tag, or activating Runtime.

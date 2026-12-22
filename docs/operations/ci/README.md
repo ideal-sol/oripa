@@ -1,8 +1,29 @@
 # Platform CI operations
 
+## Validation and reuse
+
+Before first push and after each fix, use the actual diff, affected dependencies,
+known failures and existing checks to choose local validation likely to catch
+regressions early. Include required domain, Issue and release checks. Investigate
+failures together and repeat affected checks. Local results and GitHub checks
+serve separate purposes. Neither replaces the other.
+
+- Reuse CI only for the same head, still-valid base and applicable inputs,
+  using the latest authoritative results. Resolve missing, conflicting or
+  superseded results before relying on them.
+- Reuse a local result only if its target, dependencies, execution conditions
+  and evidence remain valid. Rerun when equivalence is uncertain.
+- For Builds and Artifacts verify applicable source SHA, tree, immutable digest
+  or image ID, OCI revision, provenance and validity under
+  [Reviewed Tree Authority](../../architecture/V2_CODEX_GIT_CI_GOVERNANCE_FINAL_REV3_2026-08-30.md#reviewed-tree-authority)
+  and the relevant release rules. A new head invalidates prior head-dependent
+  checks, evidence and Build authority for Activation. Matching files alone
+  cannot restore that authority.
+
 ## Required checks
 
-After GOV-009, `main` and `release/**` require these exact check contexts:
+Every Lane on `main` and `release/**` requires success in all five contexts
+established by GOV-009 and retained by GOV-017.
 
 - `policy-gate`
 - `quality-gate`
@@ -10,36 +31,45 @@ After GOV-009, `main` and `release/**` require these exact check contexts:
 - `integration-gate`
 - `ci-gate`
 
-`ci-gate` uses `needs` and succeeds only when the other four jobs succeed.
-Cancelled and skipped dependency jobs are failures.
+No required context may be missing, skipped, cancelled, pending or bypassed.
+`ci-gate` checks the first four results and the expected ARM64 disposition.
+`policy-gate` resolves Lane. Missing or invalid PR metadata, unknown changed
+paths and declarations below the path minimum fail closed. Push and manual
+events without PR metadata use Strict.
 
-GOV-017 keeps all five exact contexts and resolves Lane in `policy-gate`.
-Missing/invalid metadata, an unknown path, or a Lane below the changed-path
-minimum fails closed. Push and manual events without PR metadata use Strict.
+### Internal jobs and Fastpath
 
-- Lite runs changed-path validation, focused quality checks, an added-diff
-  high-confidence secret scan, final-head review, and targeted UI confirmation
-  when applicable. Its `integration-gate` succeeds only after policy proves the
-  full suite is not applicable.
-- Standard runs normal quality/security CI and the full current integration
-  suite, plus Task-focused affected-domain verification.
-- Strict uses the canonical Readiness change model described below. Gate,
-  Security, Dependency and Application changes retain full validation. Only a
-  proven Authority-only PR uses focused validation; its Lane remains Strict.
+Use the current [workflow](../../../.github/workflows/platform-ci.yml) and
+[execution plan](../../../scripts/ci/platform_ci_plan.py) for the exact event,
+base, head, tree, Lane and Activation. The [CI Fastpath](platform-ci-fastpath.md#execution-and-evidence)
+selects internal work. It preserves all five Required Checks.
+
+- Lite retains focused quality, added-diff secret scanning and targeted UI
+  confirmation when applicable. Standard retains normal quality and security
+  checks and affected-domain verification. Strict retains the canonical change
+  model and all applicable security and integration requirements.
+- Require success for every selected job. Accept a skip only where the workflow
+  and validated plan exclude the work. `UNKNOWN` requires execution. Never
+  infer exclusion from Lane or a document filename. Investigate unexpected
+  omissions or result mismatches.
+- `integration-gate` verifies the plan and integration results, including
+  `quality-gate` success. For ARM64, `APPLICABLE` and `UNKNOWN` require
+  success and `NOT_APPLICABLE` requires skipped.
 
 CodeQL and Dependency Review remain available workflows but are not Required
 Check contexts for Lite unless a higher Lane or another policy requires them.
 
 ## Quality gate
 
-The quality job validates PHP syntax, Composer manifest/lock consistency,
+As selected by the plan, the quality job validates PHP syntax,
+Composer manifest/lock consistency,
 the Root V2 Workspace and independent Legacy lock installations, V2 Admin
 typecheck/lint/build, Legacy typecheck and approved ESLint fingerprints, JSON, XML,
 YAML, TOML, Public／Admin／Webhook OpenAPI 3.1.1、deterministic Bundle、
 Breaking Change、`@oripa/storefront-client`の生成差分／Typecheck／Lint／Build／
 Unit Test、generated tracked output、whitespace。
 
-The V1 ESLint baseline contains eight errors and one warning. Every normal CI
+The V1 ESLint baseline contains eight errors and one warning. When selected, CI
 collects fresh ESLint JSON and compares exact fingerprints. New fingerprints,
 including changed severity, rule, message, or location, fail. Missing approved
 findings are resolved improvements and do not fail; the summary reports current,
@@ -147,13 +177,11 @@ reviewed tree, source checks and protected-main continuity. Arbitrary manifest
 fields or provenance mismatch block. Human authority remains PR review; this
 path never authorizes Runtime Activation.
 
-Authority-focused quality runs source-authority/Readiness/policy tests and
-structure validation. Fresh audits and the complete secret scan still run.
-Application regression, builds, contract regeneration and migration integration
-are proven non-applicable by current-head evidence. All five Required contexts
-remain required and return explicit results. The final aggregator rejects a
-missing/failed context or an unexpected integration/ARM64 disposition. All other
-Strict PRs, including this CI/Security change, use NORMAL_STRICT_CI.
+Only the focused cases proven by [Lane policy](../../../scripts/ci/lane_policy.py)
+qualify for `AUTHORITY_FOCUSED`. Focused quality runs source-authority,
+Readiness and policy tests and structure validation. Fresh audits and the
+complete secret scan still run. Other Strict PRs use `NORMAL_STRICT_CI`.
+Both paths follow the internal plan above.
 
 Default finding classification is UNCHANGED_DEPENDENCY_SECURITY_POSTURE.
 ADVISORY_DB_DRIFT_CONFIRMED additionally requires an exact historical dependency
@@ -178,17 +206,13 @@ Promotion NOT_STARTED, with no automatic Human GO.
 
 ## Integration gate
 
-The integration job uses only ephemeral GitHub Actions PostgreSQL and Redis
-services with non-production test credentials. It installs both Root and Legacy
-locked dependencies, applies migrations to the empty test database, runs backend
-tests, builds and typechecks the Legacy Frontend and V2 Admin, parses available
-contracts/manifests, validates V1/V2 Docker Compose configuration, starts the V2
-Skeleton, verifies API/Admin Health, destroys its Compose project and volumes,
-and rejects generated tracked changes.
-
-It does not use production secrets, production data, or a production database.
-The complete backend suite runs on every integration job, and any backend test
-failure fails the job.
+The plan selects internal jobs independently. When selected,
+`integration-suite` runs the complete backend suite with ephemeral PostgreSQL
+and Redis and fails on any test failure. `integration-database` verifies the
+required isolated database smoke results. A missing migration delta alone
+cannot exclude database checks. `integration-support` covers applicable Legacy
+build, Site Template and Compose checks. Keep test services isolated and use
+no Production secrets, data or database.
 
 ## OpenAPI contract gate
 
@@ -207,8 +231,9 @@ MIG-030は共通Primitiveと空の`paths`だけを作成する。業務Endpoint�
 Commit済みFileのByte差分を拒否し、Admin／Webhook SurfaceをExportしない。
 MIG-031時点のPublic API Operationは0件であり、Fake Endpoint Methodは持たない。
 
-`quality-gate`と`integration-gate`は、生成差分、Typecheck、Lint、Build、
-Unit Testを実行する。Unit Testは`credentials: include`、Version Header、
+対象時に`quality-gate`で生成差分、Typecheck、Lint、Build、
+Unit Testを実行し、`integration-gate`はその成功を確認する。
+Unit Testは`credentials: include`、Version Header、
 Request ID、Timeout／AbortSignal、Idempotency-Key、RFC 9457 Problem Details、
 安全なRequestだけのRetry、設定可能なCSRF初期化境界を検証する。
 

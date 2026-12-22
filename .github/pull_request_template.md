@@ -11,13 +11,13 @@
 - Head branch:
 - Base branch:
 - Worktree mode (`current` / `dedicated`):
-- Task Policy (`none` allowed):
+- Task Policy (scope control / temporary wrapper policy and disposition):
 - Source Lock (`none` allowed):
 - Migration Allocation Lock (`not applicable` allowed):
 
 ## Summary
 
-<!-- State the result produced by this PR. -->
+<!-- Explain why this Change is needed and what it delivers. Link the Issue if used. -->
 
 ## Specification sources
 
@@ -25,12 +25,13 @@
 
 ## Scope
 
-### Allowed paths
-
-<!-- Optional exact scope control. Delete or leave empty when not used. -->
+<!-- Normally omit Allowed paths. If selected, insert a level-three heading
+named "Allowed paths" here and list the paths authorized in advance as bullets.
+Never derive permission from the diff. -->
 
 ### Changed files
 
+<!-- List every path in the actual Git diff, one bullet per path. -->
 -
 
 ### Explicitly not changed
@@ -66,8 +67,7 @@
 
 - Expected head SHA:
 - Available checks:
-- Required checks:
-- Bootstrap mode:
+- Required checks: policy-gate, quality-gate, security-gate, integration-gate, ci-gate
 - Pending / failed / skipped checks:
 
 ## Self-review evidence
@@ -89,15 +89,20 @@
 
 ## Deployment and rollback
 
+- Commit / push / merge state:
+- Squash SHA / actor / head and merge trees / content diff:
+- Control and branch cleanup / main synchronization:
 - Deployment required:
 - Rollback procedure:
 - Production approval required:
 
 ## Trial metrics
 
+<!-- State the interval and active work alongside elapsed time. Count parallel
+time once, report actual waits and mark unknowns unmeasured. -->
 - Task elapsed time:
 - CI wait time:
-- Checks rerun count:
+- Checks rerun count: <!-- Same head only. Separate automatic CI on new heads. -->
 - Build count:
 - Runtime Activation count:
 - Human wait time:
@@ -108,12 +113,14 @@
 
 ## Reserved human decisions
 
--
+- Authorized stopping point and Human review status:
+- Merge GO or advance delegation (scope, conditions, expiry), or none:
+- Separate deployment authority, or none:
 
 ## Checklist
 
 - [ ] One Change, one Branch and one PR were used.
-- [ ] Issue, dedicated Worktree, Task Policy and Source Lock were used only when risk required them.
+- [ ] Conditional controls were reassessed and their use and disposition recorded.
 - [ ] Lane and Application Runtime Activation match the PR and any selected policy or Issue.
 - [ ] Lane was not downgraded by Codex.
 - [ ] Declared changed files match the actual Git diff.
@@ -121,11 +128,10 @@
 - [ ] Unexpected changes were not ignored.
 - [ ] Executed and unexecuted tests are clearly separated.
 - [ ] Commit, push, merge, staging and production states are clearly separated.
-- [ ] `worklogs/new_ver_main.md` was updated when required.
 - [ ] The current head SHA matches the reviewed head SHA.
 - [ ] Fresh machine-readable self-review evidence exists for the current head.
-- [ ] Every available required check passed without bypass.
+- [ ] All five Required Checks passed without bypass.
 - [ ] No SEV-0 or SEV-1 finding remains.
 - [ ] Reviewed Tree evidence passes before Activation when a final-head Build is used.
-- [ ] This PR is ready for autonomous squash merge.
+- [ ] Explicit Human merge authority is valid and pre-merge checks pass. Leave unchecked at Draft handoff.
 - [ ] Commercial Production GO, legal, accounting and provider decisions remain outside this PR.
