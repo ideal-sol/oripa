@@ -264,7 +264,9 @@ them in process arguments, or persisting them in Git configuration.
   all five contexts to succeed on the final head in every Lane (`policy-gate`,
   `quality-gate`, `security-gate`, `integration-gate`, `ci-gate`).
 - Require machine-readable self-review for that head under Governance
-  § Self-review Evidence. Stop on failed gates or open SEV-0/1 findings.
+  § Self-review Evidence. Do not merge while required gates fail or SEV-0/1
+  findings remain open. Correct in-scope failures and renew affected evidence
+  under Governance § Change Lifecycle. Hold on unresolved blockers.
   Never infer Ruleset bypass authority or use bypass for acceleration.
   See Governance § Repository and GitHub Safety for exceptions and evidence.
 - At the authorized stop, record results and remaining work per Governance
