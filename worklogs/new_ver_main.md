@@ -15654,3 +15654,14 @@ GAMEADMIN-20261218、Issueなし、R3、Strict Change、Application Runtime Acti
 ## REL-064 — Game gacha contract alpha.64 publication ledger
 
 R3 / Strict Change / Application Runtime Activation none. Issue none. [Source PR #809](https://github.com/ideal-sol/oripa/pull/809) provided GAMECAT-20261219. The [publication record](../docs/operations/releases/storefront-contract-artifact.md#rel-064-game-gacha-contract-alpha64) identifies Artifact 17357264450. Independent readback verified the Public contract, packed Client header, Testkit dependencies and unchanged Site Schema reference. The proposed ledger preserves 43 entries, appends the release and clears the candidate. Retain the Artifact Release Lock through reconciliation. Keep the PR in draft for Human review. No application changes, migration, deployment or Storefront adoption.
+
+## APISEC-20261222 — Pin Debian fixes in the production API image
+
+R3 / Strict Change / Application Runtime Activation deferred. Issue none.
+Pin libexpat1, login and passwd in production and retain linux-libc-dev
+6.1.195-1. Check installed status and exact versions for all four at build
+time. The Bookworm security arm64 index lists all four versions. Five focused
+policy tests passed. Shell syntax, unchanged non-production stages and four
+simulated version mismatches were checked locally. Leave the PR in draft.
+Record candidate CI and review on the PR. No formal artifact, migration,
+runtime activation or merge.
