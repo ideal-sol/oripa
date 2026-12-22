@@ -1,0 +1,11 @@
+[Unit]
+Description=OLD Test game publish schedule
+
+[Timer]
+Unit=oripa-oldtest-game@publish.service
+OnCalendar=minutely
+AccuracySec=1s
+Persistent=true
+
+[Install]
+WantedBy=timers.target

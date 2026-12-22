@@ -963,3 +963,61 @@ in a pool can already be absent from the signed installable index. These
 checks shorten diagnosis and do not prevent withdrawal. Run them only when
 needed. Existing migration classification, writer selection and ordered
 ledger reconciliation continue to govern ordinary migrations.
+
+### OLD Test game transition (GAMEDEPLOY-20261222)
+
+Use only after review, squash and explicit runtime GO. Install the reviewed
+control modules together under the existing administrator locks and verify
+their hashes. Preserve the prior registry, code, images and release. Use the
+ordinary combined plan with Platform #810 and Storefront #344, the enrolled
+alpha.64 contract and all three filenames in `old_test_game.MIGRATIONS` in
+order. Keep backup disabled for this approved OLD Test operation.
+
+Before Prepare, register each blob in `database.reviewed_additions` with
+`old_test_game.registration(name, blob, SOURCE)`. In the writer fence inputs
+register ROUTES for the route file and the single COMPOSER blob for both
+generations. Verify both sets of 66 Git objects. Ten game endpoints are
+added. The existing payment and webhook handlers and shared middleware
+stay pinned. Keep both game timers stopped. Check the predecessor, all 125
+files, PostgreSQL 17 catalog, target, privileges and ledger before proceeding.
+
+* 126 extends catalog type and draw constraints and guards, adds prize
+  metadata and game configuration. Existing types remain valid.
+* 127 fills stopped build timestamps, state and exposure from effective
+  releases, and introduces rounds and recovery records.
+* 128 extends catalog prize references, installs tracking triggers and
+  seeds daily returns from rounds excluding fixed wins. Compare the rollup
+  with its source before reopening.
+* Close ingress and drain prize exchange, scheduled publish and UnivaPay
+  receipts. Hold the lock across migration and acceptance. After interruption
+  accept only the exact committed prefix with matching intent, schema and
+  ledger. If uncertain, retain the fence and reconcile. Never repeat an
+  ambiguous migration. The old API cannot serve game records. Preserve the
+  predecessor for pre-effect recovery only. After DDL, repair forward with
+  writers stopped until the accepted combination is healthy.
+
+Use the existing protected single-key file. Never generate a replacement or
+pass it to ordinary api-env. Register `old_test_game_runtime.registration(api)`
+under `containers.api.game_mount` for the verified old API. Only the API
+receives the read-only file. The isolated candidate and live Laravel probes
+require effective equality, probes disabled and test payment classification.
+Record only success or failure. Refuse missing or conflicting inputs. Bind
+all registry changes to adoption records using the normal administrator
+procedure. After Technical PASS confirm the new live configuration and
+Compose fingerprints, promote both from game_mount, remove that transition
+and pin the new route blob. Retain the mount through later switches.
+
+Check for duplicate schedules. After acceptance and ledger 128, register
+`site.game_timers` as `["publish", "purge"]` under the same locks. Install
+the three files from `infrastructure/old-test` as root-owned units, reload
+systemd and enable and start only the two new timers. Keep the eight existing
+timers. Publish runs every minute and purge runs hourly. Do not enable the
+whole scheduler. Each oneshot resolves the accepted API from Compose, plan,
+journal and admitted image, then checks schema, permits and effective key.
+Runtime lock and closed permits block both jobs during switches. After
+restart or a new accepted API the next firing repeats these checks.
+A failed or interrupted command retains the intent marker. Under lock
+reconcile the container, process exit and database effects before clearing
+that marker through administrator recovery. Never count a skipped run as
+success. Record both natural exits, API identities and next deadlines.
+Disable these timers before any recovery to a non-game generation.

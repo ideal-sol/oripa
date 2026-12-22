@@ -6,6 +6,7 @@ import re
 from pathlib import Path
 import time
 
+import old_test_game as game
 import old_test_host as host
 from old_test_image_reports import prepared_image_evidence
 import old_test_simple as simple
@@ -129,6 +130,12 @@ class WriterFence:
             info = self.permit.stat()
             identity = [info.st_dev, info.st_ino]
             with prepared_image_evidence(self.plan, self.journal["assets"], self.guard) as check_security:
+                if game.selected(self.plan, self.plan.get("migration", {}).get("files", [])):
+                    from old_test_game_runtime import candidate
+
+                    check_security()
+                    candidate(self.plan, self.journal["assets"]["api"])
+                    self.guard()
                 if state is None:
                     state = {"plan": self.binding, "permit": identity, "start_ns": time.time_ns()}
                     self.journal["writer_fence"] = state
@@ -212,6 +219,7 @@ def select(plan, journal, save, guard):
         return None
     require(simple.SESSION.fullmatch(plan["session"]), "invalid_session")
     files = plan["migration"]["files"]
+    game_release = game.selected(plan, files)
     needs_fence = False
     if files:
         import old_test_migration_host as migration
@@ -234,11 +242,16 @@ def select(plan, journal, save, guard):
         require(inputs and simple.SHA.fullmatch(source), "shared_writer_compatibility_unknown")
         current = host.container(site, "api")["Config"]["Labels"]["org.opencontainers.image.revision"]
         require(simple.SHA.fullmatch(current), "shared_writer_runtime_unknown")
+        if game_release:
+            game.transition(site, current)
         for name, registration in inputs.items():
             require(re.fullmatch(r"[A-Za-z0-9_./-]+", name) and not Path(name).is_absolute()
                     and ".." not in Path(name).parts, "invalid_writer_input")
             for revision in {source, current}:
-                oid = writer_blob(name, registration, revision, site)
+                if game_release and name == game.ROUTE:
+                    oid = game.ROUTES[revision]
+                else:
+                    oid = writer_blob(name, registration, revision, site)
                 actual = host.run(["/usr/bin/git", "-C", site["database"]["source_repository"],
                                    "rev-parse", "--verify", revision + ":" + name])
                 require(actual.decode().strip() == oid, "shared_writer_compatibility_unknown")

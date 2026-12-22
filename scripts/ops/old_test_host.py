@@ -197,6 +197,17 @@ def container(settings, role):
                 "admin_node_successor_changed")
         prior_env = ["NODE_VERSION=22.23.5" if v == "NODE_VERSION=22.24.0" else v for v in env]
         measured = dict(current, Config=dict(cfg, Env=prior_env))
+    if role == "api" and "game_mount" in spec:
+        import old_test_game as game
+
+        if game.mounted(current):
+            from old_test_game_runtime import admitted
+
+            admitted(current, game.SOURCE)
+            spec = dict(spec, configuration=spec["game_mount"]["configuration"])
+        else:
+            require(current["Config"]["Labels"]["org.opencontainers.image.revision"] == game.BASE,
+                    "game_predecessor_changed")
     require(
         current["Name"] == "/" + spec["name"] and stable_container(measured) == spec["configuration"],
         "old_container_configuration_changed_" + role,
@@ -244,6 +255,14 @@ def compose_identity(current):
 
 def compose_binding(current, policy):
     exact, normalized = compose_identity(current)
+    if "game_mount" in policy:
+        import old_test_game as game
+
+        if game.mounted(current):
+            from old_test_game_runtime import admitted
+
+            admitted(current, game.SOURCE)
+            policy = policy["game_mount"]
     require(normalized == policy["compose"], "enrolled_compose_configuration_changed")
     return exact
 
@@ -267,6 +286,11 @@ def service_switch(plan, role, image, guard):
         previous=current["Image"],
         compose_digest=compose_binding(current, settings["containers"][role]),
     )
+    if role == "api" and "game_mount" in settings["containers"][role]:
+        import old_test_game as game
+
+        require(game.selected(plan, plan["migration"]["files"]), "game_transition_outside_plan")
+        spec["game_mount"] = True
     if plan["targets"] == ["admin"] and not plan["migration"]["files"]:
         images = admin_node_images(settings)
         if images and {current["Image"], image} == set(images):
