@@ -1,6 +1,7 @@
 # OLD Test deployment
 
-For pre-PR browser iteration after host acceptance, use [OLD Test Fast Preview](old-test-fast-preview.md).
+Start with [Ordinary feature deployment](#ordinary-feature-deployment) for
+Formal releases. Do not use Fast or Draft Preview, even for fallback.
 
 ## Simple deployment
 
@@ -40,11 +41,34 @@ issued verification receipt cannot activate this maintenance operation.
 
 ### Ordinary feature deployment
 
-`oldtest-deploy` is the OLD Test standard. Canonical remains available for
-recovery under the same exclusive runtime lock. Ordinary feature PRs, Required
-Checks, lane-specific review, migration allocation, contracts and squash merge
-continue in each repository. Source merge and successful CI trigger no deploy.
-Start on an explicit request, for example “OLD Testに反映してください”.
+Use `oldtest-deploy` for Formal only. Start only with formally merged source
+and an explicit OLD Test deployment request such as “OLD Testに反映してください”.
+Neither source merge nor successful CI triggers deployment. Keep each
+repository's Required Checks, lane-specific review, contracts, Migration
+Allocation Lock and squash merge requirements. Never apply migrations to
+the shared OLD Test database before merge.
+
+Compare the current protected [adoption record](#host-integration-and-acceptance)
+with the reviewed entry, installed registry, policy and enabled targets.
+Use the revocable standing policy only within its enrolled scope. Preserve
+individual GO for exceptions and [Canonical recovery](#canonical-deployment)
+under the same exclusive runtime lock.
+
+Minimize elapsed time from investigation through Technical PASS, including
+preparation, retries and recovery. Use the source diff, runtime scope and
+previous HOLDs to focus read-only preflight. For example, check executor
+support and candidate or envelope validity before Canonical Prepare, or
+mount order, dependency readability and unit ownership before a switch.
+Preserve approved feature switches, payment settings, ENV, workers and
+timers against measured state. Keep all applicable release and Security
+gates. Treat OLD Test data as test data without adding Production reviews.
+
+[Reuse CI and verification results](../ci/README.md#validation-and-reuse)
+only while their identity, inputs and validity still match. Avoid duplicate
+builds and unnecessary manual CI reruns. Resolve related HOLD causes together
+within scope, consolidate required approvals and repeat affected checks
+before preparing a fresh candidate or envelope. After Technical PASS, hand
+browser verification to the Human.
 
 After adoption the operator prepares a plan for a merged change, for example
 
@@ -237,15 +261,24 @@ to require Canonical Authority. Stage Storefront using the established
 unprivileged build, real dependency layout, pinned Node and systemd
 `next start`. Preserve the current release until staged readiness passes.
 
-Perform additive migrations against the verified OLD Test database and
-reconcile source inventory with the ordered ledger. Any unplanned pending
-migration, changed historical migration, unknown outcome or destructive
-operation needs reconciliation. Without declared migrations verify schema
-compatibility from pinned inventories without touching the DB. Drain only the
-declared writers. Take a backup only if declared. Apply each pending file
-before switching API. Preserve provider/notification fences, existing ENV and
-financial invariants. Financial pending IDs, historical totals and quota
-counts are outside the ordinary release gate.
+Without declared migrations, verify schema compatibility from pinned
+inventories without querying the database for migration or receipt checks.
+For approved additive migrations, verify the OLD Test database and reconcile
+the ordered ledger with the previous Formal inventory and approved additions.
+Keep historical files byte-identical and check compatibility with existing
+writers. Never give branch PHP the operator connection. For migrations
+previously applied before merge, follow the
+[Formal evidence rules](../../architecture/V2_RELEASE_GATES_FINAL_REV2_2026-08-30.md#old-test-formal-evidence).
+Each verified receipt must have a ledger row and match the exact blob when
+the file is present in the target source. HOLD on unexplained differences,
+reused numbers, unplanned files, unknown outcomes or destructive operations.
+
+Drain only the declared writers. Take a backup only if declared. Apply only
+the pending approved files in order before switching API. Never replay an
+applied file, reuse an allocation or roll back shared data to reconcile a
+release. Preserve provider and notification fences, existing ENV and financial
+invariants. Financial pending IDs, historical totals and quota counts are
+outside the ordinary release gate.
 
 When both are selected, establish Admin process readiness before switching
 API. Update running API image/pin consumers. Verify active exec-oneshots on

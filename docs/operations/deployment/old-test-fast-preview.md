@@ -1,6 +1,14 @@
 # OLD Test Fast Preview
 
-OLDFAST-20261215 is the Human-approved addendum to Governance REV3 and Release Gates REV2 for pre-PR browser review. The infrastructure change itself requires Strict CI, fresh review, Human review and squash merge before host adoption. Use this path for application work after host acceptance. Record successful browser availability as `preview-ready`. Record formal Technical PASS only in the existing release process.
+> **Retired 2026-12-22. Historical reference only.** The Human decision
+> ends `OLDFAST-20261215` and its pre-merge migration exception. No section
+> below authorizes setup, mode changes, deployment, database work or recovery.
+> Use [Ordinary feature deployment](old-test-deploy.md#ordinary-feature-deployment)
+> for Formal and its authorized recovery path. Keep the old records and
+> recovery conditions. This retirement makes no change to installed assets.
+
+The former procedure recorded browser availability as `preview-ready`.
+That result cannot establish Formal Technical PASS.
 
 ## One-time OLD Test setup
 
@@ -16,6 +24,8 @@ Install the reviewed command and adjacent start.sh under a root-owned directory.
 Prepare the Node seed once from the two reviewed commits with seed-context.py PLATFORM_GIT PLATFORM_SHA SITE_GIT SITE_SHA NEW_CONTEXT. Build Node.Containerfile (copied into NEW_CONTEXT as Containerfile) with Podman and build argument NODE_IMAGE fixed to the approved Node 22.24.0 digest. Use an isolated builder with access only to the approved package registry. The dependency-only context contains workspace manifests, locks and vendored package tarballs. Its COW layers supply pnpm 10.12.1, native modules and the offline store. New dependency bytes require refreshing the seed before an offline candidate can consume them. Never populate a shared writable cache from an unreviewed candidate.
 
 ## Shared URLs and mode selection
+
+> Historical only. The mode commands below grant no switching authority.
 
 Keep the existing DNS, TLS and HTTPS virtual hosts. Install nginx.conf in the http context and include nginx-server.conf inside each OLD Test TLS server. Check the effective config with nginx -t before a graceful reload. The browser locations on Formal must each return X-Oldtest-Mode formal and Cache-Control private, no-store (including static files). Use add_header with always in the locations themselves because several already set their own headers. Retain X-Robots-Tag. Strip Authorization and Proxy-Authorization before forwarding browser requests to applications. Preserve all original provider authentication headers, ingress guards, source and method controls in the existing webhook locations. Stripe, LINE including per-bot URLs, Paidy, Univapay, Fincode, payment returns and Google/LINE callbacks stay on Formal. Test provider flows while in formal mode. Keep both hostnames out of edge caches, including static files. Check actual cache rules and repeat identical anonymous and authenticated requests. Purge any pre-existing cached objects for these hosts on adoption.
 
@@ -53,7 +63,9 @@ Provision the root-owned preview-group-readable 0640 /etc/oldtest-fast-preview/a
 
 ### Pre-merge migrations
 
-The OLDFAST-MIG-20261215 Human decision permits pre-merge work on shared OLD Test data. Normal deployments still do zero migration work. No formal PR, checks, contract enrollment, artifacts, or formal rollout are prerequisites for browser review. Keep all normal release gates afterward.
+> **Exception ended.** `OLDFAST-MIG-20261215` formerly allowed pre-merge
+> migrations on the shared OLD Test database. Do not execute these steps.
+> Retain past allocations and receipts for [Formal reconciliation](../../architecture/V2_RELEASE_GATES_FINAL_REV2_2026-08-30.md#old-test-formal-evidence).
 
 #### One-time enrollment after merge
 
@@ -96,6 +108,8 @@ For the fast CSS path, verify the Site's reviewed vendored artifact once. Set ve
 
 ## Browser iteration
 
+> Archived workflow. Do not start a new Preview session.
+
 For an API or Storefront change, the controller compares the selected Platform commit with the active peer's recorded Platform commit under the deployment lock. Equal commits need no Git operation. Different commits need one path-limited Git diff of the public OpenAPI sources, shared components, bundle configuration and Storefront client inputs. A difference or unreadable revision requires `oldtest-fast-deploy api storefront --platform <platform-sha> --storefront <site-sha>`. Both candidates then use one Platform source and switch together after preparation. This conservative input check can also request a paired update for compatible contract edits. It does not test runtime conformance to the declared schema.
 
 Commit the working changes in their dedicated local worktrees. Use the full commit from git rev-parse HEAD in each tree. These objects stay fixed even if either branch moves during the build. Uncommitted files are excluded. For example, with the two SHAs in PLATFORM_SHA and SITE_SHA:
@@ -121,6 +135,9 @@ Use the same deploy command and page for each committed edit. With two distinct 
 During initial host qualification, a second deployment of the reviewed UI baseline can prime a parked server before the first CSS edit. Measure memory headroom first. Status and history record which services have distinct current and previous candidates.
 
 ## Recovery and formal release
+
+> Historical recovery conditions only. Follow the [Formal runbook](old-test-deploy.md#ordinary-feature-deployment)
+> for current recovery authority.
 
 A failed build or local health check keeps traffic on the active generation. A failed HTTPS check restores the previous routing. Generation rollback switches the retained application set within fast mode. Shared data persists. The next invocation collects expired candidates under the deployment lock. For a controller or host restart, verify status and HTTPS, then redeploy the last recorded commits if the containers are unavailable. Before formal rollout verify formal mode, the existing ingress checks and ledger compatibility.
 
