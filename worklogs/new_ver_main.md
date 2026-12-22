@@ -15651,17 +15651,6 @@ GAMEADMIN-20261218、Issueなし、R3、Strict Change、Application Runtime Acti
 - Checked all three paths at 390 and 1440 pixels with simulated API responses. Separately connected Chromium tier requests to isolated Laravel HTTP and PostgreSQL with synthetic admin sessions. The successful update kept the latest visibility, hidden card, eligibility and availability. The published release stayed unchanged. A stale update returned 409 without an automatic retry.
 - No API, database, migration, generated artifact, security policy, draw or payment changes in this revision. Keep the PR in draft for Human re-review. No activation, publication or merge.
 
-## GAMEDEPLOY-20261222 — OLD Test game deployment controls
-
-Strict Change / R3 / Application Runtime Activation deferred. Issue none.
-Bind the three reviewed game migrations to ledger and catalog checkpoints,
-both writer generations and the combined release. Limit the private input
-to the API. Gate the minutely publish and hourly purge units on adoption,
-the shared lock, permits and accepted generation. Exercised isolated
-PostgreSQL transitions, synthetic publish and retention cases and synthetic
-key probes. Keep the draft for Human review. No product edits, installed
-changes, shared migration, timer activation or runtime switch.
-
 ## REL-064 — Game gacha contract alpha.64 publication ledger
 
 R3 / Strict Change / Application Runtime Activation none. Issue none. [Source PR #809](https://github.com/ideal-sol/oripa/pull/809) provided GAMECAT-20261219. The [publication record](../docs/operations/releases/storefront-contract-artifact.md#rel-064-game-gacha-contract-alpha64) identifies Artifact 17357264450. Independent readback verified the Public contract, packed Client header, Testkit dependencies and unchanged Site Schema reference. The proposed ledger preserves 43 entries, appends the release and clears the candidate. Retain the Artifact Release Lock through reconciliation. Keep the PR in draft for Human review. No application changes, migration, deployment or Storefront adoption.
@@ -15684,3 +15673,14 @@ exact policy test. The Alpine 3.24 aarch64 index and downloaded package
 metadata confirm busybox, busybox-binsh and ssl_client 1.37.0-r35. Retain
 x86_64, unknown-architecture rejection, base digests and all other pins.
 Require fresh candidate checks and review for the updated head.
+
+## GAMEDEPLOY-20261222 — OLD Test game deployment controls
+
+Strict Change / R3 / Application Runtime Activation deferred. Issue none.
+Bind the three reviewed game migrations to ledger and catalog checkpoints,
+both writer generations and the combined release. Limit the private input
+to the API. Gate the minutely publish and hourly purge units on adoption,
+the shared lock, permits and accepted generation. Exercised isolated
+PostgreSQL transitions, synthetic publish and retention cases and synthetic
+key probes. Keep the draft for Human review. No product edits, installed
+changes, shared migration, timer activation or runtime switch.
