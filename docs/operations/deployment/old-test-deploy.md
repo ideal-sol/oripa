@@ -1021,3 +1021,18 @@ reconcile the container, process exit and database effects before clearing
 that marker through administrator recovery. Never count a skipped run as
 success. Record both natural exits, API identities and next deadlines.
 Disable these timers before any recovery to a non-game generation.
+
+### OLD Test game API private HTTP recovery
+
+If the private HTTP child loses the container environment when the protected
+input is present, keep ingress closed. For OLDTEST-GAME-20261222 only, adopt
+the reviewed control files without changing the registered plan or bindings.
+Resume the same ordinary all session. Require all three migration checkpoints,
+drained writers, the accepted Admin and the original Storefront. Only the
+admitted API may be recreated privately with the additional serve option
+`--no-reload`. Retain the read-only input and the final image layer.
+Verify the actual HTTP child without logging values. Require private
+readiness before egress and full storage readiness afterward. Unknown
+recreation outcomes require reconciliation. Never replay SQL or manually
+release the permit. After acceptance register the actual command and Compose
+fingerprints before enabling the two game timers.

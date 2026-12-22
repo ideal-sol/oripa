@@ -109,7 +109,11 @@ class FencedReleaseTest(unittest.TestCase):
     def test_charge_successor_requires_registered_squash_and_exact_reviewed_diff(self):
         source = "d" * 40
         path = release.CHARGE_DOCKERFILE
-        raw = (Path(__file__).resolve().parents[2] / path).read_bytes()
+        # This gate proves the historical charge successor, not today's Dockerfile.
+        raw = subprocess.check_output(["git", "--no-replace-objects", "show",
+                                       "91e336fba04867280d09675f3323ba489d37c349:" + path],
+                                      cwd=Path(__file__).resolve().parents[2])
+        self.assertEqual(release.hashlib.sha256(raw).hexdigest(), release.CHARGE_RECIPE)
         paths = [path, "scripts/ops/old_test_fenced_release.py", "scripts/ops/old_test_contract_enrollment.py",
                  "tests/ops/test_old_test_fenced_release.py", "tests/ops/test_old_test_contract_enrollment.py",
                  "worklogs/new_ver_main.md"]

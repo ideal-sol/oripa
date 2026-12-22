@@ -15684,3 +15684,14 @@ the shared lock, permits and accepted generation. Exercised isolated
 PostgreSQL transitions, synthetic publish and retention cases and synthetic
 key probes. Keep the draft for Human review. No product edits, installed
 changes, shared migration, timer activation or runtime switch.
+
+## GAMEHTTP-20261222 — Preserve the OLD Test game API HTTP environment
+
+Strict Change / R3 / Application Runtime Activation immediate. Issue none.
+Isolated reproduction confirmed the child environment loss with serve
+reload and inheritance with reload disabled. Limit recovery to the held
+ordinary game plan and its already admitted image. Check the fence, drained
+writers, ledger, child settings and HTTP readiness before continuing.
+Retain the private input and release history. No application, schema,
+contract or production changes. Human authorized same-session forward
+recovery after required checks, fresh review and squash merge.

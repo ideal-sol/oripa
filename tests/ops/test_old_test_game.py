@@ -30,6 +30,66 @@ class GameDeployment(unittest.TestCase):
         self.entries = {**self.baseline, **{k: v[0] for k, v in game.MIGRATIONS.items()}}
         self.names = sorted(self.entries)
 
+    def test_game_http_continuation_scope(self):
+        import old_test_game_http as http
+
+        plan = dict(self.plan, session=http.SESSION)
+        binding = simple.digest(plan)
+        done = {"prepare-build/api+admin": "PASS", "prepare-build/storefront": "PASS",
+                "switch/admin": "PASS", "switch/api": "STARTED"}
+        done.update({"drain/" + name: "PASS" for name in game.WRITERS})
+        done.update({"migrate/" + name: "PASS" for name in game.MIGRATIONS})
+        journal = dict(plan=binding, completed=done, writer_fence=dict(plan=binding),
+                       results=dict(admin="PASS", api="FAIL"))
+        http.scope(plan, journal)
+        for mutation in (dict(terminal="Technical PASS"), dict(plan="drift"),
+                         dict(writer_fence=dict(plan=binding, release_started_ns=1)),
+                         dict(completed=dict(done, **{"switch/api": "PASS"})),
+                         dict(completed=dict(done, **{"switch/storefront": "STARTED"})),
+                         dict(completed=dict(done, **{"migrate/" + next(iter(game.MIGRATIONS)): "STARTED"}))):
+            with self.assertRaises(Hold):
+                http.scope(plan, dict(journal, **mutation))
+        with self.assertRaises(Hold):
+            http.scope(dict(plan, session="other"), journal)
+
+    def test_http_projection_never_changes_measured_networks_or_other_commands(self):
+        import old_test_game_http as http
+
+        private = {"private": {"NetworkID": "a"}}
+        current = dict(Config=dict(Cmd=http.FIXED), NetworkSettings=dict(Networks=private))
+        self.assertEqual(http.measured(current)["NetworkSettings"]["Networks"], private)
+        token = http.PRIVATE.set(("private", "egress", "b"))
+        try:
+            before = http.measured(current)
+            self.assertEqual(before["Config"]["Cmd"], http.ORIGINAL)
+            self.assertEqual(before["NetworkSettings"]["Networks"]["egress"]["NetworkID"], "b")
+            self.assertEqual(current["Config"]["Cmd"][-1], "--no-reload")
+            self.assertEqual(list(private), ["private"])
+            with self.assertRaises(Hold):
+                http.measured(dict(current, Config=dict(Cmd=http.FIXED + ["--env=other"])))
+            with self.assertRaises(Hold):
+                http.measured(dict(current, NetworkSettings=dict(Networks={"other": {}})))
+            changed = dict(current, NetworkSettings=dict(Networks=dict(private, egress={"NetworkID": "x"})))
+            self.assertNotEqual(http.measured(changed), before)
+        finally:
+            http.PRIVATE.reset(token)
+
+    def test_http_repair_requires_owned_fence_before_any_switch(self):
+        import old_test_game_http as http
+
+        entry = {"identity": "asset"}
+        settings = dict(database=dict(private_network="test_v2_private"),
+                        containers={"api": {"game_mount": {}}})
+        with (patch.object(http, "scope"), patch.object(http.host, "config", return_value=settings),
+              patch.object(simple, "asset", return_value="asset"), patch.object(http.host, "cached", return_value=entry),
+              patch.object(http.host.canonical, "decoded", return_value=[dict(Name="test_v2_api_egress", Id="id")]),
+              patch.object(fence, "select") as select, patch.object(http.host.canonical, "run") as run):
+            select.return_value.owned.side_effect = Hold("lost")
+            with self.assertRaisesRegex(Hold, "lost"):
+                http.repair({}, {"assets": {"api": entry}}, None, None, None, None)
+            run.assert_not_called()
+            self.assertIsNone(http.PRIVATE.get())
+
     def test_exact_enrollment(self):
         records = {}
         settings = {"database": {"reviewed_additions": records}}
