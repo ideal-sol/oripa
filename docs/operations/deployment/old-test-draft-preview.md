@@ -1,20 +1,22 @@
 # OLD Test Draft Preview — DRAFTPREVIEW-20261119
 
-For pre-PR OLD Test browser review, follow the OLDFAST-20261215 addendum in `docs/operations/deployment/old-test-fast-preview.md` after host acceptance.
+> **Retired 2026-12-22. Historical reference only.** No section below
+> authorizes a new Draft Preview, including as a fallback. Use
+> [Ordinary feature deployment](old-test-deploy.md#ordinary-feature-deployment)
+> for Formal deployment and recovery. Retain previous evidence and recovery
+> conditions. Preview artifacts and browser results confer no release authority.
 
-Status: construction Draft; Strict Change / Activation deferred. Human authorized
-construction, focused verification, Required CI and Strict review only. Merge,
-installation, image dispatch/import, Runtime switch, migrations and Worker or
-financial operations require separate Human GO. The committed empty plan list
-enables no application PR. Production has no Draft authorization path.
+The original construction Draft covered implementation, focused verification,
+Required CI and Strict review only. Installation, image dispatch/import,
+Runtime switching, migrations, Worker and financial operations were outside
+that approval. The committed empty plan list enabled no application PR.
+Production has no Draft authorization path.
 
 ## Authority and reuse
 
-This is the explicit OLD Test exception to the pre-merge activation prohibition
-in Governance Revision 3, Release Gates Revision 2 and Autonomous Operations ADR
-Revision 1. It changes neither document's formal Merge/Production gates. All five
-Required Checks and a fresh exact-head Strict review remain mandatory for merge.
-The existing merged-source authority and `preview-image-build.yml` remain intact.
+The former OLD Test exception to the pre-merge activation prohibition has
+ended. Its plan and reuse rules below apply only to the historical record.
+Formal merge and Production gates remain unchanged.
 
 The dedicated main-only workflow uses the same native AMD64 runner, immutable
 images, `preview_image_artifact.py` packaging/verification, exact OS Security
@@ -25,6 +27,8 @@ cannot satisfy the merged-source retrieval path. Provenance records Draft mode,
 PR, source/tree, control, plan, early checks, run ID and attempt.
 
 ## Approve once per PR, iterate exact heads
+
+> Archived procedure. Do not approve new plans or dispatch this workflow.
 
 The PR709 practical-use revision retains protected-main Human approval. It reuses
 the existing `AUTHORITY_FOCUSED` CI execution path for an **exact diff consisting
@@ -167,11 +171,11 @@ PR does not claim that operational acceptance.
 
 ## Next Human GO
 
-Review the construction PR's exact Head/Tree, focused tests, Required Checks 5/5
-and fresh Strict review. Then separately authorize merge and bounded wrapper /
-Executor binding installation. Approve a per-PR focused plan and formal Artifact
-preparation before reviewing the exact Runtime candidate. Runtime switching,
-migrations, Worker and financial operations each retain their explicit GO scope.
+This historical proposal granted no GO. It called for review of the construction
+head and tree, focused tests, five Required Checks and fresh Strict review,
+then separate decisions on merge, wrapper and Executor installation, a per-PR
+plan, Artifact preparation and the exact Runtime candidate. It provides no
+current approval path for switching, migrations, Worker or financial operations.
 
 ## Representative practical-use verification
 

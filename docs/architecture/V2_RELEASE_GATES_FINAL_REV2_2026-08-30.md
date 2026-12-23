@@ -1,9 +1,5 @@
 # Oripa V2 Release Gates
 
-Under the [OLDFAST-MIG-20261215 Human decision](../operations/deployment/old-test-fast-preview.md#pre-merge-migrations), OLD Test may reconcile a postponed pre-merge change outside a later release only with a verified private receipt and an intact Formal baseline. Keep old writers compatible and retain applied data across application switches. Never substitute these receipts for Production ledger evidence.
-
-The [OLDFAST-20261215 addendum](../operations/deployment/old-test-fast-preview.md) defines browser-ready evidence on the shared OLD Test URLs and PostgreSQL database. Reconcile pre-applied additions against the exact approved source and ledger before formal rollout. Release and recovery require the formal source, build and merge evidence below.
-
 - Document ID: `V2-RELEASE-GATES-001`
 - Status: **FINAL / Architecture Baseline 2.0 / Revision 2**
 - Confirmed: 2026-08-30
@@ -14,6 +10,21 @@ The [OLDFAST-20261215 addendum](../operations/deployment/old-test-fast-preview.m
 This document supersedes `V2_RELEASE_GATES_FINAL_REV1_2026-07-23.md`. Revision 1
 and the 2026-07-22 document are historical evidence only. The latest explicit
 human decision remains the highest authority.
+
+## OLD Test Formal evidence
+
+Under the 2026-12-22 Human decision, [Formal deployment](../operations/deployment/old-test-deploy.md#ordinary-feature-deployment)
+and recovery require the applicable source, Build and merge evidence below.
+Retain `preview-ready` records, previous browser results and Preview artifacts
+as history only. None proves Formal Technical PASS or authorizes deployment.
+
+During Formal migration reconciliation, check each migration previously
+applied before merge against its private receipt, the ledger, the intact
+previous Formal baseline and the exact approved source. Only verified
+receipts may explain gaps in allocation order or a postponed change absent
+from that source. Keep the receipts and allocations even after a change
+closes. Never use them as Production ledger evidence. The Reviewed Tree
+Activation Gate remains unchanged.
 
 ## State Separation
 

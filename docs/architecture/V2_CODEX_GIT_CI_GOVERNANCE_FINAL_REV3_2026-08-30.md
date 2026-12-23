@@ -1,6 +1,15 @@
 # Oripa V2 Codex, Git, and CI Governance
 
-The 2026-12-15 Human decisions make Fast Preview the ordinary browser route after host adoption. Fast and Formal share OLD Test URLs and test data. Under [OLDFAST-MIG-20261215](../operations/deployment/old-test-fast-preview.md#pre-merge-migrations), Codex may apply allocated compatible migrations before PR, CI, merge or formal rollout. Keep the allocation lock, isolated rendering, exact SQL review, compatibility evidence and permanent receipts. Destructive or incompatible operations require individual Human judgment. Formal and Production gates remain in force.
+The 2026-12-22 Human decision retires Fast Preview (`OLDFAST-20261215`)
+and the shared OLD Test database exception (`OLDFAST-MIG-20261215`).
+Do not apply migrations there before formal merge. Neither Fast nor the
+earlier Draft Preview is an authorized deployment or fallback route.
+
+[OLD Test feature deployment](../operations/deployment/old-test-deploy.md#ordinary-feature-deployment)
+requires merged source and an explicit OLD Test deployment request. Use
+Formal only. Neither CI success nor merge initiates deployment. The Human
+checks the browser after Technical PASS. Preserve prior records under the
+[Release Gates](V2_RELEASE_GATES_FINAL_REV2_2026-08-30.md#old-test-formal-evidence).
 
 - Document ID: `V2-CODEX-GIT-CI-GOVERNANCE-001`
 - Status: **FINAL / Architecture Baseline 3.0 / Revision 3**

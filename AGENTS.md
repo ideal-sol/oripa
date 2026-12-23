@@ -1,9 +1,5 @@
 # AGENTS.md
 
-For OLD Test pre-merge migrations follow the OLDFAST-MIG-20261215 runbook below. Retain the allocation lock and receipts, review SQL against existing writers and use forward fixes. Never give branch PHP the operator connection.
-
-After host acceptance use `oldtest-mode fast` on the existing OLD Test URLs for ordinary pre-PR browser review. Formal and Fast share test data. Use `oldtest-mode formal` for provider checks and recovery. Follow `docs/operations/deployment/old-test-fast-preview.md` for migration and session boundaries.
-
 ## Purpose
 
 This file governs Codex work in the `ideal-sol/oripa` Platform Repository.
@@ -155,44 +151,20 @@ and provider decisions remain Human-only.
 
 ## OLD Test Speed Priority
 
-- Use `oldtest-deploy` for OLD Test and retain Canonical for recovery. Start
-  only on an explicit deployment request. Check the current protected adoption
-  record against the reviewed entry and registry before choosing the authority.
-  After administrator enrollment, ordinary merged feature releases use the
-  limited deployer and the revocable standing policy. The operator needs no
-  individual GO or server login. The [runbook](docs/operations/deployment/old-test-deploy.md#ordinary-feature-deployment)
-  defines exceptions, receipt renewal, resumption, measurements and handoff.
-- Minimize total elapsed time from investigation through Runtime activation and
-  Technical PASS, including preparation, dependency/artifact checks, Canonical
-  Prepare/dry-run, switch, health/acceptance, HOLD, fixes, re-preparation, Human
-  clarification, recovery, and retries. Optimize completed Technical PASS, not
-  merely GO READY or verification duration. Omitting necessary checks and causing
-  HOLD or rework violates this priority.
-- Treat all OLD Test data as test data, distinct from commercial Production data.
-  Do not add Production-equivalent reviews, audits, or protections. Preserve all
-  existing Governance, Canonical Release Gate, Required Checks, Source/Artifact
-  Identity, Security Gate, and applicable operation-specific authority.
-- Reuse applicable successful artifacts, CI, verification evidence, and proven
-  Canonical procedures after confirming validity and identity. Avoid redundant
-  builds, tests, manual CI reruns, and additional audits; prefer focused checks.
-- Before Canonical Prepare or Runtime GO, use source differences, Runtime scope,
-  and prior HOLD history to select sufficient relevant checks, preferably
-  read-only. Consider Source/Tree/Artifact/Image identity, Candidate/Envelope
-  validity/reusability, Executor Task/service support, Compose/container ENV,
-  Docker inspect Mounts ordering, Storefront dependency ownership/readability,
-  systemd unit/User/Port, Client/Testkit/API Contract compatibility, Migration
-  Ledger/planned application, and Worker/Timer preservation/recovery. Audit only
-  relevant items; prefer a small preflight that prevents HOLD over repeated
-  recovery.
-- Identify root causes and impact together; batch minor fixes within approved
-  scope, focused verification, and re-preparation to permit one fresh
-  Candidate/Envelope generation where possible. Confirm mandatory conditions
-  before switching Runtime and consolidate related required Human approvals.
-  Avoid one-at-a-time HOLD cycles, new frameworks, or large Executor redesigns.
-- Preserve Human-approved feature switches, payment Provider, ENV, Workers,
-  Timers, and operating state according to measured state and latest Human
-  instructions. Never infer authorization for Runtime/ENV changes, migrations,
-  or financial operations, or disable a Canonical gate to avoid HOLD.
+- Deploy features only to Formal, from merged source and on an explicit OLD
+  Test deployment request. Merge and CI success alone grant no authority.
+  Fast Preview, Draft Preview and pre-merge migrations on the shared OLD Test
+  database are retired.
+- Before planning a deployment or recovery, start with
+  [Ordinary feature deployment](docs/operations/deployment/old-test-deploy.md#ordinary-feature-deployment).
+  Verify adoption. Use `oldtest-deploy` through the limited registered deployer
+  under the revocable standing policy. Enrolled ordinary releases need no
+  individual GO or Human server login. Follow the runbook for exceptions,
+  individual GO and the shared lock for deployment and Canonical recovery.
+- Minimize total time to Technical PASS. Reuse valid evidence and artifacts
+  after verifying identity. Preserve Required Checks, release and Security
+  gates, source and contract integrity, migration safeguards and approved
+  operating state. Hand browser verification to the Human after Technical PASS.
 
 ## Task Start Procedure
 
