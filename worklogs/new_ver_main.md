@@ -15720,3 +15720,29 @@ game timers, game publication, key registration and enabling disabled features.
 Stop at a verified Draft for Human review. No merge, formal build, waiver,
 deployment, Production migration, activation or Production GO authorized.
 Use a reviewed revert PR to withdraw the authority after merge.
+
+## PRODDEP-20261224 — Resolve five dependency advisories for NEWPROD-20261228
+
+R3 / Strict Change / Application Runtime Activation deferred. Issue none.
+Base 172ee188e6df42afbca0bea6905da06a07bf701f (#816). Draft only for Human review.
+
+- Updated only the four affected runtime packages in the Composer lock.
+  Laravel keeps its existing constraints for serializable-closure v2.0.13 to
+  v2.0.16 and CommonMark 2.10.9 to 2.11.2. AWS SDK resolves jmespath.php
+  2.9.1 to 2.9.4. WebAuthn and COSE resolve pki-framework 1.6.4 to 1.6.5.
+- Admin and Agency share jsdom 30.0.0 in development. Updated parse5 8.0.1
+  to 8.1.1 and its required entities dependency from 8.0.0 to 9.0.0.
+  No runtime parser dependency, override, policy or exception changes.
+- Reproduced four Composer and one workspace advisory. After the update,
+  Composer locked and workspace/legacy full and production pnpm audits all
+  returned zero with no findings. Verified registry references, npm integrity,
+  production installation and platform requirements, frozen workspace install,
+  Laravel startup, signed closure compatibility, JMESPath and X.509 round trips.
+  Markdown and storage tests passed (15 tests, 53 assertions), as did nine
+  Admin and Agency DOM tests. See the Draft PR for exact-head CI, current
+  security posture and self-review evidence.
+- Keep #811 OS fixes, 128 migrations, REL-064 and Production Authority unchanged.
+  A future runtime needs separate source approval and formal image verification.
+  No release, dispatch, deployment, activation, waiver or Production GO.
+  Withdraw by closing the Draft. After merge a revert would restore affected
+  versions and would require security review.
