@@ -15695,3 +15695,28 @@ writers, ledger, child settings and HTTP readiness before continuing.
 Retain the private input and release history. No application, schema,
 contract or production changes. Human authorized same-session forward
 recovery after required checks, fresh review and squash merge.
+
+## PRODAUTH-20261228 — Production source authority for #811
+
+R3 / Strict Change / Application Runtime Activation deferred. Issue none.
+Human selected APISEC-20261222 squash c875bea717235bc6eadfd7c3d59ba142f4ee815c
+for NEWPROD-20261228. Reviewed HEAD b1118e7c188319ba66702b57c42c614a19f1d5b3
+and squash share tree e83c030082ed8f21e1347fb050cea8914b1c0ec3, with zero content diff.
+PR CI 50958567269 and main CI 50964766206 passed all five gates.
+Keep the exact Runtime Source separate from the future protected main
+Workflow Authority. Revalidate both at issuance.
+
+REL-064 from #809 and ledger #810, artifact 17357264450, covers Client and
+Testkit alpha.64, Public alpha.58, Admin alpha.52, Webhook alpha.48 and
+Site Schema alpha.23. Plan forward migrations 000125 through 000128 from
+ledger 124 for purchase rights and game gachas. This PR changes only the
+authority manifest and this record. Isolated migration verification is
+separate and grants no authority to change a shared or Production database.
+
+Plan API, Admin and existing API consumer reference updates. Bundle Agency
+and retain runtime #566. Storefront requires separate approval. CSV worker
+code only, with no startup or enablement. Exclude the full scheduler, new
+game timers, game publication, key registration and enabling disabled features.
+Stop at a verified Draft for Human review. No merge, formal build, waiver,
+deployment, Production migration, activation or Production GO authorized.
+Use a reviewed revert PR to withdraw the authority after merge.
