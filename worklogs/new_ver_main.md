@@ -15746,3 +15746,26 @@ Base 172ee188e6df42afbca0bea6905da06a07bf701f (#816). Draft only for Human revie
   No release, dispatch, deployment, activation, waiver or Production GO.
   Withdraw by closing the Draft. After merge a revert would restore affected
   versions and would require security review.
+
+## PRODAUTH-20261228B — Select #817 for NEWPROD-20261228
+
+R3 / Strict Change / Application Runtime Activation deferred. Issue none.
+Human selected PRODDEP-20261224 (#817), replacing the #811 source recorded
+by #816. Base and approved Runtime Source: 5b43cccb832a93c960367e62eca579c083f2262a.
+Reviewed head 4f19d76be9aaaab7e4764e0f48d960209797be96 and squash share tree
+5508249505bb6b3be2e4db694581dfde3be22009 with zero direct content differences.
+
+- PR CI 51583094279 and main CI 51590239718 passed all five required checks.
+  Main dependency audit 17769142993 reported zero findings, unapproved
+  findings and applied exceptions after the five dependency fixes.
+- Retain the OS fixes, REL-064 and all 128 migration files. Steps 125 through
+  128 remain planned only. No migration was created or applied here.
+- Plan API, Admin and existing consumer reference updates. Bundle Agency and
+  keep runtime #566. Select Storefront separately. CSV worker code only.
+- Keep activation_authorized false. The workflow SHA is determined at
+  issuance from protected main. Previous images and isolated checks cannot
+  establish readiness of the new image. Formal image verification is pending.
+
+Stop at a verified Draft for Human review. No merge, dispatch, deployment,
+worker or timer changes, cutover or Production GO. Withdraw by closing the
+Draft or use a reviewed revert after merge. See the PR for final-head evidence.
