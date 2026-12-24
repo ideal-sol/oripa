@@ -1,9 +1,9 @@
 {
   "schema_version": "1.0",
   "repository": "ideal-sol/oripa",
-  "source_sha": "c875bea717235bc6eadfd7c3d59ba142f4ee815c",
-  "change_id": "APISEC-20261222",
-  "pr_number": 811,
-  "authority": "Human-approved exact Runtime Source: PR #811 for NEWPROD-20261228. Reviewed HEAD b1118e7c188319ba66702b57c42c614a19f1d5b3, common tree e83c030082ed8f21e1347fb050cea8914b1c0ec3. PR CI 50958567269 and protected main CI 50964766206 passed all five required checks. Include purchase rights, Admin validation, game gachas and security updates. REL-064 artifact 17357264450 from #809, ledger #810. Client/Testkit alpha.64, Public alpha.58, Admin alpha.52, Webhook alpha.48, Site Schema alpha.23. Plan ledger 124 to 128 in order. Plan API, Admin and reference updates for existing API consumers. Bundle Agency and retain runtime #566. Storefront selection requires separate approval. CSV worker code only. No worker enablement, full scheduler, new game timers, game publication, key registration or activation of disabled features. Runtime Activation deferred. No artifact issuance, Production migration, activation or Production GO authorized.",
+  "source_sha": "5b43cccb832a93c960367e62eca579c083f2262a",
+  "change_id": "PRODDEP-20261224",
+  "pr_number": 817,
+  "authority": "Human-approved exact Runtime Source: PR #817 for NEWPROD-20261228. Reviewed HEAD 4f19d76be9aaaab7e4764e0f48d960209797be96, common tree 5508249505bb6b3be2e4db694581dfde3be22009. PR CI 51583094279 and protected main CI 51590239718 passed all five required checks. Include purchase rights, Admin validation, game gachas, OS security updates and fixes for five dependency advisories. Main dependency audit 17769142993 passed with zero findings and zero exceptions. Formal ARM64 image verification remains pending. REL-064 artifact 17357264450 from #809, ledger #810. Client/Testkit alpha.64, Public alpha.58, Admin alpha.52, Webhook alpha.48, Site Schema alpha.23. Plan ledger 124 to 128 in order. Plan API, Admin and reference updates for existing API consumers. Bundle Agency and retain runtime #566. Storefront selection requires separate approval. CSV worker code only. No worker enablement, full scheduler, new game timers, game publication, key registration or activation of disabled features. Runtime Activation deferred. Artifact issuance, Production migration, cutover and Production GO require separate Human decisions.",
   "activation_authorized": false
 }
