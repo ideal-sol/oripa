@@ -1,9 +1,9 @@
 {
   "schema_version": "1.0",
   "repository": "ideal-sol/oripa",
-  "source_sha": "dea0b3c6ba70f0b2d449f3ab9824aa0c27394fb1",
-  "change_id": "SEC-20261216",
-  "pr_number": 796,
-  "authority": "Human-approved exact Runtime Source: PR #796 for NEWPROD-20261216. Reviewed HEAD 37ff990a9e0d79992ac3868504ad34cef3db4870, common tree 72cafffc852efcc175b7cf9b3a4b7943eb3d1481. PR CI 49557432452 (5/5), protected main CI 49567743094. Preserve #791 application behavior with 13 security package pins in API and bundled Agency. REL-062 artifact 16752385417 from #785, ledger #786. Client/Testkit alpha.62, Public alpha.56, Admin alpha.50. Ledger 121 to 124 only. Plan API, Admin and API-dependent workers and timers. Package Agency only and retain runtime #566. Storefront #312 needs separate authority. Exclude #780, purchase rights, 000125 and alpha.63. Runtime Activation deferred. No artifact issuance, migration execution, activation or Production GO authorized.",
+  "source_sha": "c875bea717235bc6eadfd7c3d59ba142f4ee815c",
+  "change_id": "APISEC-20261222",
+  "pr_number": 811,
+  "authority": "Human-approved exact Runtime Source: PR #811 for NEWPROD-20261228. Reviewed HEAD b1118e7c188319ba66702b57c42c614a19f1d5b3, common tree e83c030082ed8f21e1347fb050cea8914b1c0ec3. PR CI 50958567269 and protected main CI 50964766206 passed all five required checks. Include purchase rights, Admin validation, game gachas and security updates. REL-064 artifact 17357264450 from #809, ledger #810. Client/Testkit alpha.64, Public alpha.58, Admin alpha.52, Webhook alpha.48, Site Schema alpha.23. Plan ledger 124 to 128 in order. Plan API, Admin and reference updates for existing API consumers. Bundle Agency and retain runtime #566. Storefront selection requires separate approval. CSV worker code only. No worker enablement, full scheduler, new game timers, game publication, key registration or activation of disabled features. Runtime Activation deferred. No artifact issuance, Production migration, activation or Production GO authorized.",
   "activation_authorized": false
 }
