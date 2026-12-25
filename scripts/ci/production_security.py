@@ -154,6 +154,7 @@ def active_decisions(release, observation, now):
             and timestamp(observation["observed_at"]) <= timestamp(register["checked_at"]) <= now,
             "DECISION_INVENTORY_STALE")
     active = {}
+    revoked = set()
     events = set()
     for item in register["decisions"]:
         fields(item, "subject event_id actor decided_at expires_at state")
@@ -163,6 +164,7 @@ def active_decisions(release, observation, now):
                 "DECISION_INVALID")
         events.add(event_id)
         if item["state"] == "REVOKED":
+            revoked.add(subject)
             continue
         require(subject not in active, "DECISION_AMBIGUOUS")
         # Cross-check against the independently retained original event. The
@@ -177,7 +179,11 @@ def active_decisions(release, observation, now):
                 and timestamp(item["decided_at"]) < timestamp(item["expires_at"]),
                 "HUMAN_EVENT_MISMATCH")
         active[subject] = {**item, "reference": event["reference"]}
-    return active, digest(register, None)
+    # This is a current inventory. Neither ordering nor decided_at resolves a conflict.
+    conflicts = revoked.intersection(active)
+    for subject in conflicts:
+        del active[subject]
+    return active, conflicts, digest(register, None)
 
 
 def evaluate(release, source, archive):
@@ -189,12 +195,12 @@ def evaluate(release, source, archive):
     require(timestamp(observation["observed_at"]) <= now, "AUDIT_FROM_FUTURE")
     reviews = observation["reviews"]
     require(isinstance(reviews, dict), "REVIEW_INVENTORY_INVALID")
-    decisions, register_digest = {}, None
+    decisions, conflicts, register_digest = {}, set(), None
     authority = "NOT_REQUIRED"
     rows = []
     if record["unapproved_findings"]:
         try:
-            decisions, register_digest = active_decisions(release, observation, now)
+            decisions, conflicts, register_digest = active_decisions(release, observation, now)
             authority = "VERIFIED_INVENTORY"
         except (OSError, ValueError, TypeError, KeyError) as error:
             # Invalid authority never erases the raw report or authorizes a finding.
@@ -222,7 +228,9 @@ def evaluate(release, source, archive):
             subject = digest(terms, None)
             row.update(subject=subject, terms=terms)
             decision = decisions.get(subject)
-            if not decision:
+            if subject in conflicts:
+                row["reason"] = "DECISION_STATE_CONFLICT"
+            elif not decision:
                 row["reason"] = "NO_CURRENT_HUMAN_DECISION"
             elif timestamp(decision["expires_at"]) <= now:
                 row["reason"] = "EXPIRED"
@@ -232,7 +240,7 @@ def evaluate(release, source, archive):
     require(protected(path) == observation, "OBSERVATION_MOVED")
     now = datetime.now(timezone.utc)
     if register_digest:
-        require(active_decisions(release, observation, now) == (decisions, register_digest),
+        require(active_decisions(release, observation, now) == (decisions, conflicts, register_digest),
                 "DECISIONS_MOVED")
         for row in rows:
             if "decision" in row and timestamp(row["decision"]["expires_at"]) <= now:

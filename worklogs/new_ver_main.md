@@ -15784,3 +15784,8 @@ decisions, changed risk, additional findings and malformed evidence. See the
 Draft for final checks and review. No real decisions, changes to baseline,
 workflow, dependencies, Source authority, application, migration or permissions.
 Stop at Draft. No formal Build, promotion or GO. Withdraw by closing the Draft.
+
+Follow-up review reproduced acceptance of conflicting current decisions in
+both orders. Exclude a subject with ACTIVE and REVOKED from accepted counts.
+Synthetic CLI tests cover both timestamp orders, a separate withdrawal,
+duplicate active decisions and a change during final inventory verification.

@@ -226,6 +226,11 @@ receipts from examples, an operator's typed JSON, PR text or a digest alone.
    with issuer release-management, observation_digest, checked_at and decisions.
    Each entry has subject, event_id, actor, decided_at, expires_at and state
    ACTIVE or REVOKED. Withdrawals invalidate the active entry immediately.
+   If both states appear for the same subject, hold that finding with
+   `DECISION_STATE_CONFLICT` and exclude it from the accepted count.
+   Entry order and `decided_at` cannot establish withdrawal order. A different
+   subject's withdrawal does not cancel a valid decision. Apply the same
+   check before returning and hold on any inventory change (`DECISIONS_MOVED`).
    Preserve history separately. A new observation needs a current inventory
    check, not another Human decision for unchanged valid terms. Use
    `records.digest(value, None)` for canonical digests. The register and

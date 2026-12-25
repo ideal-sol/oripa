@@ -178,6 +178,41 @@ class ProductionSecurity(CandidateFixture):
         self.obs["approved"] = True
         self.hold()
 
+    def test_current_decision_conflict_is_subject_specific_and_order_independent(self):
+        self.composer()
+        self.approve()
+        active = self.register["decisions"][0]
+        self.assertEqual(self.run_gate()["production_dependency_result"], "PASS_WITH_TRACKING")
+        revoked = {**active, "event_id": "withdrawn", "state": "REVOKED"}
+        for when in ("2025-01-01T12:00:00Z", "2025-01-02T01:00:00Z"):
+            revoked["decided_at"] = when
+            for entries in ([active, revoked], [revoked, active]):
+                with self.subTest(when=when, first=entries[0]["state"]):
+                    self.register["decisions"] = entries
+                    result = self.hold()
+                    self.assertEqual((result["accepted_unfixed"], result["remaining_holds"]), (0, 1))
+                    self.assertEqual(result["dispositions"][0]["reason"], "DECISION_STATE_CONFLICT")
+                    self.assertEqual(result["original"]["unapproved_findings"], 1)
+        self.register["decisions"] = [active, {**revoked, "subject": "sha256:" + "b" * 64}]
+        self.assertEqual(self.run_gate()["production_dependency_result"], "PASS_WITH_TRACKING")
+        self.register["decisions"] = [active, {**active, "event_id": "two"}]
+        self.assertEqual(self.hold()["decision_evidence"], "DECISION_AMBIGUOUS")
+
+    def test_conflict_appearing_during_final_inventory_check_blocks_return(self):
+        self.composer()
+        self.approve()
+        active = self.register["decisions"][0]
+        self.assertEqual(self.run_gate()["accepted_unfixed"], 1)
+        changed = deepcopy(self.register)
+        changed["decisions"].append({**active, "event_id": "withdrawn", "state": "REVOKED"})
+        reads = iter([self.register, changed])
+
+        def read_current(path):
+            return next(reads) if path == self.index else gate.load(path)
+
+        with patch.object(gate, "independent", side_effect=read_current):
+            self.assertEqual(self.hold()["reason"], "DECISIONS_MOVED")
+
     def test_expiry_and_stale_inventory(self):
         self.composer()
         self.approve("2025-01-02T05:00:00Z")
