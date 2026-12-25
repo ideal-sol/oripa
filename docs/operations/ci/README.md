@@ -138,14 +138,126 @@ created/updated timestamps, attribution, access labels, recommendation text
 and other descriptive fields do not participate in the blocking fingerprint.
 Description-only changes do not invalidate an otherwise exact approved exception.
 Missing or malformed security-relevant fields still fail closed.
-No runtime finding receives an exception. Production security readiness requires
-zero unapproved findings; a Development merge result cannot satisfy that proof.
+No runtime finding receives this dev-tool exception. The original posture
+requires zero unapproved findings for PASS_APPROVED_POLICY. For Platform
+step 3 only, use the separate candidate decision below. A Development
+merge result cannot satisfy that proof.
 The V1 baseline cannot authorize unapproved V2 findings.
 
 Advisory disappearance is resolved/non-blocking even if the exception metadata
 remains; no renewal is required. Security summaries expose actual findings,
 approved exact exceptions and unapproved findings separately for both scopes,
 plus the distinct advisory count. An excepted finding is never reported as zero.
+
+### Platform Production dependency decision
+
+After merge, the OLD Platform operator runs
+[production_security.py](../../../scripts/ci/production_security.py) at step 3
+of the [NEW Production runbook](../deployment/new-production-canonical-release-runbook.md).
+Use a clean checkout of the verified current protected main, including this
+policy. Record that SHA separately from the issuing workflow SHA and Runtime
+Source. Run on the trusted OLD side, outside CI, with private output.
+
+```sh
+python3 -I -B scripts/ci/production_security.py "$release" "$source_checkout" "$verified_zip"
+```
+
+Use the exact ordinary approved Platform squash checkout and intact formal
+ZIP. First verify the Source, reviewed tree, checks, issuing workflow, Run,
+Attempt, Artifact ID, GitHub digest, retention, provenance and actual images
+under the existing ARM64 procedure. The operator checks protected main before
+and after replay. This command does not replace those checks or independently
+authenticate GitHub. It verifies archive bytes, Git ancestry, both source
+authorities, the dependency fingerprint and checked-out bytes. A baseline
+difference requires separate review. Derived payloads are outside this path.
+
+#### Evidence custody and replay
+
+Use the existing private OLD evidence boundary, under the evaluator's fixed
+`platform-security` root. This is a read-only consumer. No operation here
+enrolls a publisher, grants a permission or issues a decision. The candidate,
+PR, CI, caller and Shadow cannot select an approval file, supply message
+content or set the clock. Use only the existing trusted collectors and
+management side of the Human handoff. Files must be private root-owned regular
+files with a single link and protected ancestors. The evaluating process must
+have read-only access to the management and Human event trees, including their
+directories. Even a root operator with write access there gets no acceptance.
+Use an existing trusted read-only handoff if available. Otherwise leave the
+decision on HOLD pending a separately authorized custody arrangement. Never
+copy arbitrary data into a read-only directory for this purpose. Checks assume the
+trusted host and administrators. They do not authenticate a Human. If custody,
+original conversation evidence, current cancellation state or segregation
+from the submitting party cannot be established, **hold**. Never reconstruct
+receipts from examples, an operator's typed JSON, PR text or a digest alone.
+
+1. The OLD Platform operator repeats the five normal CI audit commands against
+   the fixed source in isolation. Retain raw output, exit values and original
+   CI separately. Publish the latest verified observation atomically as
+   `observations/<release>/current.json` in the protected handoff. The fields
+   are `issuer=old-platform-step3`, UTC `observed_at`, `control_sha`, `target`,
+   `dependency_fingerprint` from canonical change classification, `audits`,
+   `statuses` and `reviews`. Use parsed raw reports and integer exits keyed by
+   `composer`, `workspace-pnpm`, `legacy-pnpm`, `workspace-prod`, `legacy-prod`.
+   Bind the target to repository, site, release, actual use_scope, source_sha,
+   tree_sha, workflow_sha, run_id, attempt, artifact_id and artifact_digest
+   (GitHub sha256 form). Invalidate stale observations before recollection.
+   Never substitute a prior successful observation on failure.
+2. Start with an empty reviews map. Use each output finding_key to attach its
+   independent current impact review and repeat the check. Include execution_path,
+   reachability (UNREACHABLE or BOUNDED), external_input (NONE or CONSTRAINED),
+   exploitation (NO_KNOWN_EXPLOITATION), impacts for auth, secrets,
+   personal_data, payment, points and draw (each NONE or BOUNDED), defect
+   (SEV-2 or SEV-3), evidence, rationale, mitigation, owner and tracking.
+   Verify evidence, effective controls and the durable follow-up in person.
+   Unknowns, serious residual impact or credible abuse must remain on hold.
+   Follow the Defect Gate and create an Issue when required. Only Low and
+   Medium (including moderate) may receive a limited disposition.
+3. Present the full terms and their subject digest to the existing Human
+   decision maker. Management verifies one matching original Human message,
+   including scope and an explicit UTC expiry chosen for this decision.
+   The exact message is
+   `ACCEPT PLATFORM DEPENDENCY <release> <subject> UNTIL <expires_at>`.
+   The protected original event at `human-events/<event_id>.json` contains
+   type user_message, event_id, actor, timestamp, reference and message.
+   Retain it exclusively and read it back. A general GO cannot supply it.
+4. Release management checks current validity against the original event and
+   any later withdrawal, cancellation, termination or scope change. Publish
+   the current inventory atomically at `management/<release>/current.json`
+   with issuer release-management, observation_digest, checked_at and decisions.
+   Each entry has subject, event_id, actor, decided_at, expires_at and state
+   ACTIVE or REVOKED. Withdrawals invalidate the active entry immediately.
+   If both states appear for the same subject, hold that finding with
+   `DECISION_STATE_CONFLICT` and exclude it from the accepted count.
+   Entry order and `decided_at` cannot establish withdrawal order. A different
+   subject's withdrawal does not cancel a valid decision. Apply the same
+   check before returning and hold on any inventory change (`DECISIONS_MOVED`).
+   Preserve history separately. A new observation needs a current inventory
+   check, not another Human decision for unchanged valid terms. Use
+   `records.digest(value, None)` for canonical digests. The register and
+   underlying event are checked again before returning. Recheck at use.
+5. Keep the sealed result private with the evidence. Compare dispositions
+   by finding_key and subject against the prior report. Subject binds identity,
+   exposure path, dependency scope, advisory facts, assessment and tracking.
+   Additional findings need their own disposition. Changed terms, severity,
+   exploitation, expiry, revocation or a different candidate cannot inherit
+   acceptance. A disappeared finding consumes no approval. Time alone does
+   not trigger a rebuild or impose a renewal period on the general baseline.
+
+| Synthetic case | Original posture | Production dependency result | Unfixed accepted / remaining holds |
+| --- | --- | --- | --- |
+| Clean | PASS_APPROVED_POLICY | PASS | 0 / 0 |
+| Single moderate, missing decision | HOLD_UNAPPROVED_FINDING | HOLD | 0 / 1 |
+| Same candidate, verified limited decision | HOLD_UNAPPROVED_FINDING | PASS_WITH_TRACKING | 1 / 0 |
+| Same candidate plus a new unreviewed Low | HOLD_UNAPPROVED_FINDING | HOLD | 1 / 1 |
+| Expiry, revocation or changed exposure | HOLD_UNAPPROVED_FINDING | HOLD | 0 / 1 |
+
+Exit zero covers only this dependency decision. `ACCEPTED_UNFIXED_TRACKED`
+remains in the original counts and requires follow-up. Missing or malformed
+inputs fail closed. Required Checks, PR dependency protections, full image
+scans, the fixed Critical/High machine gate, all remaining Critical/High
+assessments, SEV-0/1 blocks and all other release gates remain independent.
+The original Shadow record can still show HOLD. No change to its schema or
+authority, no release permission, no automatic Build, activation or GO.
 
 ## Canonical change and evidence model (CI-20261007)
 

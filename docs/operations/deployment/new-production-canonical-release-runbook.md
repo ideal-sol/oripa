@@ -36,6 +36,7 @@ ChatGPT本番反映担当と以下の各Codexは、担当Repositoryの最新main
 **工程2から3への移行条件**。各Repositoryの正式Workflowが要求するAuthorityをDispatch前に照合し、対象SHAと証跡を引き渡す。
 
 - Platformは、現行protected mainのWorkflow Authority SHAでRequired 5 checksがすべて成功し、固定Runtime SourceのReviewed HEADでもRequired Checksが成功していることを確認する。
+  工程3では新規・再利用とも、正式Artifactの実物照合後にOLD Platform担当が現行protected main版の[候補別依存判定](../ci/README.md#platform-production-dependency-decision)を実行する。元の監査・判定と今回の判定を併記し、限定受容は未修正のまま期限・取消・適用条件を再確認する。HOLD・未判定では次に進まない。実Image検査、Critical／High、Defect Gate、他の必須条件は引き続き個別に確認する。受容による本番GOはない。
 - Storefrontは既存の `production-provenance` に従い、固定SourceのReviewed HEADとTree・Required Checksを照合する。現行mainに対象Checkが1件でもあれば、同じSHAでRequired Checksがすべて成功するまで待つ。対象Checkが0件の場合だけ、同経路が特定する正式なMerge済みPRのReviewed HEADが現行mainと同一Treeで、Required Checks成功済みであることを確認し、その証跡を再利用する。この場合はmain CIを追加実行しない。
 
 工程6の判定単位は対象サービスの仕事と書込能力。Mail／SMSのアイドルポーリングだけで金融処理中とは判定しない。freeze前後でPID一致を求めず、対象unit・containerの停止、新規処理の抑止、処理中件数と外部結果を照合する。不明分を消すための再送・削除は禁止。
