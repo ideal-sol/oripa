@@ -15798,3 +15798,15 @@ GHSA-wq5p-q267-q2qv. The root constraint and all other package records remain
 unchanged. Strict validation, locked installs, audit and isolated Laravel
 cache, lock and Redis checks passed. See the Draft PR for fixed-head results.
 No authority, migration, deployment or runtime action.
+
+## PRODAUTH-20261228C — Platform runtime selection for NEWPROD-20261228
+
+R3 / Strict Change / Application Runtime Activation deferred. Select the #821
+squash (PREDIS-20261225) in place of #817. The reviewed and merged trees
+match. Both CI runs passed all five required checks. The main dependency audit
+reported no findings or applied exceptions. Formal ARM64 verification is pending.
+
+Keep REL-064 and the 128 migration files. Steps 125 through 128 remain planned.
+Keep Agency runtime #566 and manage Storefront #358 separately. No CSV worker
+activation, new timers or game publication. Stop at Draft for Human review.
+Verify protected main again for the workflow SHA at any future issuance.
