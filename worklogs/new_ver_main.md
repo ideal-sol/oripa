@@ -15789,3 +15789,12 @@ Follow-up review reproduced acceptance of conflicting current decisions in
 both orders. Exclude a subject with ACTIVE and REVOKED from accepted counts.
 Synthetic CLI tests cover both timestamp orders, a separate withdrawal,
 duplicate active decisions and a change during final inventory verification.
+
+## PREDIS382-20261225 — API runtime dependency security update
+
+R3 / Strict Change / Application Runtime Activation deferred. Composer updated
+only predis/predis from v3.8.1 to v3.8.2 for GHSA-694h-p8j6-pw4j and
+GHSA-wq5p-q267-q2qv. The root constraint and all other package records remain
+unchanged. Strict validation, locked installs, audit and isolated Laravel
+cache, lock and Redis checks passed. See the Draft PR for fixed-head results.
+No authority, migration, deployment or runtime action.
