@@ -15769,3 +15769,18 @@ Reviewed head 4f19d76be9aaaab7e4764e0f48d960209797be96 and squash share tree
 Stop at a verified Draft for Human review. No merge, dispatch, deployment,
 worker or timer changes, cutover or Production GO. Withdraw by closing the
 Draft or use a reviewed revert after merge. See the PR for final-head evidence.
+
+## 2026-12-25 SECGATE-20261225 — Platform Production dependency disposition
+
+R4 / Strict Change / Application Runtime Activation none. Issue none.
+Add step 3 verification for individual bounded Medium or Low findings.
+Keep the five audits, original development result and current posture.
+Match the current protected handoff, original Human decision and expiry to
+the exact candidate, finding and assessment. Keep accepted findings open
+and tracked. Missing or writable decision evidence cannot authorize acceptance.
+
+Synthetic replay covers unchanged and changed dependencies, active and ended
+decisions, changed risk, additional findings and malformed evidence. See the
+Draft for final checks and review. No real decisions, changes to baseline,
+workflow, dependencies, Source authority, application, migration or permissions.
+Stop at Draft. No formal Build, promotion or GO. Withdraw by closing the Draft.
