@@ -1613,7 +1613,9 @@ class LineCvScheduled724SourceAuthorityTest(unittest.TestCase):
     def test_exact_normal_authority_preserves_separate_runtime_approval(self):
         fixture = OldTestSourceAuthorityTest()
         fixture.setUp()
-        fixture.approval = json.loads((ROOT / wrapper.OLD_AUTHORITY_PATH).read_text())
+        fixture.approval = json.loads(subprocess.check_output([
+            "git", "show", "403c6ade147a321c279ab4ab168a5ed78c97bf68:" + wrapper.OLD_AUTHORITY_PATH,
+        ], cwd=ROOT, text=True))
         fixture.pull["merge_commit_sha"] = self.SOURCE
         fixture.pull["head"]["sha"] = self.REVIEWED
         fixture.comparison.update(merge_base_commit={"sha": self.SOURCE}, base_commit={"sha": self.SOURCE})
@@ -1654,3 +1656,55 @@ class LineCvScheduled724SourceAuthorityTest(unittest.TestCase):
         self.assertNotEqual(contract, self.SOURCE)
         git("merge-base", "--is-ancestor", contract, self.SOURCE)
         self.assertEqual(git("diff", contract, self.SOURCE, "--", "openapi", "packages"), "")
+
+
+class Predis821SourceAuthorityTest(unittest.TestCase):
+    TASK = "OLDTEST-20261226"
+    SOURCE = "deeea7237e3c4a5668753297c9992d37d4af3970"
+    REVIEWED = "c8324b38e7da848eb3abab248301c97542f1a6de"
+    TREE = "299f605004aee0a10692d4239489be2448cab609"
+
+    def setUp(self):
+        self.fixture = OldTestSourceAuthorityTest()
+        self.fixture.setUp()
+        self.fixture.approval = json.loads((ROOT / wrapper.OLD_AUTHORITY_PATH).read_text())
+        self.fixture.pull["merge_commit_sha"] = self.SOURCE
+        self.fixture.pull["head"]["sha"] = self.REVIEWED
+        self.fixture.comparison.update(merge_base_commit={"sha": self.SOURCE}, base_commit={"sha": self.SOURCE})
+        self.reviewed_tree = self.TREE
+
+    def get(self, path):
+        if path.endswith("/pulls/821"):
+            return self.fixture.pull
+        if "/git/commits/" in path:
+            sha = path.rsplit("/", 1)[1]
+            tree = {self.SOURCE: self.TREE, self.REVIEWED: self.reviewed_tree}[sha]
+            return {"sha": sha, "tree": {"sha": tree}}
+        return self.fixture.get(path)
+
+    def authorize(self):
+        return wrapper.authorize_old_test_source(self.TASK, "821", self.SOURCE, CONTROL, get=self.get)
+
+    def test_exact_normal_test_images_without_activation(self):
+        authority = self.authorize()
+        self.assertEqual(authority["reviewed_sha"], self.REVIEWED)
+        self.assertEqual(authority["source_tree"], self.TREE)
+        self.assertEqual(authority["image_mode"], "normal")
+        self.assertNotIn("build_recipe", authority)
+        tree = subprocess.check_output(["git", "rev-parse", self.SOURCE + "^{tree}"], cwd=ROOT, text=True)
+        self.assertEqual(tree.strip(), self.TREE)
+        approval = self.fixture.approval
+        self.assertIs(type(approval["source_pr"]), int)
+        self.assertIs(approval["activation_authorized"], False)
+        for value in (self.REVIEWED, self.TREE, "API+Admin", "Agency excluded", "No runtime activation"):
+            self.assertIn(value, approval["authority"])
+
+    def test_rejects_different_approval_or_reviewed_tree(self):
+        for key, value in (("task_id", "OLDTEST-20261125"), ("source_pr", 724),
+                           ("source_sha", self.REVIEWED), ("activation_authorized", True)):
+            with self.subTest(key=key), mock.patch.dict(self.fixture.approval, {key: value}):
+                with self.assertRaisesRegex(wrapper.WrapperError, "old_test_approval_mismatch"):
+                    self.authorize()
+        self.reviewed_tree = "f" * 40
+        with self.assertRaisesRegex(wrapper.WrapperError, "old_test_reviewed_tree_mismatch"):
+            self.authorize()
